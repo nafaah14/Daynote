@@ -12,14 +12,12 @@ database_name = "daynote"
 database_id = "2f80823e-4c06-4218-a3fd-7e1c0ebb56c8"
 migrations_dir = "migrations"
 
+# One set for production and preview: an [env.production] section would need the D1
+# binding repeated inside it (bindings are not inherited), which broke sign-in once.
 [vars]
 GOOGLE_CLIENT_ID = "1090622378212-g4pchk610pga9guptm5i1k7s2iq5rhrl.apps.googleusercontent.com"
 GOOGLE_REDIRECT_URI = "https://daynote-bvc.pages.dev/drive-oauth-callback"
 # Public web key of the old Firebase project, used only to check a password the first time
-# someone signs in after the move (functions/api/_lib/legacy.js). Not a secret.
+# someone signs in after the move (checkWithFirebase in functions/api). Not a secret.
 FIREBASE_API_KEY = "AIzaSyD0itRlqDKDhhz2hZmubIlRA0dXl68CQM8"
 
-[env.production.vars]
-GOOGLE_CLIENT_ID = "1090622378212-g4pchk610pga9guptm5i1k7s2iq5rhrl.apps.googleusercontent.com"
-GOOGLE_REDIRECT_URI = "https://daynote-bvc.pages.dev/drive-oauth-callback"
-FIREBASE_API_KEY = "AIzaSyD0itRlqDKDhhz2hZmubIlRA0dXl68CQM8"

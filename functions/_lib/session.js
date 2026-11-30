@@ -80,7 +80,7 @@ export async function startSession(db, userId, { deviceId, label } = {}) {
 /** The signed-in account for this request, or null. Keeps last_seen_at roughly current. */
 export async function currentUser(request, env) {
   const token = readCookie(request);
-  if (!token || !env.DB) return null;
+  if (!token) return null; // (a missing DB binding throws below — never mistaken for "signed out")
   const row = await env.DB.prepare(
     `SELECT s.id AS sid, s.last_seen_at, s.expires_at, u.id, u.email
        FROM sessions s JOIN users u ON u.id = s.user_id
