@@ -1,36 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { loadConfig } from '../../../core/db/config';
+import { getDocument, setDocument } from '../../../core/db/cloud';
 import { migrate } from '../lib/electricalModel';
 
 const LAST_BACKUP_KEY = 'daybook.mvNetwork.lastBackupAt';
 
-/**
- * Firebase (~650KB) is dynamically imported here, exactly like repo.jsx and
- * Settings.jsx already do — a static import would pull the whole SDK into
- * the main bundle for every visitor, cloud user or not. Confirmed against
- * a production build: a static import here merged the separate ~630KB
- * firebase chunk straight into the main bundle.
- */
-async function loadFirestore(uid) {
-  const cfg = loadConfig();
-  if (!cfg) throw new Error('Cloud sync is not configured (Settings → Cloud sync).');
-  const [{ dbOf }, { doc, getDoc, setDoc }] = await Promise.all([
-    import('../../../core/db/firebase'),
-    import('firebase/firestore'),
-  ]);
-  const ref = doc(dbOf(cfg), 'users', uid, 'mvNetwork', 'network');
-  return { ref, getDoc, setDoc };
-}
-
-/** Firestore rejects arrays that directly contain other arrays — a cable's
- *  `points` is `[[lat,lng], ...]`, so cables travel as one JSON string field.
- *  Everything else (nodes, feeders, areas) has no nested-array shape and
- *  goes across natively. */
-function toFirestorePayload(net) {
+/** Cables travel as one JSON string field (`cablesJson`) — a cable's
+ *  `points` is `[[lat,lng], ...]`, which Firestore couldn't store, and the
+ *  backup kept that shape when it moved to D1 so old backups still restore. */
+function toPayload(net) {
   const { cables, ...rest } = net;
   return { ...rest, cablesJson: JSON.stringify(cables || []), updatedAt: new Date().toISOString() };
 }
-function fromFirestorePayload(data) {
+function fromPayload(data) {
   const { cablesJson, ...rest } = data;
   return migrate({ ...rest, cables: JSON.parse(cablesJson || '[]') });
 }
@@ -60,8 +41,7 @@ export function useCloudBackup(net, { cloud, uid }, onRestore) {
     if (!cloud || !uid) throw new Error('Sign in to the cloud first (Settings → Cloud sync).');
     setBusy(true); setError(null);
     try {
-      const { ref, setDoc } = await loadFirestore(uid);
-      await setDoc(ref, toFirestorePayload(netRef.current));
+      await setDocument('mvNetwork', 'network', toPayload(netRef.current));
       const now = new Date().toISOString();
       localStorage.setItem(LAST_BACKUP_KEY, now);
       setLastBackupAt(now);
@@ -77,9 +57,8 @@ export function useCloudBackup(net, { cloud, uid }, onRestore) {
     if (!cloud || !uid) throw new Error('Sign in to the cloud first (Settings → Cloud sync).');
     setBusy(true); setError(null);
     try {
-      const { ref, getDoc } = await loadFirestore(uid);
-      const snap = await getDoc(ref);
-      return snap.exists() ? fromFirestorePayload(snap.data()) : null;
+      const doc = await getDocument('mvNetwork', 'network');
+      return doc ? fromPayload(doc) : null;
     } catch (e) {
       setError(e?.message || 'Restore failed');
       throw e;

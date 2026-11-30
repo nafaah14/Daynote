@@ -2,16 +2,17 @@ import {
   createContext, useContext, useEffect, useMemo, useState, useCallback, useRef,
 } from 'react';
 import { createLocalAdapter } from './adapter-local';
-import { loadConfig, loadSyncMode } from './config';
+import { loadSyncMode } from './config';
+import { createCloudAdapter, me, onAuthChange } from './cloud';
 import { loadMirror, saveMirror, loadMeta, saveMeta, mergeRecords, loadLastUid, saveLastUid } from './mirror';
 import { makeRecord, migrate } from './schema';
-import { getDeviceId, deviceLabel } from './deviceId';
 
 /**
  * The repo. Modules see create/update/query/get/softDelete and nothing else.
  *
- * READ COST IS THE WHOLE DESIGN HERE. Firestore bills per document read, so
- * this never re-reads the collection to find out what changed. Instead it
+ * READ COST IS THE WHOLE DESIGN HERE (it was built for Firestore's per-document
+ * reads, and D1 bills rows read the same way), so this never re-reads the
+ * collection to find out what changed. Instead it
  * keeps a local mirror of everything, searches that, and asks the cloud only
  * for records with a newer updatedAt than the last sync.
  *
@@ -22,27 +23,36 @@ import { getDeviceId, deviceLabel } from './deviceId';
  * Deltas can in principle miss a record if two devices' clocks disagree, since
  * updatedAt is written client-side. Rather than tax every sync with an overlap
  * window, we do one full read occasionally. At a few thousand records that is
- * a rounding error against the 50,000/day free tier, and it repairs anything a
- * delta could have dropped.
+ * a rounding error, and it repairs anything a delta could have dropped.
  */
 const RECONCILE_DAYS = 30;
 
 const RepoCtx = createContext(null);
 
 export function RepoProvider({ children }) {
-  const cfg = useMemo(() => loadConfig(), []);
   const [syncMode, setSyncModeState] = useState(() => loadSyncMode());
-  const [uid, setUid] = useState(cfg ? undefined : null);
-  const [cloudAdapter, setCloudAdapter] = useState(null);
+  /**
+   * Which account's mirror to paint before the server has confirmed the session — see the
+   * note on `records` below. With a cached account the app starts in cloud mode at once
+   * (writes queue in the outbox if the session turns out to be gone); without one it waits
+   * for /api/auth/me.
+   */
+  const cachedUid = useMemo(() => loadLastUid(), []);
+  const [uid, setUid] = useState(() => cachedUid || undefined);
+  const [cloudAdapter, setCloudAdapter] = useState(() => (cachedUid ? createCloudAdapter(cachedUid) : null));
   const [syncError, setSyncError] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [meta, setMeta] = useState({});
   const [pending, setPending] = useState(0);
+  // The server said this device is signed out (401) while it still has an account's data.
+  // The data stays on screen and edits wait in the outbox until someone signs in again.
+  const [signedOut, setSignedOut] = useState(false);
+  // Bumped on every sign-in, so the cloud effect pulls what changed meanwhile.
+  const [authTick, setAuthTick] = useState(0);
 
   /**
-   * The whole point of the mirror. Firebase Auth confirming a persisted
-   * session takes real time — a dynamic import of its SDK on a cold load,
-   * then an IndexedDB read — and none of that should hold up showing what's
+   * The whole point of the mirror. Confirming the session with the server
+   * takes a round trip, and none of that should hold up showing what's
    * already on disk from last time. Guess which account by what was cached
    * last session, and paint from that mirror on the very first render.
    *
@@ -50,7 +60,6 @@ export function RepoProvider({ children }) {
    * below correct the guess once auth actually resolves; the common case of
    * reopening the same account gets to skip the wait entirely.
    */
-  const cachedUid = useMemo(() => loadLastUid(), []);
   const [records, setRecords] = useState(() => {
     if (!cachedUid) return null;
     const mirrored = loadMirror(cachedUid);
@@ -69,41 +78,47 @@ export function RepoProvider({ children }) {
 
   /* ---------------------------- auth ---------------------------------- */
   useEffect(() => {
-    if (!cfg) return;
-    let stop = () => {};
-    let stopSession = () => {};
     let alive = true;
-    import('./firebase').then((fb) => {
+    const apply = (user) => {
       if (!alive) return;
-      try {
-        stop = fb.watchAuth(cfg, (user) => {
-          if (!alive) return;
-          setUid(user ? user.uid : null);
-          setCloudAdapter(user ? fb.createFirestoreAdapter(cfg, user.uid) : null);
-          stopSession();
-          stopSession = () => {};
-          if (user) {
-            saveLastUid(user.uid);
-            // Registers this device on Settings' Security & devices list, and
-            // watches for another device ending this one — see firebase.js's
-            // touchSession/watchOwnSession for why the await matters here.
-            const deviceId = getDeviceId();
-            fb.touchSession(cfg, user.uid, deviceId, deviceLabel())
-              .then(() => {
-                if (!alive) return;
-                stopSession = fb.watchOwnSession(cfg, user.uid, deviceId, () => {
-                  fb.signOut(cfg).catch(() => {});
-                });
-              })
-              .catch(() => {});
-          }
-        });
-      } catch { setUid(null); }
-    }).catch(() => setUid(null));
-    return () => { alive = false; stop(); stopSession(); };
-  }, [cfg]);
+      if (user) {
+        saveLastUid(user.uid);
+        setSignedOut(false);
+        setAuthTick((t) => t + 1);
+        setUid(user.uid);
+        // Same account → keep the same adapter, so the cloud effect below doesn't re-run.
+        setCloudAdapter((cur) => (cur && cur.uid === user.uid ? cur : createCloudAdapter(user.uid)));
+      } else if (loadLastUid()) {
+        // Signed out by the server (a 401 from any call: password changed, ended from another
+        // device, expired, or the first launch after the move off Firebase). Keep this
+        // account's data on screen; edits queue in the outbox for the next sign-in.
+        setSignedOut(true);
+      } else {
+        // Signed out on purpose (Settings clears the remembered account first).
+        setUid(null);
+        setCloudAdapter(null);
+      }
+    };
+    const stop = onAuthChange(apply);
+    // Offline with a cached account: stay as we are and let the outbox hold writes.
+    me().then(apply).catch(() => { if (alive && !cachedUid) setUid(null); });
+    return () => { alive = false; stop(); };
+  }, [cachedUid]);
 
-  const cloud = !!cfg && !!uid && !!cloudAdapter;
+  // Writes made offline wait in the outbox (cloud.js); send them as soon as we can.
+  useEffect(() => {
+    if (!cloudAdapter) return undefined;
+    const kick = () => { if (document.visibilityState === 'visible') cloudAdapter.flush().catch(() => {}); };
+    window.addEventListener('online', kick);
+    document.addEventListener('visibilitychange', kick);
+    kick();
+    return () => {
+      window.removeEventListener('online', kick);
+      document.removeEventListener('visibilitychange', kick);
+    };
+  }, [cloudAdapter]);
+
+  const cloud = !!uid && !!cloudAdapter;
 
   /* ------------------------- loading records --------------------------- */
 
@@ -148,9 +163,7 @@ export function RepoProvider({ children }) {
 
     /**
      * This effect re-runs whenever `cloudAdapter` gets a new object identity
-     * — which `watchAuth`'s callback does on every call, including a
-     * re-emission of the SAME signed-in user (Firebase Auth persistence can
-     * do this: token refresh, multiple tabs, coming back from background).
+     * (a different account signing in, or signing back in after a sign-out).
      * Painting from the mirror unconditionally on every run means a write
      * made in the gap since the last paint — an edit whose `saveMirror` call
      * (in `echo`) hasn't necessarily beaten a re-run here — gets silently
@@ -172,7 +185,7 @@ export function RepoProvider({ children }) {
     const firstEver = !mirrored || !m.watermark;
 
     if (firstEver || syncMode === 'open' || syncMode === 'live') {
-      pull({ silent: !firstEver });
+      pull({ silent: !firstEver }).catch(() => {});
     } else if (!mirrored) {
       setRecords([]);
     }
@@ -191,7 +204,7 @@ export function RepoProvider({ children }) {
     }
     return () => { alive = false; stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cloud, uid, cloudAdapter, syncMode]);
+  }, [cloud, uid, cloudAdapter, syncMode, authTick]);
 
   /* ---------------------------- syncing -------------------------------- */
 
@@ -239,7 +252,8 @@ export function RepoProvider({ children }) {
       setSyncError(null);
       return got.length;
     } catch (e) {
-      setSyncError(e?.message || 'Sync failed.');
+      // Signed out shows its own banner (signedOut); don't double it up as a sync error.
+      if (e?.status !== 401) setSyncError(e?.message || 'Sync failed.');
       throw e;
     } finally {
       setSyncing(false);
@@ -325,9 +339,15 @@ export function RepoProvider({ children }) {
       all: records || [],
       syncError,
       syncing,
-      cloud,
+      // Signed in and syncing. A signed-out device that still shows its account's data reports
+      // false here, so screens that need the server (Personal Info, File Organizer) ask for
+      // sign-in rather than failing.
+      cloud: cloud && !signedOut,
       uid: uid || null,
-      configured: !!cfg,
+      configured: true,
+      /** Signed out by the server (password changed, ended elsewhere, expired) on a device
+       *  that had an account — the shell shows a "sign in again" banner. */
+      signedOut,
       syncMode,
       lastSyncedAt: meta.lastSyncedAt || null,
       lastReads: meta.lastReads ?? null,
@@ -395,7 +415,7 @@ export function RepoProvider({ children }) {
       },
 
       /**
-       * Write many at once: one batch on Firestore, one store write locally.
+       * Write many at once: one call to the server, one store write locally.
        * Anything importing more than a handful must use this.
        */
       async bulkWrite(list) {
@@ -437,7 +457,7 @@ export function RepoProvider({ children }) {
         return local.length;
       },
     };
-  }, [records, adapter, echo, cloud, uid, cfg, localAdapter, syncError, syncing,
+  }, [records, adapter, echo, cloud, signedOut, uid, localAdapter, syncError, syncing,
       syncMode, meta, pending, pull, bumpWatermark]);
 
   return <RepoCtx.Provider value={api}>{children}</RepoCtx.Provider>;

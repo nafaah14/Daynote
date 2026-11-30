@@ -1,6 +1,6 @@
 /**
  * Device-local storage for the biometric-wrapped Personal Info key. Never
- * synced to Firestore — a device that hasn't registered a fingerprint has no
+ * synced to the cloud — a device that hasn't registered a fingerprint has no
  * way to read this, PIN-only or not. Native indexedDB (no idb dependency),
  * matching this project's native-API-first crypto approach.
  *

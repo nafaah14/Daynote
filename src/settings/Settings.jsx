@@ -2,22 +2,19 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Settings as Cog, Palette, LayoutGrid, BellRing, Info, ArrowLeft,
-  Sun, Moon, Monitor, BookOpen, Check, AlertCircle, Cloud, Copy, LogOut, KeyRound,
+  Sun, Moon, Monitor, BookOpen, Check, AlertCircle, Cloud, LogOut, KeyRound,
   Lock, Smartphone, Eye, EyeOff,
 } from 'lucide-react';
 import { useRepo } from '../core/db/repo';
-import {
-  loadConfig, saveConfig, parseConfig, isCustomConfig, DEFAULT_CONFIG,
-  FIRESTORE_RULES, SYNC_MODES,
-} from '../core/db/config';
+import { SYNC_MODES } from '../core/db/config';
+import * as cloudApi from '../core/db/cloud';
 import { clearLastUid } from '../core/db/mirror';
-import { getDeviceId } from '../core/db/deviceId';
 import { dueLabel } from '../core/dates';
 import { useSettings } from '../core/settings/settings';
 import { ReorderList } from '../core/ui/extras';
 import { integrated, hostedApps, modules, defaultNav } from '../registry';
 import {
-  Card, SectionLabel, Toggle, OptionRow, Button, Chip, Field, Input, Textarea, Select,
+  Card, SectionLabel, Toggle, OptionRow, Button, Chip, Field, Input, Select,
 } from '../core/ui/components';
 import { BRIEF_DEFAULTS, OPEN_BRIEF } from '../core/brief/brief';
 import {
@@ -331,8 +328,8 @@ function Notifications() {
         Two different things here. <em>While the app is open</em>, anything that comes due
         raises a notification on this device straight away — no server involved. <em>Waking a
         closed phone</em> needs the scheduled sender in <span className="mono">workers/send-reminders</span>,
-        which needs cloud sync on and Firebase Admin credentials set on that Worker. Until then the
-        in-app bell still catches everything the moment you open the app.
+        which reads your synced reminders every five minutes — so it needs you signed in to cloud
+        sync. Either way the in-app bell catches everything the moment you open the app.
       </p>
     </>
   );
@@ -379,12 +376,11 @@ function ChangePasswordCard() {
     if (next !== confirm) { setError("New passwords don't match."); return; }
     setBusy(true);
     try {
-      const fb = await import('../core/db/firebase');
-      await fb.changePassword(loadConfig(), current, next);
+      await cloudApi.changePassword(current, next);
       setCurrent(''); setNext(''); setConfirm('');
       setNote('Password updated.');
     } catch (e) {
-      setError(e.message?.replace('Firebase: ', '') || 'Could not update password.');
+      setError(e.message || 'Could not update password.');
     } finally { setBusy(false); }
   };
 
@@ -412,47 +408,35 @@ function ChangePasswordCard() {
 
 /* ------------------------------ sessions -------------------------------- */
 
-/**
- * See firebase.js's touchSession/watchOwnSession/endSession for the honest
- * caveat: this is a cooperative list backed by Firestore, not real Firebase
- * session enumeration (which doesn't exist client-side). "End" removes the
- * other device's entry; that device notices and signs itself out next time
- * it's online, but this can't force out a device that's offline or one
- * running tampered client code.
- */
+/** Every device signed in to this account. "End" really ends it: its next call to the server
+ *  is refused and it signs itself out. */
 function SessionsCard() {
   const repo = useRepo();
   const [sessions, setSessions] = useState(null);
   const [busyId, setBusyId] = useState(null);
-  const deviceId = getDeviceId();
+  const [error, setError] = useState(null);
 
+  const load = () => cloudApi.listSessions().then(setSessions, (e) => setError(e.message));
   useEffect(() => {
-    if (!repo.cloud || !repo.uid) { setSessions(null); return; }
-    let alive = true;
-    let stop = () => {};
-    import('../core/db/firebase').then((fb) => {
-      if (!alive) return;
-      stop = fb.watchSessions(loadConfig(), repo.uid, (list) => { if (alive) setSessions(list); });
-    });
-    return () => { alive = false; stop(); };
+    if (!repo.cloud) { setSessions(null); return; }
+    load();
   }, [repo.cloud, repo.uid]);
 
   if (!repo.cloud) return null;
 
-  const sorted = (sessions || []).slice().sort((a, b) => (b.lastUsedAt || '').localeCompare(a.lastUsedAt || ''));
-
   const end = async (s) => {
-    setBusyId(s.deviceId);
+    setBusyId(s.id);
+    setError(null);
     try {
-      const fb = await import('../core/db/firebase');
-      const cfg = loadConfig();
-      if (s.deviceId === deviceId) {
-        fb.endSession(cfg, repo.uid, deviceId).catch(() => {});
-        await fb.signOut(cfg);
-      } else {
-        await fb.endSession(cfg, repo.uid, s.deviceId);
+      if (s.current) {
+        await cloudApi.signOut();
+        clearLastUid();
+        window.location.reload();
+        return;
       }
-    } catch { /* best-effort */ }
+      await cloudApi.endSession(s.id);
+      await load();
+    } catch (e) { setError(e.message); }
     finally { setBusyId(null); }
   };
 
@@ -460,37 +444,36 @@ function SessionsCard() {
     <>
       <Card>
         <OptionRow icon={Smartphone} title="Signed in devices" hint="End a session you no longer recognise." />
-        {sessions === null ? null : sorted.length === 0 ? (
+        {sessions === null ? null : sessions.length === 0 ? (
           <div style={{ padding: '0 var(--sp-4) var(--sp-4)' }}>
             <p className="about-line muted">No sessions recorded yet.</p>
           </div>
         ) : (
           <div className="ruled">
-            {sorted.map((s) => (
-              <div key={s.deviceId} className="session-row">
+            {sessions.map((s) => (
+              <div key={s.id} className="session-row">
                 <div className="session-row-main">
                   <span className="session-row-label">
                     {s.label}
-                    {s.deviceId === deviceId && <span className="session-badge">This device</span>}
+                    {s.current && <span className="session-badge">This device</span>}
                   </span>
                   <span className="session-row-time mono">
                     Last used {s.lastUsedAt ? new Date(s.lastUsedAt).toLocaleString() : '—'}
                   </span>
                 </div>
-                <Button size="sm" variant="danger" disabled={busyId === s.deviceId} onClick={() => end(s)}>
-                  {s.deviceId === deviceId ? 'Sign out' : 'End'}
+                <Button size="sm" variant="danger" disabled={busyId === s.id} onClick={() => end(s)}>
+                  {s.current ? 'Sign out' : 'End'}
                 </Button>
               </div>
             ))}
           </div>
         )}
       </Card>
+      {error && <p className="settings-error"><AlertCircle size={14} /> {error}</p>}
       <p className="settings-note">
-        This is a courtesy list, not a hard remote kick — Firebase doesn't support real
-        per-device session revocation without a server. "End" removes that device's saved
-        entry; if it's online, it notices and signs itself out too. It can't reach a device
-        that's offline, and changing your password above doesn't sign out sessions already
-        open elsewhere.
+        Ending a device signs it out the next time it talks to the server — it can't sync or
+        save to the cloud again until someone signs in on it. What's already on that device's
+        screen stays there until then.
       </p>
     </>
   );
@@ -501,44 +484,22 @@ function SessionsCard() {
 function CloudSync() {
   const repo = useRepo();
   const nav = useNavigate();
-  const [custom, setCustom] = useState(() => isCustomConfig());
-  const [cfgText, setCfgText] = useState(() => {
-    const c = loadConfig();
-    return c ? JSON.stringify(c, null, 2) : '';
-  });
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [note, setNote] = useState(null);
-  const [showRules, setShowRules] = useState(false);
 
-  const configured = repo.configured;
   const connected = repo.cloud;
 
-  const saveCfg = () => {
-    setError(null); setNote(null);
-    try {
-      const cfg = parseConfig(cfgText);
-      saveConfig(cfg);
-      setCustom(true);
-      setNote('Config saved. Reloading…');
-      setTimeout(() => window.location.reload(), 600);
-    } catch (e) { setError(e.message); }
-  };
-
-  const doAuth = async (isNew) => {
+  const doSignIn = async () => {
     setError(null); setNote(null); setBusy(true);
     try {
-      const cfg = loadConfig();
-      if (!cfg) throw new Error('Save your Firebase config first.');
-      const fb = await import('../core/db/firebase');
-      if (isNew) await fb.signUp(cfg, email.trim(), pw);
-      else await fb.signIn(cfg, email.trim(), pw);
+      await cloudApi.signIn(email.trim(), pw);
       setPw('');
       setNote('Signed in.');
     } catch (e) {
-      setError(e.message?.replace('Firebase: ', '') || 'Sign-in failed.');
+      setError(e.message || 'Sign-in failed.');
     } finally { setBusy(false); }
   };
 
@@ -552,21 +513,11 @@ function CloudSync() {
   };
 
   const disconnect = async () => {
-    try {
-      const fb = await import('../core/db/firebase');
-      await fb.signOut(loadConfig());
-      fb.resetFirebase();
-    } catch { /* already out */ }
-    saveConfig(null);
-    // Otherwise the next launch — even before auth resolves — would paint
-    // this account's cached data for whoever opens the app next.
+    await cloudApi.signOut();
+    // Otherwise the next launch would paint this account's cached data for whoever opens
+    // the app next.
     clearLastUid();
     window.location.reload();
-  };
-
-  const copyRules = () => {
-    navigator.clipboard?.writeText(FIRESTORE_RULES);
-    setNote('Rules copied.');
   };
 
   return (
@@ -580,7 +531,7 @@ function CloudSync() {
           <OptionRow
             icon={Cloud}
             iconColor={connected ? 'var(--in)' : 'var(--muted)'}
-            title={connected ? 'Syncing to your Firebase' : configured ? 'Configured, not signed in' : 'Saving to this device only'}
+            title={connected ? 'Syncing to your account' : 'Saving to this device only'}
             hint={connected
               ? 'Changes appear on every device you sign in on.'
               : 'Data lives in this browser. Clearing site data would lose it.'}
@@ -611,8 +562,8 @@ function CloudSync() {
             </div>
           </Card>
           <p className="settings-note">
-            Firestore charges per document read, so this only controls <em>reads</em>.
-            Your edits always upload straight away — writes are cheap and you make few.
+            This only controls how often other devices' changes are fetched. Your edits always
+            upload straight away — and if you're offline, as soon as you're back.
           </p>
 
           <SectionLabel right={
@@ -627,11 +578,11 @@ function CloudSync() {
               <OptionRow
                 title="Last synced"
                 hint={repo.lastSyncedAt ? dueLabel(repo.lastSyncedAt) : 'Not yet'}
-                control={<span className="mono count">{repo.lastReads ?? '—'} reads</span>}
+                control={<span className="mono count">{repo.lastReads ?? '—'} records</span>}
               />
               <OptionRow
-                title="Reads since setup"
-                hint="Free tier allows 50,000 a day. Searching and opening the app cost nothing."
+                title="Records fetched since setup"
+                hint="Only what changed is fetched. Searching and opening the app cost nothing."
                 control={<span className="mono count">{repo.totalReads.toLocaleString()}</span>}
               />
               <OptionRow
@@ -643,47 +594,6 @@ function CloudSync() {
           </Card>
         </>
       )}
-
-      <SectionLabel right={
-        custom && DEFAULT_CONFIG
-          ? <Button size="sm" variant="quiet" onClick={() => {
-              saveConfig(null);
-              setCfgText(DEFAULT_CONFIG ? JSON.stringify(DEFAULT_CONFIG, null, 2) : '');
-              setCustom(false);
-              setNote('Back to the built-in project. Reloading…');
-              setTimeout(() => window.location.reload(), 600);
-            }}>Use built-in</Button>
-          : null
-      }>
-        Firebase project
-      </SectionLabel>
-      <Card>
-        <div style={{ padding: 'var(--sp-4)' }}>
-          <p className="about-line muted" style={{ marginBottom: 'var(--sp-3)' }}>
-            {custom
-              ? 'Using a config you saved on this device.'
-              : DEFAULT_CONFIG
-                ? `Using the built-in project (${DEFAULT_CONFIG.projectId}). Paste another below to switch.`
-                : 'No project configured yet. Paste your Firebase config below to turn on sync.'}
-          </p>
-          <Field label="Firebase config" hint="Project settings → Your apps → Web app → Config. The whole snippet is fine.">
-            <Textarea
-              rows={8}
-              value={cfgText}
-              onChange={(e) => setCfgText(e.target.value)}
-              placeholder={'{\n  "apiKey": "...",\n  "authDomain": "...",\n  "projectId": "...",\n  "appId": "..."\n}'}
-              style={{ fontFamily: 'var(--mono)', fontSize: 12.5 }}
-            />
-          </Field>
-          <Button variant="primary" size="sm" onClick={saveCfg}>Save config</Button>
-        </div>
-      </Card>
-      <p className="settings-note">
-        A Firebase config isn't a secret — every Firebase app ships it in the browser. What
-        protects your data is the rules below, which scope every document to its owner. Once
-        you've created your own account, it's worth turning off new sign-ups in the Firebase
-        console so nobody else can create one in the project.
-      </p>
 
       <SectionLabel>Sign in</SectionLabel>
       <Card>
@@ -697,35 +607,30 @@ function CloudSync() {
                   Upload this device's data
                 </Button>
                 <Button size="sm" variant="danger" onClick={disconnect}>
-                  <LogOut size={14} /> Disconnect
+                  <LogOut size={14} /> Sign out
                 </Button>
               </div>
               <p className="settings-note">
-                Upload is a one-time move for whatever you created before switching sync on.
+                Upload is a one-time move for whatever you created before signing in.
                 Safe to run twice — records keep their IDs, so nothing duplicates.
               </p>
             </>
           ) : (
-            <>
+            <form onSubmit={(e) => { e.preventDefault(); doSignIn(); }}>
               <Field label="Email">
                 <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
               </Field>
               <Field label="Password">
                 <Input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
               </Field>
-              <div style={{ display: 'flex', gap: 'var(--sp-2)' }}>
-                <Button variant="primary" size="sm" onClick={() => doAuth(false)} disabled={busy || !configured}>
-                  Sign in
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => doAuth(true)} disabled={busy || !configured}>
-                  Create account
-                </Button>
-              </div>
+              <Button variant="primary" size="sm" type="submit" disabled={busy || !email.trim() || !pw}>
+                Sign in
+              </Button>
               <p className="settings-note">
-                Enable Email/Password under Authentication → Sign-in method in the Firebase
-                console first, then create your account here once.
+                Use the same email and password as before. There's no sign-up here — accounts
+                are added by the app's owner.
               </p>
-            </>
+            </form>
           )}
         </div>
       </Card>
@@ -746,22 +651,6 @@ function CloudSync() {
           </Card>
         </>
       )}
-
-      <SectionLabel right={<Button size="sm" variant="quiet" onClick={copyRules}><Copy size={13} /> Copy</Button>}>
-        Security rules
-      </SectionLabel>
-      <Card>
-        <div style={{ padding: 'var(--sp-4)' }}>
-          <p className="about-line muted" style={{ marginBottom: 'var(--sp-3)' }}>
-            Paste these into Firestore → Rules and publish. Without them your database is
-            either wide open or locked shut.
-          </p>
-          <Button size="sm" variant="outline" onClick={() => setShowRules((v) => !v)}>
-            {showRules ? 'Hide' : 'Show'} rules
-          </Button>
-          {showRules && <pre className="rules-block mono">{FIRESTORE_RULES}</pre>}
-        </div>
-      </Card>
 
       {error && <p className="settings-error"><AlertCircle size={14} /> {error}</p>}
       {note && <p className="settings-note" style={{ color: 'var(--in)', fontWeight: 600 }}>{note}</p>}
@@ -785,7 +674,7 @@ function About() {
           <p className="about-name serif">Daybook <span className="about-version mono">v{__APP_VERSION__}</span></p>
           <p className="about-line">One shell, many modules. Your reminders, lists, notes and apps in one place.</p>
           <p className="about-line muted">
-            {repo.cloud ? 'Syncing to your Firebase project.' : 'Storing to this device only.'}
+            {repo.cloud ? 'Syncing to your account.' : 'Storing to this device only.'}
           </p>
         </div>
       </Card>
@@ -823,7 +712,11 @@ function About() {
 
 export default function Settings() {
   const nav = useNavigate();
-  const [tab, setTab] = useState('appearance');
+  // ?tab=cloud opens straight on sign-in (the shell's signed-out banner links there).
+  const [tab, setTab] = useState(() => {
+    const want = new URLSearchParams(window.location.search).get('tab');
+    return TABS.some((t) => t.id === want) ? want : 'appearance';
+  });
   return (
     <div className="page">
       <button className="back" onClick={() => nav(-1)}><ArrowLeft size={15} /> Back</button>

@@ -9,25 +9,23 @@
  * sweep covers both — DUE_TYPES is the only thing a future due-date-bearing
  * module needs to add itself to.
  *
- * firebase-admin can't run in a Worker (gRPC — see firestore.js's header
- * comment), so Firestore reads/writes go through the REST API instead. The
- * lookback window, filter, push, prune, and pushedAt write-back logic below
- * is translated line-for-line from the original, not redesigned — including
- * keeping the N-per-user query loop rather than switching to a single
- * collection-group query.
+ * Reads and writes the app's own D1 database (binding DB — the same `daynote`
+ * database as the Pages app; see store.js). It read Firestore until v1.0.0;
+ * the lookback window, filter, push, prune and pushedAt write-back logic are
+ * unchanged.
  *
  * Needs, in this Worker's environment variables (wrangler secret put, or
  * .dev.vars locally — see .dev.vars.example):
  *   VITE_VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
- *   FB_PROJECT_ID, FB_CLIENT_EMAIL, FB_PRIVATE_KEY   (a service account)
+ * and the DB binding in wrangler.toml.
  *
  * Until those exist it exits quietly. The in-app bell works regardless, and
  * so do notifications raised while the app is open.
  */
 import webpush from 'web-push';
 import {
-  getAccessToken, listUserIds, queryDue, querySnoozed, queryByType, patchDeletedAt, patchPushed,
-} from './firestore.js';
+  listUserIds, queryDue, querySnoozed, queryByType, patchDeletedAt, patchPushed,
+} from './store.js';
 
 /* Comfortably wider than the schedule, so a slow or skipped run doesn't drop a
    reminder. pushedAt prevents the overlap from sending twice. */
@@ -77,25 +75,20 @@ async function run(env) {
   const pub = env.VITE_VAPID_PUBLIC_KEY;
   const priv = env.VAPID_PRIVATE_KEY;
   if (!pub || !priv) { console.log('VAPID keys not set — skipping.'); return; }
-  if (!env.FB_PROJECT_ID) { console.log('Firebase Admin not set — skipping.'); return; }
+  if (!env.DB) { console.log('No DB binding — skipping.'); return; }
+  const db = env.DB;
 
   webpush.setVapidDetails(env.VAPID_SUBJECT || 'mailto:you@example.com', pub, priv);
-
-  const token = await getAccessToken({
-    clientEmail: env.FB_CLIENT_EMAIL,
-    privateKeyPem: env.FB_PRIVATE_KEY.replace(/\\n/g, '\n'),
-  });
-  const projectId = env.FB_PROJECT_ID;
 
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
   const from = new Date(nowMs - LOOKBACK_MS).toISOString();
 
-  const userIds = await listUserIds(token, projectId);
+  const userIds = await listUserIds(db);
   let sent = 0;
 
   for (const uid of userIds) {
-    const windowed = await queryDue(token, projectId, uid, from, now);
+    const windowed = await queryDue(db, uid, from, now);
 
     const due = windowed
       .filter((r) => !r.deletedAt && !r.data?.pushedAt)
@@ -103,7 +96,7 @@ async function run(env) {
       .filter(({ r, cfg }) => cfg && cfg.test(r));
 
     // A snoozed alarm rings again when the snooze ends (once per snooze).
-    const snoozed = (await querySnoozed(token, projectId, uid, from, now).catch(() => []))
+    const snoozed = (await querySnoozed(db, uid, from, now).catch(() => []))
       .filter((r) => r.type === 'reminders.task' && !r.deletedAt && !r.doneAt && r.data?.alarm
         && r.data.alarmSnoozePushed !== r.data.alarmSnoozeUntil && r.data.alarmStopped !== r.dueAt);
     for (const r of snoozed) {
@@ -116,7 +109,7 @@ async function run(env) {
 
     if (!due.length) continue;
 
-    const subRecords = await queryByType(token, projectId, uid, SUB);
+    const subRecords = await queryByType(db, uid, SUB);
     const subs = subRecords.filter((r) => !r.deletedAt && r.data?.endpoint);
 
     if (!subs.length) continue;
@@ -138,12 +131,12 @@ async function run(env) {
             // 404/410 means the browser dropped it — retiring dead endpoints
             // stops us retrying them every five minutes forever
             if (err.statusCode === 404 || err.statusCode === 410) {
-              await patchDeletedAt(token, projectId, uid, s.id, new Date().toISOString()).catch(() => {});
+              await patchDeletedAt(db, uid, s.id, new Date().toISOString()).catch(() => {});
             }
           })
       ));
 
-      await patchPushed(token, projectId, uid, rec.id, mark || { ...rec.data, pushedAt: now }, now);
+      await patchPushed(db, uid, rec.id, mark || { ...rec.data, pushedAt: now }, now);
       sent++;
     }
   }

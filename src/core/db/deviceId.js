@@ -1,8 +1,7 @@
 /**
  * A stable per-browser id and a human-readable label, used only for the
  * Settings → Security & devices session list. Deliberately no SDK import —
- * this needs to be usable from repo.jsx's auth effect without pulling in
- * Firebase just to know which device we're on.
+ * the label goes with each sign-in (cloud.js) so the list can tell devices apart.
  */
 const KEY = 'daybook.deviceId';
 

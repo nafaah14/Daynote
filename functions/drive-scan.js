@@ -2,18 +2,16 @@
  * "Scan now" — lists files in the watched Drive folder. Manual only, no
  * cron: the frontend calls this exactly when the button is pressed.
  *
- * Returns the raw file list; it does NOT touch Firestore for anything
- * except reading the refresh token. Diffing against known files and
+ * Returns the raw file list; it reads nothing but the refresh token
+ * (D1 drive_tokens). Diffing against known files and
  * creating "unfiled" entries happens client-side, the same way every other
- * write in this module already goes straight through the client SDK —
+ * write in this module already goes through /api/docs —
  * this function's only reason to exist is that the refresh token it needs
  * is deliberately not something the client can read.
  *
- * Needs the same FB_PROJECT_ID/FB_CLIENT_EMAIL/FB_PRIVATE_KEY as
- * drive-oauth-callback.js, plus GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET.
+ * Needs GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET and the DB binding.
  */
-import { requireFirebaseUser } from './_lib/firebaseAuth.js';
-import { getRefreshToken } from './_lib/firestoreAdmin.js';
+import { currentUser } from './_lib/session.js';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
@@ -29,16 +27,13 @@ function errorResponse(status, message) {
 export async function onRequestPost(context) {
   const { request, env } = context;
 
-  if (!env.FB_PROJECT_ID || !env.FB_CLIENT_EMAIL || !env.FB_PRIVATE_KEY || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
     return errorResponse(500, 'Drive scan is not configured (missing environment variables).');
   }
 
-  let uid;
-  try {
-    ({ uid } = await requireFirebaseUser(request, env));
-  } catch (e) {
-    return errorResponse(401, e.message);
-  }
+  const user = await currentUser(request, env);
+  if (!user) return errorResponse(401, 'Sign in first (Settings → Cloud sync).');
+  const { uid } = user;
 
   let body;
   try {
@@ -53,7 +48,7 @@ export async function onRequestPost(context) {
 
   let refreshToken;
   try {
-    refreshToken = await getRefreshToken(env, uid);
+    refreshToken = (await env.DB.prepare('SELECT refresh_token FROM drive_tokens WHERE user_id = ?').bind(uid).first())?.refresh_token || null;
   } catch (e) {
     return errorResponse(502, e.message);
   }

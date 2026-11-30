@@ -1,5 +1,5 @@
 /**
- * Local adapter. Same interface as the Firestore adapter, so the app runs
+ * Local adapter. Same interface as the cloud adapter (cloud.js), so the app runs
  * with no config at all and you can switch backends without touching a module.
  */
 const KEY = 'daybook.records.v1';

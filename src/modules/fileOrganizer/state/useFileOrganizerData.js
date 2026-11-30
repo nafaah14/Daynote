@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { loadConfig } from '../../../core/db/config';
+import { getDocument, listDocuments, writeDocuments } from '../../../core/db/cloud';
 import { newId } from '../../../core/db/schema';
 import { detectProvider } from '../lib/helpers';
 
@@ -9,28 +9,40 @@ const META_COL = 'fileOrganizerMeta';
 const TAGS_DOC = 'tags';
 const DRIVE_DOC = 'driveScan';
 const now = () => new Date().toISOString();
+const NO_DRIVE = { watchedFolderId: null, watchedFolderLink: null, lastScanAt: null, connected: false };
 
 /**
- * Firebase (~650KB) is dynamically imported here, exactly like repo.jsx and
- * useCloudBackup.js already do — a static import would pull the whole SDK
- * into the main bundle for every visitor, cloud user or not.
+ * The few Firestore calls this module was written against (collection / doc / setDoc /
+ * deleteDoc / writeBatch), done with Daybook's own API (/api/docs) since v1.0.0. Every write
+ * reloads the lists afterwards, which is what Firestore's live listeners used to do.
  */
-async function loadFirestore() {
-  const cfg = loadConfig();
-  if (!cfg) throw new Error('Cloud sync is not configured (Settings → Cloud sync).');
-  const [{ dbOf, getIdToken }, firestore] = await Promise.all([
-    import('../../../core/db/firebase'),
-    import('firebase/firestore'),
-  ]);
-  return { db: dbOf(cfg), getIdToken: () => getIdToken(cfg), ...firestore };
+function makeStore(afterWrite) {
+  const write = async (ops) => { await writeDocuments(ops); await afterWrite(); };
+  const opOf = (ref, body, opts) => ({ op: opts?.merge ? 'merge' : 'set', col: ref.col, id: ref.id, body });
+  return {
+    db: null,
+    collection: (_db, ...path) => ({ col: path[path.length - 1] }),
+    doc: (first, ...rest) => (first && first.col && !first.id
+      ? { col: first.col, id: rest[0] }
+      : { col: rest[rest.length - 2], id: rest[rest.length - 1] }),
+    setDoc: (ref, body, opts) => write([opOf(ref, body, opts)]),
+    deleteDoc: (ref) => write([{ op: 'delete', col: ref.col, id: ref.id }]),
+    writeBatch: () => {
+      const ops = [];
+      return {
+        set: (ref, body, opts) => { ops.push(opOf(ref, body, opts)); },
+        delete: (ref) => { ops.push({ op: 'delete', col: ref.col, id: ref.id }); },
+        commit: () => (ops.length ? write(ops) : Promise.resolve()),
+      };
+    },
+  };
 }
 
 /**
- * Live Firestore data for the two dedicated per-user collections this
- * module owns — see the brief's schema. Unlike repo.jsx's generic records
- * store, this is a small, dedicated dataset, so it just listens live
- * (onSnapshot) rather than reimplementing repo's read-cost-minimising
- * mirror/watermark machinery, the same choice sessions/mvNetwork made.
+ * Data for the two dedicated per-user collections this module owns — see the brief's
+ * schema. Unlike repo.jsx's generic records store, this is a small, dedicated dataset, so it
+ * loads it whole on open and after every write rather than reimplementing repo's
+ * mirror/watermark machinery.
  */
 export function useFileOrganizerData({ cloud, uid }) {
   const [folders, setFolders] = useState([]);
@@ -40,9 +52,8 @@ export function useFileOrganizerData({ cloud, uid }) {
   const [knownTags, setKnownTags] = useState([]);
   // Client-readable Drive-scan settings — the watched folder and whether
   // it's connected. The refresh token itself is never in here, or
-  // anywhere client-readable at all; see driveRefreshTokens in the
-  // Firestore rules.
-  const [driveSettings, setDriveSettings] = useState({ watchedFolderId: null, watchedFolderLink: null, lastScanAt: null, connected: false });
+  // anywhere client-readable at all (D1 drive_tokens, server only).
+  const [driveSettings, setDriveSettings] = useState(NO_DRIVE);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [scanning, setScanning] = useState(false);
@@ -59,47 +70,28 @@ export function useFileOrganizerData({ cloud, uid }) {
   useEffect(() => {
     if (!cloud || !uid) { setLoading(false); return undefined; }
     let alive = true;
-    let stopFolders = () => {};
-    let stopFiles = () => {};
-    let stopTags = () => {};
-    let stopDrive = () => {};
     setLoading(true);
-    loadFirestore().then((fs) => {
-      if (!alive) return;
-      fsRef.current = fs;
-      const { db, collection, doc, onSnapshot } = fs;
-      let foldersLoaded = false;
-      let filesLoaded = false;
-      let tagsLoaded = false;
-      let driveLoaded = false;
-      const maybeDone = () => { if (foldersLoaded && filesLoaded && tagsLoaded && driveLoaded) setLoading(false); };
-      stopFolders = onSnapshot(
-        collection(db, 'users', uid, FOLDERS_COL),
-        (snap) => { setFolders(snap.docs.map((d) => d.data())); foldersLoaded = true; maybeDone(); },
-        (e) => { setError(e?.message || 'Could not load folders.'); setLoading(false); }
-      );
-      stopFiles = onSnapshot(
-        collection(db, 'users', uid, FILES_COL),
-        (snap) => { setFiles(snap.docs.map((d) => d.data())); filesLoaded = true; maybeDone(); },
-        (e) => { setError(e?.message || 'Could not load files.'); setLoading(false); }
-      );
-      stopTags = onSnapshot(
-        doc(db, 'users', uid, META_COL, TAGS_DOC),
-        (snap) => { setKnownTags(snap.exists() ? (snap.data().tags || []) : []); tagsLoaded = true; maybeDone(); },
-        (e) => { setError(e?.message || 'Could not load tags.'); setLoading(false); }
-      );
-      stopDrive = onSnapshot(
-        doc(db, 'users', uid, META_COL, DRIVE_DOC),
-        (snap) => {
-          setDriveSettings(snap.exists()
-            ? { watchedFolderId: null, watchedFolderLink: null, lastScanAt: null, connected: false, ...snap.data() }
-            : { watchedFolderId: null, watchedFolderLink: null, lastScanAt: null, connected: false });
-          driveLoaded = true; maybeDone();
-        },
-        (e) => { setError(e?.message || 'Could not load Drive-scan settings.'); setLoading(false); }
-      );
-    }).catch((e) => { if (alive) { setError(e?.message || 'Could not reach the cloud.'); setLoading(false); } });
-    return () => { alive = false; stopFolders(); stopFiles(); stopTags(); stopDrive(); };
+    const reload = async () => {
+      try {
+        const [fo, fi, tags, drive] = await Promise.all([
+          listDocuments(FOLDERS_COL), listDocuments(FILES_COL),
+          getDocument(META_COL, TAGS_DOC), getDocument(META_COL, DRIVE_DOC),
+        ]);
+        if (!alive) return;
+        setFolders(fo);
+        setFiles(fi);
+        setKnownTags(tags?.tags || []);
+        setDriveSettings({ ...NO_DRIVE, ...(drive || {}) });
+        setError(null);
+      } catch (e) {
+        if (alive) setError(e?.message || 'Could not load File Organizer.');
+      } finally {
+        if (alive) setLoading(false);
+      }
+    };
+    fsRef.current = makeStore(reload);
+    reload();
+    return () => { alive = false; };
   }, [cloud, uid]);
 
   const ready = () => {
@@ -156,9 +148,8 @@ export function useFileOrganizerData({ cloud, uid }) {
      *  redirect lands on a fresh page load with no promise left to
      *  resolve). */
     async connectDrive() {
-      const fs = ready();
-      const token = await fs.getIdToken();
-      const res = await fetch('/drive-oauth-start', { headers: { authorization: `Bearer ${token}` } });
+      ready();
+      const res = await fetch('/drive-oauth-start', { credentials: 'same-origin' });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || 'Could not start connecting Google Drive.');
       window.location.assign(data.url);
@@ -186,10 +177,10 @@ export function useFileOrganizerData({ cloud, uid }) {
       if (!folderId) throw new Error('Paste a watched folder link first.');
       setScanning(true);
       try {
-        const token = await fs.getIdToken();
         const res = await fetch('/drive-scan', {
           method: 'POST',
-          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ folderId }),
         });
         const data = await res.json().catch(() => null);

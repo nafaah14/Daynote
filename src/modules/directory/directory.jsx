@@ -310,7 +310,7 @@ function ImportSheet({ onClose }) {
    * Build every record first, then write them as ONE batched operation.
    *
    * The obvious version — a loop of repo.create() — fires a thousand separate
-   * writes. On Firestore they go unawaited and any that fail do so silently,
+   * writes. To the cloud they go unawaited and any that fail do so silently,
    * leaving other devices with a partial directory. Locally it re-parses the
    * whole store per record, which is quadratic. Both are why this assembles
    * the list up front.

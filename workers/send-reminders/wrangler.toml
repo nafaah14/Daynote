@@ -5,3 +5,9 @@ compatibility_flags = ["nodejs_compat"]
 
 [triggers]
 crons = ["*/5 * * * *"]
+
+# The app's database (same as the Pages project's DB binding).
+[[d1_databases]]
+binding = "DB"
+database_name = "daynote"
+database_id = "2f80823e-4c06-4218-a3fd-7e1c0ebb56c8"

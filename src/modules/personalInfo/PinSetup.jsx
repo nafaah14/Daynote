@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { ShieldCheck, Fingerprint } from 'lucide-react';
 import { Card, Field, Input, Button, SectionLabel } from '../../core/ui/components';
-import { loadConfig } from '../../core/db/config';
 import {
   generateSalt, makePinVerifier, deriveAesKey, wrapAesKeyWithPrf, KDF_ITERATIONS,
 } from '../../core/crypto/personalInfo';
@@ -32,7 +31,6 @@ export default function PinSetup({ uid, onDone }) {
     setBusy(true);
     setError('');
     try {
-      const cfg = loadConfig();
       const salt = generateSalt();
       const [verifier, key] = await Promise.all([
         makePinVerifier(pin, salt, KDF_ITERATIONS),
@@ -40,7 +38,7 @@ export default function PinSetup({ uid, onDone }) {
       ]);
       const security = { pinSalt: salt, pinVerifier: verifier, kdfIterations: KDF_ITERATIONS, biometricEnabled: false };
       const { setSecurityDoc } = await import('../../core/db/security');
-      await setSecurityDoc(cfg, uid, security);
+      await setSecurityDoc(security);
       session.unlockWithKey(key);
       setSavedSecurity(security);
       setStep(bioSupported ? 'biometric' : 'done');
@@ -62,7 +60,7 @@ export default function PinSetup({ uid, onDone }) {
       await saveBiometricRecord(uid, { credentialId: reg.credentialId, encrypted: wrapped.encrypted, iv: wrapped.iv });
       const nextSecurity = { ...savedSecurity, biometricEnabled: true };
       const { setSecurityDoc } = await import('../../core/db/security');
-      await setSecurityDoc(loadConfig(), uid, nextSecurity);
+      await setSecurityDoc(nextSecurity);
       onDone?.(nextSecurity);
     } catch (e) {
       setBioError(e?.message || "Couldn't enable fingerprint unlock.");

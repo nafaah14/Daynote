@@ -1,0 +1,25 @@
+# Cloudflare Pages project "daynote" (daynote-bvc.pages.dev). This file is the source of truth
+# for its bindings and plain variables; secrets stay in the dashboard (Settings → Variables and
+# secrets): ANTHROPIC_API_KEY, GOOGLE_CLIENT_SECRET, OAUTH_STATE_SECRET.
+name = "daynote"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-08-15"
+
+# Everything you save lives here (was Firestore until v1.0.0).
+[[d1_databases]]
+binding = "DB"
+database_name = "daynote"
+database_id = "2f80823e-4c06-4218-a3fd-7e1c0ebb56c8"
+migrations_dir = "migrations"
+
+[vars]
+GOOGLE_CLIENT_ID = "1090622378212-g4pchk610pga9guptm5i1k7s2iq5rhrl.apps.googleusercontent.com"
+GOOGLE_REDIRECT_URI = "https://daynote-bvc.pages.dev/drive-oauth-callback"
+# Public web key of the old Firebase project, used only to check a password the first time
+# someone signs in after the move (functions/api/_lib/legacy.js). Not a secret.
+FIREBASE_API_KEY = "AIzaSyD0itRlqDKDhhz2hZmubIlRA0dXl68CQM8"
+
+[env.production.vars]
+GOOGLE_CLIENT_ID = "1090622378212-g4pchk610pga9guptm5i1k7s2iq5rhrl.apps.googleusercontent.com"
+GOOGLE_REDIRECT_URI = "https://daynote-bvc.pages.dev/drive-oauth-callback"
+FIREBASE_API_KEY = "AIzaSyD0itRlqDKDhhz2hZmubIlRA0dXl68CQM8"

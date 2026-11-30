@@ -1,0 +1,53 @@
+/**
+ * The reminder sender's reads and writes, on the app's D1 database (binding DB, the same
+ * `daynote` database the Pages app uses). Replaced firestore.js in v1.0.0 — same calls, same
+ * meaning, minus the service-account token dance.
+ */
+
+const parse = (rows) => rows.map((r) => JSON.parse(r.body));
+
+/** Every account. */
+export async function listUserIds(db) {
+  const { results } = await db.prepare('SELECT id FROM users').all();
+  return results.map((r) => r.id);
+}
+
+/** Records of one account whose dueAt is within [from, now]. */
+export async function queryDue(db, uid, from, now) {
+  const { results } = await db.prepare(
+    'SELECT body FROM records WHERE user_id = ? AND due_at >= ? AND due_at <= ?',
+  ).bind(uid, from, now).all();
+  return parse(results);
+}
+
+/** Alarm reminders whose snooze ended within [from, now]. */
+export async function querySnoozed(db, uid, from, now) {
+  const { results } = await db.prepare(
+    'SELECT body FROM records WHERE user_id = ? AND snooze_until >= ? AND snooze_until <= ?',
+  ).bind(uid, from, now).all();
+  return parse(results);
+}
+
+/** Records of the given type (used for the push-subscription lookup). */
+export async function queryByType(db, uid, type) {
+  const { results } = await db.prepare('SELECT body FROM records WHERE user_id = ? AND type = ?').bind(uid, type).all();
+  return parse(results);
+}
+
+/** Soft-delete a dead push subscription (and bump updatedAt so devices hear about it). */
+export async function patchDeletedAt(db, uid, recordId, deletedAtIso) {
+  await db.prepare(
+    `UPDATE records SET body = json_set(body, '$.deletedAt', ?1, '$.updatedAt', ?1), updated_at = ?1
+      WHERE user_id = ?2 AND id = ?3`,
+  ).bind(deletedAtIso, uid, recordId).run();
+}
+
+/** Replace data (with pushedAt / alarmSnoozePushed) and bump updatedAt — marks a record as sent. */
+export async function patchPushed(db, uid, recordId, dataObj, updatedAtIso) {
+  const data = JSON.stringify(dataObj);
+  const snooze = typeof dataObj?.alarmSnoozeUntil === 'string' ? dataObj.alarmSnoozeUntil : null;
+  await db.prepare(
+    `UPDATE records SET body = json_set(body, '$.data', json(?1), '$.updatedAt', ?2), updated_at = ?2, snooze_until = ?3
+      WHERE user_id = ?4 AND id = ?5`,
+  ).bind(data, updatedAtIso, snooze, uid, recordId).run();
+}

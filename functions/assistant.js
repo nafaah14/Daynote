@@ -8,7 +8,9 @@
  * would); this function only knows how to talk to the Claude API.
  *
  * Needs, in Cloudflare Pages' environment variables: ANTHROPIC_API_KEY
+ * Signed-in accounts only, so the key can't be used by anyone who finds the URL.
  */
+import { currentUser } from './_lib/session.js';
 const MODEL = 'claude-sonnet-5';
 const ANTHROPIC_VERSION = '2023-06-01';
 const MAX_TOKENS = 1024;
@@ -346,6 +348,13 @@ function badRequest(message) {
 
 export async function onRequestPost(context) {
   const { request, env } = context;
+
+  if (!(await currentUser(request, env))) {
+    return new Response(JSON.stringify({ error: 'Sign in first (Settings → Cloud sync) to use the assistant.' }), {
+      status: 401,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
 
   const apiKey = env.ANTHROPIC_API_KEY;
   if (!apiKey) {

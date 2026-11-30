@@ -44,15 +44,17 @@ self.addEventListener('message', (event) => {
  *   - Same-origin GET assets (hashed JS/CSS/icons): cache first — they're
  *     immutable by hash, so once cached they're safe to serve instantly, and
  *     we still update the cache in the background.
- *   - Everything else (Firestore, fonts, cross-origin): left to the network,
- *     untouched.
+ *   - Everything else (/api, the /drive-* functions, fonts, cross-origin):
+ *     left to the network, untouched.
  */
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return; // don't touch Firestore/fonts/etc.
+  if (url.origin !== self.location.origin) return; // don't touch fonts/etc.
+  // The API and the server functions are always live — never cached, never served stale.
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/drive-')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith((async () => {

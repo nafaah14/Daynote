@@ -4,13 +4,13 @@
  * This is what makes the app cheap to run. Every record you've ever synced is
  * kept here, so:
  *
- *   - opening the app reads from disk, not from Firestore — zero reads;
+ *   - opening the app reads from disk, not from the server — zero reads;
  *   - search and every module query run against memory, so typing costs
  *     nothing no matter how large Directory gets;
  *   - syncing only has to ask for what changed since last time.
  *
  * Without this, the app would have to re-read the collection to know anything,
- * which is exactly the trap that makes Firestore bills surprising.
+ * which is exactly the trap that makes per-read bills surprising.
  */
 
 const key = (uid) => `daybook.mirror.${uid}`;
@@ -20,10 +20,9 @@ const LAST_UID_KEY = 'daybook.lastUid';
 /**
  * Which account's mirror to read BEFORE auth has resolved.
  *
- * Firebase Auth takes real time to confirm a persisted session — it has to
- * read IndexedDB, and on a cold load it has to wait for the SDK's own chunk
- * to finish downloading first. None of that should block showing what's
- * already on disk. Remembering the uid from last time lets the very first
+ * Confirming the session with the server takes a round trip (and may not
+ * happen at all offline). None of that should block showing what's already
+ * on disk. Remembering the uid from last time lets the very first
  * render read the right mirror instantly; auth resolving afterwards just
  * confirms it and syncs deltas in the background.
  */

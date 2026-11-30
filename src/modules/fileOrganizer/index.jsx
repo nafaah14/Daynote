@@ -84,8 +84,7 @@ function FileOrganizerScreen() {
   // page load, not a promise connectDrive() could still be holding, so
   // reading it back out of the URL on mount is the only way this side of
   // the flow learns how it went. Waits for data.loading to clear first:
-  // updateDriveSettings needs Firestore's lazy-loaded SDK, which this
-  // same fresh mount hasn't necessarily finished importing yet.
+  // updateDriveSettings writes through the store the first load sets up.
   useEffect(() => {
     if (data.loading) return;
     const driveConnected = params.get('driveConnected');
@@ -104,7 +103,7 @@ function FileOrganizerScreen() {
       <div className="page">
         <div className="page-head"><h1 className="page-title serif">File Organizer</h1></div>
         <Card>
-          <EmptyState icon={FolderOpen} title="Cloud sync required" body="Sign in to the cloud first (Settings → Cloud sync) — this module stores folders and files in Firestore." />
+          <EmptyState icon={FolderOpen} title="Cloud sync required" body="Sign in to the cloud first (Settings → Cloud sync) — this module stores folders and files in the cloud." />
         </Card>
       </div>
     );

@@ -87,12 +87,32 @@ person and a few thousand records a year, neither bites.
 
 ---
 
-## Switching to Firestore
+## Cloud (Cloudflare D1, since v1.0.0)
 
-`src/core/db/adapter-firestore.js` already matches the local adapter's
-interface. Set the `VITE_FB_*` env vars and swap the adapter in
-`src/core/db/repo.jsx`. No module changes — that is the entire point of the
-adapter seam.
+The cloud is Daybook's own API on the same Cloudflare Pages project, with the
+data in a D1 database (`daynote`). It replaced Firebase (Firestore + Auth) in
+v1.0.0 without a module change — the adapter seam did its job.
+
+- `functions/api/[[path]].js` — Hono app: `/api/auth/*` (sign in / out, me,
+  password, signed-in devices), `/api/records` (delta pull by
+  `(updatedAt, id)`, a page of 1,000 at a time; whole-record writes, no merge),
+  `/api/docs/*` (small per-user documents: `security/main`, `mvNetwork/network`,
+  File Organizer's collections).
+- `functions/_lib/session.js` — PBKDF2 passwords, sessions as an HttpOnly
+  cookie whose SHA-256 is the only thing stored. Ending a device in Settings
+  really ends it.
+- `migrations/` — the D1 schema (`npm run db:migrate:remote` applies new ones).
+- `src/core/db/cloud.js` — the browser side: `api()`, sign-in, and the records
+  adapter with an **outbox**: a write made offline or while signed out waits on
+  the device and goes up with the next sync.
+- A device the server signs out (password changed, ended elsewhere) keeps its
+  data on screen with a "sign in again" banner; nothing is lost.
+- `workers/send-reminders` reads the same D1 (binding `DB`).
+
+Moving the data: `scripts/firestore-export.cjs` (read-only export with the
+service account in `workers/send-reminders/.dev.vars`) then
+`scripts/firestore-to-d1.mjs` (SQL for `wrangler d1 execute`). Accounts keep
+their Firebase uid, so each device's local mirror carries over.
 
 ---
 
@@ -189,7 +209,7 @@ losing data.
 reminders, lists, notes, inbox captures, notification history.
 
 **Per-device, by design** (localStorage): theme, Today layout, bottom-bar
-choice, notification preferences, the Firebase config itself, and the roster's
+choice, notification preferences, sync mode, and the roster's
 sort mode. These describe how *this device* is set up, not what you track.
 
 ## Deploying to Cloudflare Pages
@@ -225,12 +245,10 @@ an application error.
 **Environment variables** (Settings → Environment variables, on the Pages
 project): set `ANTHROPIC_API_KEY` as a **Secret**, for both Production and
 Preview if you use preview deploys — that's what `functions/assistant.js`
-reads via `context.env`. The Firebase web config baked into the client
-bundle is not a secret (every Firebase browser app ships one; security
-comes from the Firestore rules scoping documents to `request.auth.uid`),
-so it needs no special handling here.
+reads via `context.env`. The D1 binding and the plain variables are in
+`wrangler.toml`, which Cloudflare reads on every build.
 
-**Never put the VAPID private key or Firebase Admin credentials in a
+**Never put the VAPID private key or any other secret in a
 `VITE_` variable.** Vite bakes anything `VITE_`-prefixed into the browser
 bundle. Those belong in the Cloudflare dashboard under their plain names
 (or as Worker secrets for `workers/send-reminders`, see Notifications
@@ -352,8 +370,8 @@ wrong guess never sticks).
 
 ## Read cost
 
-Firestore bills per **document read**, so the whole sync design is built around
-not reading. Three things make it cheap:
+The sync was designed when Firestore billed per **document read**, and D1 bills
+rows read the same way, so the whole design is built around not reading. Three things make it cheap:
 
 1. **A local mirror.** Every synced record is kept on the device. Opening the
    app and searching Directory read from memory, never from the cloud — 0
@@ -381,7 +399,7 @@ re-ask for the last N seconds every sync. It backfires twice: an idle app
 re-reads the same tail forever, and a fast bulk import lands inside the window
 so you pay to read your own import back. Skew is handled instead by one full
 reconcile every 30 days (`RECONCILE_DAYS` in `repo.jsx`), which repairs
-anything a delta could miss for a rounding error against the free tier.
+anything a delta could miss for a rounding error.
 
 ### Sync modes
 
@@ -389,26 +407,20 @@ Settings → Cloud sync. These control **reads only**.
 
 - **Manual** — pulls only when you tap the refresh icon in the top bar. Cheapest.
 - **When the app opens** — one delta check per launch. The default.
-- **Live** — an open listener using `docChanges()`, so still delta-only.
+- **Live** — a delta check every 30 s while the app is on screen.
 
-Writes always upload immediately in every mode. Writes are cheap (20,000/day
-free) and you make a few dozen a day, so queueing them would mean an outbox and
-conflict handling to save nothing measurable.
+Writes always upload immediately in every mode; offline, they wait in the
+outbox (cloud.js) and go up as soon as the app is back online.
 
 Settings → Cloud sync shows last sync time, reads consumed by it, and a running
 total, so you can watch the actual usage rather than guess.
 
 ## Cloud sync
 
-Settings → Cloud sync. Paste the Firebase config, sign in, publish the rules
-it shows you. Three things worth knowing:
-
-1. Config is stored at **runtime**, not baked in at build time — change
-   projects without redeploying.
-2. The config is not a secret. Every Firebase web app ships it to the browser.
-   Security comes entirely from the Firestore rules on that screen.
-3. The SDK is a **lazily loaded 627KB chunk**. If you never turn cloud sync
-   on, you never download it.
+Settings → Security & devices. Sign in with your email and password — there is
+no sign-up; accounts are added by the owner. The first sign-in after the move
+off Firebase checks the password with the old Firebase project once, then the
+app keeps its own hash.
 
 "Upload this device's data" is a one-time move of anything created before you
 switched sync on. Safe to run twice — records keep their IDs, so nothing
@@ -492,8 +504,8 @@ Also configurable in Settings → Layout: which apps appear in the Apps section
    server, no subscription — just permission. This covers most of what people
    actually want from reminders.
 3. **Real push to a closed phone.** Needs the `workers/send-reminders`
-   Cloudflare Worker running, which needs cloud sync on plus Firebase Admin
-   credentials set as Worker secrets. Enabling notifications now *saves*
+   Cloudflare Worker running, which reads the synced records from D1, so it
+   needs cloud sync on. Enabling notifications now *saves*
    the subscription as a `system.pushSubscription` record, which is what
    the sender delivers to — without it stored, the sender has no address
    and silently does nothing.
@@ -502,10 +514,9 @@ The collector loop reads the repo through a ref. Depending on `[repo.loading]`
 alone captured the repo at app-start, so any reminder created afterwards was
 invisible to notifications for the whole session.
 
-The sender queries a **range on `dueAt` only** and filters type and done-state
-in code. The obvious query — type, doneAt and dueAt together — mixes equality
-and range across three fields, needs a composite index, and fails with
-FAILED_PRECONDITION until someone builds one.
+The sender queries a **range on `dueAt`** per account (index `records_due`,
+`(user_id, due_at)`) and filters type and done-state in code, so each 5-minute
+run reads only the records that are due.
 
 The client half runs from the static site: permission, service worker,
 subscribe, and a **Send a test** button that fires a real notification on the
@@ -522,9 +533,9 @@ that does it; it needs:
    `VAPID_SUBJECT` as Worker secrets (`wrangler secret put`, run from
    `workers/send-reminders`). Sample keys are in `.env.example` —
    **regenerate before deploying.**
-2. **Firestore** — so the Worker can read your reminders and the device push
-   subscriptions. Until sync is on, local + test notifications still work;
-   only scheduled delivery waits.
+2. **Cloud sync on** — so the Worker can read your reminders and the device
+   push subscriptions from D1. Until then, local + test notifications still
+   work; only scheduled delivery waits.
 
 The Telegram-bot route from earlier remains the lower-maintenance alternative
 if you don't want to run Web Push.

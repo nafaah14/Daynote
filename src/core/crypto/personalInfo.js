@@ -3,7 +3,7 @@
  * only — no external crypto dependency.
  *
  * The PIN itself and the derived AES key never leave this module in raw form:
- * Firestore only ever sees a salt, a verifier (an HMAC, not the PIN), and
+ * The server only ever sees a salt, a verifier (an HMAC, not the PIN), and
  * ciphertext. Losing the PIN means losing the sensitive records — there is no
  * backdoor, by design (see UI copy at PIN setup).
  */

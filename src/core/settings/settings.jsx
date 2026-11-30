@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useCallback } 
  * the app arranged, not things you track. Keeping them out of the record
  * envelope is what stops "settings" from polluting your data.
  *
- * localStorage now; a single Firestore doc later. Same seam as the repo.
+ * localStorage now; a single cloud document later. Same seam as the repo.
  */
 const KEY = 'daybook.settings.v1';
 

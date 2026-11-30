@@ -7,7 +7,6 @@ import {
   Card, Row, SectionLabel, EmptyState, Button, Sheet, Field, Input, Select,
 } from '../../core/ui/components';
 import { Fab, ReorderList } from '../../core/ui/extras';
-import { loadConfig } from '../../core/db/config';
 import { encryptField, decryptField, wrapAesKeyWithPrf } from '../../core/crypto/personalInfo';
 import { platformAuthenticatorAvailable, registerBiometric } from '../../core/crypto/webauthn';
 import { saveBiometricRecord, clearBiometricRecord } from '../../core/db/biometricStore';
@@ -246,7 +245,7 @@ function PersonalInfoInner() {
     (async () => {
       try {
         const { getSecurityDoc } = await import('../../core/db/security');
-        const doc = await getSecurityDoc(loadConfig(), repo.uid);
+        const doc = await getSecurityDoc();
         if (alive) setSecurity(doc);
       } catch (e) {
         if (alive) setLoadError(e?.message || 'Could not reach your Personal Info settings.');
@@ -263,7 +262,7 @@ function PersonalInfoInner() {
           <EmptyState
             icon={ShieldAlert}
             title="Requires cloud sync"
-            body="Personal Info is protected by your Firebase account — sign in under Settings → Cloud sync first."
+            body="Personal Info is protected by your account — sign in under Settings → Cloud sync first."
           />
         </Card>
       </div>
@@ -278,7 +277,7 @@ function PersonalInfoInner() {
           <EmptyState
             icon={ShieldAlert}
             title="Couldn't check your Personal Info setup"
-            body={`${loadError} If you just set this up, make sure the updated security rules (Settings → Cloud sync → Security rules) are pasted into the Firebase console.`}
+            body={loadError}
             action={<Button size="sm" variant="outline" onClick={retry}>Try again</Button>}
           />
         </Card>
@@ -359,7 +358,7 @@ function PersonalInfoInner() {
       await saveBiometricRecord(repo.uid, { credentialId: reg.credentialId, encrypted: wrapped.encrypted, iv: wrapped.iv });
       const next = { ...security, biometricEnabled: true };
       const { setSecurityDoc } = await import('../../core/db/security');
-      await setSecurityDoc(loadConfig(), repo.uid, next);
+      await setSecurityDoc(next);
       setSecurity(next);
     } finally {
       setBioBusy(false);
@@ -372,7 +371,7 @@ function PersonalInfoInner() {
       await clearBiometricRecord(repo.uid);
       const next = { ...security, biometricEnabled: false };
       const { setSecurityDoc } = await import('../../core/db/security');
-      await setSecurityDoc(loadConfig(), repo.uid, next);
+      await setSecurityDoc(next);
       setSecurity(next);
     } finally {
       setBioBusy(false);

@@ -340,6 +340,13 @@ export default function AppShell({ children }) {
         </div>
       </header>
 
+      {repo.signedOut && (
+        <NavLink to="/settings?tab=cloud" className="sync-banner" role="status">
+          <CloudOff size={15} />
+          <span>You're signed out on this device — tap to sign in again and keep syncing.</span>
+        </NavLink>
+      )}
+
       {repo.syncError && (
         <div className="sync-banner" role="status">
           <CloudOff size={15} />

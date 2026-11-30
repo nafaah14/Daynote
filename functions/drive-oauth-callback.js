@@ -5,20 +5,16 @@
  * thing establishing whose account this is.
  *
  * Exchanges `code` for tokens, stores the refresh token server-side
- * (driveRefreshTokens/{uid} — never client-readable, see the Firestore
- * rules), then redirects back into the app. The app reads the
- * driveConnected/driveError query param and flips its own client-writable
- * `connected` flag itself — this function never touches that doc, keeping
- * its Firestore-admin footprint to just the one secret.
+ * (D1 drive_tokens — never sent to the browser), then redirects back into
+ * the app. The app reads the driveConnected/driveError query param and flips
+ * its own `connected` flag itself — this function never touches that doc.
  *
- * Needs the same FB_PROJECT_ID/OAUTH_STATE_SECRET/GOOGLE_CLIENT_ID as
+ * Needs the same OAUTH_STATE_SECRET/GOOGLE_CLIENT_ID as
  * drive-oauth-start.js, plus:
  *   GOOGLE_CLIENT_SECRET   (from Google Cloud — Secret, never VITE_-prefixed)
  *   GOOGLE_REDIRECT_URI    (must match exactly — this IS that URL)
- *   FB_CLIENT_EMAIL, FB_PRIVATE_KEY   (the service account, for storing the token)
  */
 import { verifyState } from './_lib/oauthState.js';
-import { setRefreshToken } from './_lib/firestoreAdmin.js';
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
@@ -74,7 +70,10 @@ export async function onRequestGet(context) {
   }
 
   try {
-    await setRefreshToken(env, uid, tokenData.refresh_token);
+    await env.DB.prepare(
+      `INSERT INTO drive_tokens (user_id, refresh_token, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT (user_id) DO UPDATE SET refresh_token = excluded.refresh_token, updated_at = excluded.updated_at`,
+    ).bind(uid, tokenData.refresh_token, new Date().toISOString()).run();
   } catch (e) {
     return redirectTo(`/test/file-organizer?driveError=${encodeURIComponent(e.message)}`);
   }

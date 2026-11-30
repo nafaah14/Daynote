@@ -1,24 +1,20 @@
 /**
  * Mints the Google consent-screen URL for connecting Drive, with a
- * server-signed `state` carrying the caller's REAL (ID-token-verified) uid.
+ * server-signed `state` carrying the caller's REAL (session-cookie-verified) uid.
  *
- * Returns JSON rather than issuing an HTTP redirect itself, because this is
- * called via an authenticated `fetch` (so it can send the Authorization
- * header a Firebase ID token needs) — and a plain top-level browser
- * navigation can't set custom headers. The frontend does the actual
- * navigation itself, via the URL this hands back:
+ * Returns JSON rather than issuing an HTTP redirect itself, so the app can
+ * show an error in place; the frontend does the navigation itself:
  *
- *   const { url } = await fetch('/drive-oauth-start', { headers: {...} }).then(r => r.json());
+ *   const { url } = await fetch('/drive-oauth-start').then(r => r.json());
  *   window.location.assign(url);
  *
  * Needs, in Cloudflare Pages' environment variables:
- *   FB_PROJECT_ID              (same Firebase project as send-reminders)
  *   OAUTH_STATE_SECRET         (random string, generate once — Secret)
  *   GOOGLE_CLIENT_ID           (from the OAuth client created in Google Cloud)
  *   GOOGLE_REDIRECT_URI        (must exactly match what's registered there,
  *                               e.g. https://daynote-bvc.pages.dev/drive-oauth-callback)
  */
-import { requireFirebaseUser } from './_lib/firebaseAuth.js';
+import { currentUser } from './_lib/session.js';
 import { signState } from './_lib/oauthState.js';
 
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
@@ -31,16 +27,13 @@ function errorResponse(status, message) {
 export async function onRequestGet(context) {
   const { request, env } = context;
 
-  if (!env.FB_PROJECT_ID || !env.OAUTH_STATE_SECRET || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_REDIRECT_URI) {
+  if (!env.OAUTH_STATE_SECRET || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_REDIRECT_URI) {
     return errorResponse(500, 'Drive connect is not configured (missing environment variables).');
   }
 
-  let uid;
-  try {
-    ({ uid } = await requireFirebaseUser(request, env));
-  } catch (e) {
-    return errorResponse(401, e.message);
-  }
+  const user = await currentUser(request, env);
+  if (!user) return errorResponse(401, 'Sign in first (Settings → Cloud sync).');
+  const { uid } = user;
 
   const state = await signState(env, uid);
   const url = new URL(AUTH_URL);

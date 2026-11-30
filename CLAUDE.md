@@ -2,8 +2,9 @@
 
 Daybook is a personal PWA: one shell, many modules (reminders, lists, notes,
 payments, expenses, stock, directory, roster, overtime, Mandarin, File
-Organizer, regions map, …). Vite + React 19, Firebase (Firestore) backend,
-deployed on Cloudflare Pages. `README.md` is the architecture reference — read
+Organizer, regions map, …). Vite + React 19 on Cloudflare Pages, with its own
+API (Pages Functions, Hono) and data in Cloudflare D1 — moved off Firebase in
+v1.0.0, see README → Cloud. `README.md` is the architecture reference — read
 it before structural work.
 
 ## Commands
@@ -13,6 +14,9 @@ npm run dev      # vite dev server
 npm test         # vitest run
 npm run lint     # oxlint
 npm run build    # vite build -> dist/
+npm run pages    # build + wrangler pages dev (functions + local D1) on :8788
+npm run db:migrate:local   # apply migrations/ to the local D1
+npm run db:migrate:remote  # apply migrations/ to the live D1 (daynote)
 ```
 
 Run `npm test` and `npm run build` before committing anything non-trivial.
@@ -28,11 +32,18 @@ Run `npm test` and `npm run build` before committing anything non-trivial.
   (`id, title, icon, accent, tier, routes, today, renderRef, search,
   quickActions`). Register it in `src/registry.js` only — don't edit existing
   screens to add a module.
-- One record envelope, one collection: `users/{uid}/records/{id}` with `type`
+- One record envelope, one table: D1 `records` (user_id, id, body JSON) with `type`
   (`module.entity`), `title`, `dueAt`, `data`, `deletedAt` (always soft
   delete), `schemaVersion`, `links`.
-- DB access goes through the adapter seam (`src/core/db/`); modules never talk
-  to Firestore directly.
+- DB access goes through the adapter seam (`src/core/db/`: repo.jsx, cloud.js);
+  modules never call the API directly. Small per-user documents (PIN check, MV
+  Network backup, File Organizer) go through `getDocument` / `writeDocuments`
+  in cloud.js; the server allows only the collections in `DOC_COLS`.
+- Every server decision is made in `functions/` with the session cookie
+  (`functions/_lib/session.js`, `currentUser`); never trust a uid from the browser.
+- `wrangler.toml` is the Pages project's config (D1 binding, plain vars); a
+  plain variable set only in the dashboard is ignored. Schema changes are new
+  files in `migrations/` — never edit one that has been applied remotely.
 - Notifications: no in-app timers (unreliable in PWAs). Reminders are sent by
   the scheduled worker in `workers/send-reminders`.
 
@@ -75,17 +86,22 @@ push when the user asks.
 - `.env`, `.dev.vars`, `workers/send-reminders/.dev.vars` are gitignored —
   never commit or print them. `.env.example` documents the keys.
 - `body1.json` / `body2.json` are gitignored scratch files.
-- Cloudflare env vars for Drive/Firestore (`GOOGLE_CLIENT_ID`,
-  `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `OAUTH_STATE_SECRET`,
-  `FB_PROJECT_ID`, `FB_CLIENT_EMAIL`, `FB_PRIVATE_KEY`) are set in the
-  Cloudflare dashboard, not in the repo.
+- Secrets live in the Cloudflare dashboard, not in the repo: Pages
+  (`ANTHROPIC_API_KEY`, `GOOGLE_CLIENT_SECRET`, `OAUTH_STATE_SECRET`) and the
+  send-reminders Worker (`VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`). Plain values
+  (`GOOGLE_CLIENT_ID`, `GOOGLE_REDIRECT_URI`, `FIREBASE_API_KEY`) are in
+  `wrangler.toml`.
 
 ## Known state
 
 - `src/modules/fileOrganizer/` is intentionally **not** registered on the
   Dashboard (`dashboardRegistry.js`) until the user gives an explicit go-ahead.
-  Phase 2 (Drive scan) also depends on the user's Google Cloud / Cloudflare /
-  Firestore setup — ask where that stands before debugging "it doesn't work".
+  Phase 2 (Drive scan) also depends on the user's Google Cloud / Cloudflare
+  setup — ask where that stands before debugging "it doesn't work".
+- The Firebase project stays only for the first sign-in after the move (the
+  account came over without a password; `checkWithFirebase` in
+  functions/api checks it once and stores our own hash). Once every account has
+  `users.password_hash`, `FIREBASE_API_KEY` and that function can go.
 
 ## Scope
 

@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { Sheet, Field, Input, Button } from '../../core/ui/components';
-import { loadConfig } from '../../core/db/config';
 import {
   verifyPin, deriveAesKey, generateSalt, makePinVerifier, encryptField, decryptField, KDF_ITERATIONS,
 } from '../../core/crypto/personalInfo';
@@ -63,8 +62,7 @@ export default function ChangePin({ open, onClose, uid, security, repo, onChange
       await clearBiometricRecord(uid).catch(() => { /* nothing to clear */ });
 
       const { setSecurityDoc } = await import('../../core/db/security');
-      const cfg = loadConfig();
-      await setSecurityDoc(cfg, uid, {
+      await setSecurityDoc({
         pinSalt: newSalt, pinVerifier: newVerifier, kdfIterations: KDF_ITERATIONS, biometricEnabled: false,
       });
 
