@@ -1,12 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   KeyRound, Lock, Eye, EyeOff, Copy, Check, Search, Trash2, ShieldAlert, Fingerprint, ArrowUpDown,
+  CreditCard, UserRound, ShieldCheck, Plus,
 } from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
 import {
-  Card, Row, SectionLabel, EmptyState, Button, Sheet, Field, Input, Select,
+  Card, SectionLabel, EmptyState, Button, Sheet, Field, Input,
 } from '../../core/ui/components';
-import { Fab, ReorderList } from '../../core/ui/extras';
+import { ReorderList } from '../../core/ui/extras';
+import { Tiles, ChipFilter, Section, Cards, ItemCard, AddBar, Avatar } from '../../core/ui/kit';
 import { encryptField, decryptField, wrapAesKeyWithPrf } from '../../core/crypto/personalInfo';
 import { platformAuthenticatorAvailable, registerBiometric } from '../../core/crypto/webauthn';
 import { saveBiometricRecord, clearBiometricRecord } from '../../core/db/biometricStore';
@@ -36,112 +39,204 @@ function sortByOrder(list) {
   });
 }
 
-/* -------------------------------- entry row -------------------------------- */
+/* -------------------------------- kinds -------------------------------- */
 
-function EntryRow({ record, sessionKey, onEdit }) {
-  const isSensitive = record.data.category === 'sensitive';
-  const [revealed, setRevealed] = useState(null);
-  const [revealing, setRevealing] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef(null);
-  const copiedTimerRef = useRef(null);
+/**
+ * Sensitive entries come in kinds (v1.5). A card or a password keeps several fields, sealed
+ * together as one encrypted JSON string; "other" (and every entry made before kinds existed)
+ * is a single encrypted value. Only a card's last four digits are kept in the clear, so the
+ * list can say which card it is — the same as a receipt shows.
+ */
+export const KINDS = {
+  card: { label: 'Bank card', icon: CreditCard, color: 'var(--accent-stock)' },
+  password: { label: 'Password', icon: KeyRound, color: 'var(--accent-converter)' },
+  other: { label: 'Other secret', icon: Lock, color: 'var(--accent-reminders)' },
+};
+const kindOf = (r) => (r.data.category === 'sensitive' ? (KINDS[r.data.kind] ? r.data.kind : 'other') : 'general');
 
-  useEffect(() => () => { clearTimeout(timerRef.current); clearTimeout(copiedTimerRef.current); }, []);
+const digits = (s) => (s || '').replace(/\D/g, '');
+const groupCard = (s) => digits(s).replace(/(.{4})(?=.)/g, '$1 ');
 
-  const toggleReveal = async (e) => {
-    e.stopPropagation();
-    if (revealed !== null) {
-      setRevealed(null);
-      clearTimeout(timerRef.current);
-      return;
-    }
-    setRevealing(true);
+async function openSecret(record, key) {
+  const pt = await decryptField(record.data.encrypted, record.data.iv, key);
+  const k = kindOf(record);
+  if (k === 'card' || k === 'password') {
+    try { return JSON.parse(pt); } catch { return {}; }
+  }
+  return { value: pt };
+}
+
+/* -------------------------------- entry card -------------------------------- */
+
+function CopyBtn({ text, label, onCopy, children, primary }) {
+  const [done, setDone] = useState(false);
+  const t = useRef(null);
+  useEffect(() => () => clearTimeout(t.current), []);
+  const go = async () => {
     try {
-      const pt = await decryptField(record.data.encrypted, record.data.iv, sessionKey);
-      setRevealed(pt);
-      timerRef.current = setTimeout(() => setRevealed(null), REVEAL_MS);
-    } catch { /* wrong key / corrupt data — stays masked */ }
-    finally { setRevealing(false); }
-  };
-
-  const copy = async (e) => {
-    e.stopPropagation();
-    try {
-      let text = record.data.value;
-      if (isSensitive) {
-        text = revealed !== null ? revealed : await decryptField(record.data.encrypted, record.data.iv, sessionKey);
-        setRevealed(text);
-        clearTimeout(timerRef.current);
-        timerRef.current = setTimeout(() => setRevealed(null), REVEAL_MS);
-      }
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = setTimeout(() => setCopied(false), 1400);
+      const v = typeof text === 'function' ? await text() : text;
+      if (v == null || v === '') return;
+      await navigator.clipboard.writeText(v);
+      setDone(true);
+      onCopy?.();
+      clearTimeout(t.current);
+      t.current = setTimeout(() => setDone(false), 1400);
     } catch { /* clipboard blocked, or decrypt failed */ }
   };
+  return (
+    <button type="button" className={primary ? 'pi-copy-main' : 'kit-act is-plain'} aria-label={label} title={label} onClick={go}>
+      {done ? <Check size={15} /> : <Copy size={15} />}{children && <span>{done ? 'Copied' : children}</span>}
+    </button>
+  );
+}
+
+/** A field of an opened secret: label, value, its own copy button. */
+function SecretField({ label, value, mono, copyValue }) {
+  if (!value) return null;
+  return (
+    <div className="pi-field">
+      <span className="pi-field-label">{label}</span>
+      <span className={`pi-field-value ${mono ? 'mono' : ''}`}>{value}</span>
+      <CopyBtn text={copyValue ?? value} label={`Copy ${label.toLowerCase()}`} />
+    </div>
+  );
+}
+
+function EntryCard({ record, sessionKey, onEdit }) {
+  const kind = kindOf(record);
+  const [open, setOpen] = useState(null); // the decrypted secret while revealed
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const secret = async () => open || openSecret(record, sessionKey);
+  const toggle = async () => {
+    if (open) { setOpen(null); clearTimeout(timer.current); return; }
+    try {
+      setOpen(await openSecret(record, sessionKey));
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setOpen(null), REVEAL_MS);
+    } catch { /* wrong key / corrupt — stays closed */ }
+  };
+
+  if (kind === 'general') {
+    return (
+      <ItemCard
+        lead={<Avatar color="var(--accent-notes)"><UserRound size={17} /></Avatar>}
+        title={record.title}
+        meta={<span className="pi-value">{record.data.value}</span>}
+        onOpen={() => onEdit(record)}
+        actions={<CopyBtn text={record.data.value} label="Copy value" />}
+      />
+    );
+  }
+
+  const K = KINDS[kind];
+  const masked = kind === 'card'
+    ? <span className="mono">•••• {record.data.last4 || '••••'}</span>
+    : <span className="mono">••••••••</span>;
 
   return (
-    <Row
-      accent="var(--accent-notes)"
-      onClick={() => onEdit(record)}
+    <ItemCard
+      lead={<Avatar color={K.color}><K.icon size={17} /></Avatar>}
       title={record.title}
-      meta={
-        <span className="pi-value mono">
-          {isSensitive ? (revealed !== null ? revealed : '••••••••') : record.data.value}
-        </span>
-      }
-      right={
-        <span className="pi-row-actions">
-          <button type="button" className="icon-btn pi-row-btn" aria-label="Copy value" onClick={copy}>
-            {copied ? <Check size={15} /> : <Copy size={15} />}
-          </button>
-          {isSensitive && (
-            <button
-              type="button" className="icon-btn pi-row-btn" disabled={revealing}
-              aria-label={revealed !== null ? 'Hide value' : 'Reveal value'}
-              onClick={toggleReveal}
-            >
-              {revealed !== null ? <EyeOff size={15} /> : <Eye size={15} />}
-            </button>
+      meta={<><span className="pi-kind">{K.label}</span>{masked}</>}
+      onOpen={() => onEdit(record)}
+      actions={
+        <>
+          {kind === 'card' && (
+            <CopyBtn primary label="Copy card number" text={async () => digits((await secret()).number)}>Number</CopyBtn>
           )}
-        </span>
+          {kind === 'password' && (
+            <CopyBtn primary label="Copy password" text={async () => (await secret()).password}>Password</CopyBtn>
+          )}
+          {kind === 'other' && <CopyBtn label="Copy value" text={async () => (await secret()).value} />}
+          <button type="button" className="kit-act is-plain" aria-label={open ? 'Hide' : 'Show'} onClick={toggle}>
+            {open ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        </>
       }
-    />
+    >
+      {open && (
+        <div className="pi-reveal">
+          {kind === 'card' && (
+            <>
+              <SecretField label="Card number" value={groupCard(open.number)} copyValue={digits(open.number)} mono />
+              <SecretField label="Expiry" value={open.expiry} mono />
+              <SecretField label="CVV" value={open.cvv} mono />
+              <SecretField label="Cardholder" value={open.holder} />
+              <SecretField label="Note" value={open.note} />
+            </>
+          )}
+          {kind === 'password' && (
+            <>
+              <SecretField label="Username" value={open.username} />
+              <SecretField label="Password" value={open.password} mono />
+              <SecretField label="Website" value={open.url} />
+              <SecretField label="Note" value={open.note} />
+            </>
+          )}
+          {kind === 'other' && <SecretField label="Value" value={open.value} mono />}
+          <span className="pi-reveal-hint">Hides again in {REVEAL_MS / 1000} seconds.</span>
+        </div>
+      )}
+    </ItemCard>
   );
 }
 
 /* -------------------------------- entry sheet -------------------------------- */
 
-function EntrySheet({ existing, sessionKey, onClose, onSave }) {
+function EntrySheet({ existing, kind: newKind, initialLabel, sessionKey, onClose, onSave }) {
   const isNew = !existing;
-  const [label, setLabel] = useState(existing?.title || '');
-  const [category, setCategory] = useState(existing?.data?.category || 'general');
-  const [value, setValue] = useState(existing?.data?.category === 'general' ? existing.data.value : '');
-  const [loadingValue, setLoadingValue] = useState(!isNew && existing.data.category === 'sensitive');
+  const kind = existing ? kindOf(existing) : newKind;
+  const [label, setLabel] = useState(existing?.title || initialLabel || '');
+  const [f, setF] = useState(kind === 'general' ? { value: existing?.data?.value || '' } : {});
+  const [loading, setLoading] = useState(!isNew && kind !== 'general');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [showValue, setShowValue] = useState(false);
+  const [show, setShow] = useState(false);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
 
   useEffect(() => {
-    if (isNew || existing.data.category !== 'sensitive') return;
+    if (isNew || kind === 'general') return undefined;
     let alive = true;
-    decryptField(existing.data.encrypted, existing.data.iv, sessionKey)
-      .then((pt) => { if (alive) setValue(pt); })
+    openSecret(existing, sessionKey)
+      .then((s) => { if (alive) setF(s); })
       .catch(() => { if (alive) setError("Couldn't decrypt this entry."); })
-      .finally(() => { if (alive) setLoadingValue(false); });
+      .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const ready = !!label.trim() && (
+    kind === 'card' ? digits(f.number).length >= 12
+      : kind === 'password' ? !!(f.password || '').trim()
+        : !!(f.value || '').trim());
+
   const save = async () => {
-    if (!label.trim() || !value.trim()) return;
+    if (!ready) return;
     setBusy(true);
     setError('');
     try {
-      const patch = category === 'sensitive'
-        ? { title: label.trim(), data: { category, ...(await encryptField(value, sessionKey)) } }
-        : { title: label.trim(), data: { category, value } };
+      let patch;
+      const order = existing?.data?.order;
+      const keep = typeof order === 'number' ? { order } : {};
+      if (kind === 'general') {
+        patch = { title: label.trim(), data: { category: 'general', value: f.value, ...keep } };
+      } else if (kind === 'other') {
+        patch = { title: label.trim(), data: { category: 'sensitive', kind: 'other', ...keep, ...(await encryptField(f.value, sessionKey)) } };
+      } else {
+        const body = kind === 'card'
+          ? { number: digits(f.number), expiry: (f.expiry || '').trim(), cvv: (f.cvv || '').trim(), holder: (f.holder || '').trim(), note: (f.note || '').trim() }
+          : { username: (f.username || '').trim(), password: f.password, url: (f.url || '').trim(), note: (f.note || '').trim() };
+        patch = {
+          title: label.trim(),
+          data: {
+            category: 'sensitive', kind, ...keep,
+            ...(kind === 'card' ? { last4: body.number.slice(-4) } : {}),
+            ...(await encryptField(JSON.stringify(body), sessionKey)),
+          },
+        };
+      }
       await onSave(patch);
       onClose();
     } catch (e) {
@@ -151,58 +246,76 @@ function EntrySheet({ existing, sessionKey, onClose, onSave }) {
     }
   };
 
-  const remove = async () => {
-    await onSave(null);
-    onClose();
-  };
+  const remove = async () => { await onSave(null); onClose(); };
+  const title = `${isNew ? 'New' : 'Edit'} ${kind === 'general' ? 'entry' : KINDS[kind].label.toLowerCase()}`;
+  const secretInput = (k, props = {}) => (
+    <Input type={show ? 'text' : 'password'} value={loading ? '' : (f[k] || '')} onChange={set(k)}
+      placeholder={loading ? 'Decrypting…' : props.placeholder} disabled={loading} autoComplete="off" {...props} />
+  );
 
   return (
     <Sheet
-      open onClose={onClose}
-      title={isNew ? 'Add entry' : 'Edit entry'}
+      open onClose={onClose} title={title}
+      headerActions={kind !== 'general' && (
+        <button type="button" className="icon-btn" onClick={() => setShow((v) => !v)} aria-label={show ? 'Hide values' : 'Show values'}>
+          {show ? <EyeOff size={17} /> : <Eye size={17} />}
+        </button>
+      )}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={save} disabled={busy || loadingValue || !label.trim() || !value.trim()}>
-            {isNew ? 'Save' : 'Save changes'}
-          </Button>
+          <Button variant="primary" onClick={save} disabled={busy || loading || !ready}>{isNew ? 'Save' : 'Save changes'}</Button>
         </>
       }
     >
       <Field label="Label">
-        <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Bank of Maldives — Savings" autoFocus />
+        <Input value={label} onChange={(e) => setLabel(e.target.value)} autoFocus
+          placeholder={kind === 'card' ? 'e.g. BML Visa Debit' : kind === 'password' ? 'e.g. Gmail' : kind === 'general' ? 'e.g. Passport number' : 'e.g. Wi-Fi at home'} />
       </Field>
-      <Field label="Category" hint={!isNew ? "Can't be changed — delete and re-add under the other category instead." : undefined}>
-        <Select value={category} onChange={(e) => setCategory(e.target.value)} disabled={!isNew}>
-          <option value="general">General</option>
-          <option value="sensitive">Sensitive (encrypted)</option>
-        </Select>
-      </Field>
-      <Field label="Value" hint={category === 'sensitive' ? 'Encrypted on this device before it ever reaches the cloud.' : undefined}>
-        <div className="pi-value-field">
-          <Input
-            type={category === 'sensitive' && !showValue ? 'password' : 'text'}
-            value={loadingValue ? '' : value}
-            onChange={(e) => setValue(e.target.value)}
-            placeholder={loadingValue ? 'Decrypting…' : ''}
-            disabled={loadingValue}
-          />
-          {category === 'sensitive' && (
-            <Button
-              size="sm" variant="outline" type="button" disabled={loadingValue}
-              onClick={() => setShowValue((v) => !v)}
-              aria-label={showValue ? 'Hide value' : 'Show value'}
-            >
-              {showValue ? <EyeOff size={15} /> : <Eye size={15} />}
-            </Button>
-          )}
-        </div>
-      </Field>
+
+      {kind === 'general' && (
+        <Field label="Value"><Input value={f.value || ''} onChange={set('value')} /></Field>
+      )}
+
+      {kind === 'card' && (
+        <>
+          <Field label="Card number">
+            <Input inputMode="numeric" autoComplete="off" disabled={loading}
+              value={loading ? '' : (show ? groupCard(f.number) : f.number ? `•••• •••• •••• ${digits(f.number).slice(-4)}` : '')}
+              onFocus={() => setShow(true)}
+              onChange={(e) => setF((x) => ({ ...x, number: digits(e.target.value).slice(0, 19) }))}
+              placeholder={loading ? 'Decrypting…' : '1234 5678 9012 3456'} />
+          </Field>
+          <div className="pi-row2">
+            <Field label="Expiry">{secretInput('expiry', { placeholder: 'MM/YY', inputMode: 'numeric' })}</Field>
+            <Field label="CVV">{secretInput('cvv', { placeholder: '123', inputMode: 'numeric' })}</Field>
+          </div>
+          <Field label="Cardholder name">
+            <Input value={f.holder || ''} onChange={set('holder')} disabled={loading} autoComplete="off" />
+          </Field>
+          <Field label="Note"><Input value={f.note || ''} onChange={set('note')} disabled={loading} placeholder="Optional" /></Field>
+        </>
+      )}
+
+      {kind === 'password' && (
+        <>
+          <Field label="Username or email">
+            <Input value={f.username || ''} onChange={set('username')} disabled={loading} autoComplete="off" />
+          </Field>
+          <Field label="Password">{secretInput('password')}</Field>
+          <Field label="Website or app"><Input value={f.url || ''} onChange={set('url')} disabled={loading} placeholder="Optional" /></Field>
+          <Field label="Note"><Input value={f.note || ''} onChange={set('note')} disabled={loading} placeholder="Optional" /></Field>
+        </>
+      )}
+
+      {kind === 'other' && <Field label="Value">{secretInput('value')}</Field>}
+
+      {kind !== 'general' && (
+        <p className="field-hint">Encrypted on this device with your PIN before it reaches the cloud{kind === 'card' ? ' — only the last four digits stay readable, to tell your cards apart' : ''}.</p>
+      )}
       {error && <p className="field-hint pin-error">{error}</p>}
       {!isNew && (
-        <Button variant="danger" size="sm" onClick={remove}>
-          <Trash2 size={14} /> Delete entry
-        </Button>
+        <Button variant="danger" size="sm" onClick={remove}><Trash2 size={14} /> Delete entry</Button>
       )}
     </Sheet>
   );
@@ -225,7 +338,12 @@ function PersonalInfoInner() {
   const [security, setSecurity] = useState(undefined); // undefined = loading, null = not set up yet
   const [loadError, setLoadError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, record = edit
+  const [editing, setEditing] = useState(null); // null closed, { record } edit, { kind } new
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'sensitive' ? 'sensitive' : 'general';
+  const setTab = (t) => { const n = new URLSearchParams(params); n.set('tab', t); setParams(n, { replace: true }); setKindFilter(null); };
+  const [kindFilter, setKindFilter] = useState(null);
+  const [draft, setDraft] = useState('');
   const [changingPin, setChangingPin] = useState(false);
   const [query, setQuery] = useState('');
   const [bioSupported, setBioSupported] = useState(false);
@@ -319,7 +437,6 @@ function PersonalInfoInner() {
   const entries = repo.query({ type: ENTRY_TYPE }).filter((r) => !q || matches(r));
   const general = sortByOrder(entries.filter((r) => r.data.category === 'general'));
   const sensitive = sortByOrder(entries.filter((r) => r.data.category === 'sensitive'));
-  const noMatches = !!q && general.length === 0 && sensitive.length === 0;
 
   const startRearrange = () => {
     setQuery('');
@@ -344,8 +461,8 @@ function PersonalInfoInner() {
   };
 
   const onSaveEntry = async (patch) => {
-    if (patch === null) { repo.softDelete(editing.id); return; }
-    if (editing) repo.update(editing.id, patch);
+    if (patch === null) { repo.softDelete(editing.record.id); return; }
+    if (editing.record) repo.update(editing.record.id, patch);
     else repo.create(ENTRY_TYPE, patch);
   };
 
@@ -417,73 +534,82 @@ function PersonalInfoInner() {
     );
   }
 
+  const tabList = tab === 'sensitive' ? sensitive : general;
+  const tiles = [
+    { id: 'general', label: 'General', icon: UserRound, color: 'var(--accent-notes)', count: general.length, sticky: true },
+    { id: 'sensitive', label: 'Sensitive', icon: ShieldCheck, color: 'var(--accent-reminders)', count: sensitive.length, sticky: true },
+  ];
+  const kindsHere = tab === 'sensitive' ? Object.keys(KINDS).map((k) => ({
+    k, n: sensitive.filter((r) => kindOf(r) === k).length,
+  })).filter((x) => x.n > 0) : [];
+  const shown = tab === 'sensitive' && kindFilter ? tabList.filter((r) => kindOf(r) === kindFilter) : tabList;
+
   return (
-    <div className="page has-fab">
+    <div className="page kit-page">
       <PageHeading>
-        <div className="pi-head-actions">
-          {security.biometricEnabled ? (
-            <Button size="sm" variant="outline" onClick={disableBiometric} disabled={bioBusy}>
-              <Fingerprint size={14} /> Disable fingerprint
-            </Button>
-          ) : bioSupported && (
-            <Button size="sm" variant="outline" onClick={enableBiometric} disabled={bioBusy}>
-              <Fingerprint size={14} /> Enable fingerprint
-            </Button>
+        <div className="pi-head-icons">
+          {(security.biometricEnabled || bioSupported) && (
+            <button type="button" className={`icon-btn ${security.biometricEnabled ? 'is-on' : ''}`} disabled={bioBusy}
+              onClick={security.biometricEnabled ? disableBiometric : enableBiometric}
+              title={security.biometricEnabled ? 'Fingerprint unlock is on — tap to turn it off' : 'Turn on fingerprint unlock'}
+              aria-label={security.biometricEnabled ? 'Disable fingerprint' : 'Enable fingerprint'}>
+              <Fingerprint size={18} />
+            </button>
           )}
-          <Button size="sm" variant="outline" onClick={() => setChangingPin(true)}>
-            <KeyRound size={14} /> Change PIN
-          </Button>
-          <Button size="sm" variant="outline" onClick={startRearrange}>
-            <ArrowUpDown size={14} /> Rearrange
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => session.lock()}>
-            <Lock size={14} /> Lock
-          </Button>
+          <button type="button" className="icon-btn" onClick={() => setChangingPin(true)} title="Change PIN" aria-label="Change PIN">
+            <KeyRound size={18} />
+          </button>
+          <button type="button" className="icon-btn" onClick={startRearrange} title="Rearrange" aria-label="Rearrange">
+            <ArrowUpDown size={18} />
+          </button>
+          <Button size="sm" variant="outline" onClick={() => session.lock()}><Lock size={14} /> Lock</Button>
         </div>
       </PageHeading>
 
+      <Tiles tiles={tiles} value={tab} onChange={(id) => id && setTab(id)} cols={2} label="Category" />
+
       <div className="pi-search">
         <Search size={15} />
-        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by label…" />
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${tab === 'sensitive' ? 'sensitive' : 'general'} by label…`} />
       </div>
 
-      {noMatches ? (
-        <Card><EmptyState icon={Search} title="No matches" body={`Nothing found for "${query.trim()}".`} /></Card>
-      ) : (
-        <>
-          {(general.length > 0 || !q) && (
-            <>
-              <SectionLabel>General</SectionLabel>
-              {general.length === 0 ? (
-                <Card><EmptyState icon={KeyRound} title="Nothing here yet" body="Name, address, anything not sensitive." /></Card>
-              ) : (
-                <Card><div className="ruled">
-                  {general.map((r) => <EntryRow key={r.id} record={r} sessionKey={session.key} onEdit={setEditing} />)}
-                </div></Card>
-              )}
-            </>
-          )}
-
-          {(sensitive.length > 0 || !q) && (
-            <>
-              <SectionLabel>Sensitive — encrypted</SectionLabel>
-              {sensitive.length === 0 ? (
-                <Card><EmptyState icon={Lock} title="Nothing here yet" body="Passwords, account numbers — encrypted before they leave this device." /></Card>
-              ) : (
-                <Card><div className="ruled">
-                  {sensitive.map((r) => <EntryRow key={r.id} record={r} sessionKey={session.key} onEdit={setEditing} />)}
-                </div></Card>
-              )}
-            </>
-          )}
-        </>
+      {kindsHere.length > 1 && (
+        <ChipFilter items={kindsHere.map((x) => x.k)} value={kindFilter} onChange={setKindFilter}
+          format={(k) => `${KINDS[k].label}s`} />
       )}
 
-      {editing !== undefined && (
+      {shown.length === 0 ? (
+        q ? <Card><EmptyState icon={Search} title="No matches" body={`Nothing found for "${query.trim()}".`} /></Card>
+          : tab === 'sensitive'
+            ? <Card><EmptyState icon={Lock} title="Nothing here yet" body="Bank cards, passwords and other secrets — encrypted before they leave this device. Add one below." /></Card>
+            : <Card><EmptyState icon={UserRound} title="Nothing here yet" body="Name, address, ID numbers — anything that isn't secret. Add one below." /></Card>
+      ) : (
+        <Section label={tab === 'sensitive' ? (kindFilter ? `${KINDS[kindFilter].label}s` : 'Encrypted') : 'Details'} count={shown.length}>
+          <Cards>{shown.map((r) => <EntryCard key={r.id} record={r} sessionKey={session.key} onEdit={(rec) => setEditing({ record: rec })} />)}</Cards>
+        </Section>
+      )}
+
+      {tab === 'general' ? (
+        <AddBar value={draft} onChange={setDraft} onSubmit={() => setEditing({ kind: 'general' })}
+          placeholder="Add a detail — type its label" onMore={() => setEditing({ kind: 'general' })}
+          moreIcon={Plus} moreLabel="Add a detail" accent="var(--accent-notes)" />
+      ) : (
+        <div className="pi-addbar" role="group" aria-label="Add">
+          {Object.entries(KINDS).map(([k, K]) => (
+            <button key={k} type="button" className="pi-add" style={{ '--add': K.color }} onClick={() => setEditing({ kind: k })}>
+              <Plus size={15} /> <K.icon size={16} /> {k === 'other' ? 'Other' : K.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {editing && (
         <EntrySheet
-          existing={editing || undefined}
+          existing={editing.record}
+          kind={editing.kind}
+          initialLabel={editing.record ? undefined : draft.trim()}
           sessionKey={session.key}
-          onClose={() => setEditing(undefined)}
+          onClose={() => { setEditing(null); if (!editing.record) setDraft(''); }}
           onSave={onSaveEntry}
         />
       )}
@@ -496,8 +622,6 @@ function PersonalInfoInner() {
         repo={repo}
         onChanged={(newSecurity, newKey) => { setSecurity(newSecurity); session.unlockWithKey(newKey); }}
       />
-
-      <Fab label="Add entry" onClick={() => setEditing(null)} />
     </div>
   );
 }

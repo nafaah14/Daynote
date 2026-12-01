@@ -73,3 +73,58 @@
   font-weight: 500; font-size: 14px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+
+/* ===== Personal Info v1.5: tabs, kinds, cards ===== */
+.pi-head-icons { display: flex; align-items: center; gap: 2px; }
+.pi-head-icons .icon-btn.is-on { color: var(--in); }
+.pi-search { margin-top: var(--sp-3); }
+
+.pi-kind { font-weight: 600; color: var(--ink-2); }
+.pi-value { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+
+/* the main copy button on a card: "Number" / "Password" */
+.pi-copy-main {
+  display: inline-flex; align-items: center; gap: 6px; margin-right: 2px;
+  padding: 7px 11px; border-radius: 999px; border: none; cursor: pointer;
+  background: var(--hover); color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 600;
+}
+.pi-copy-main:hover { background: var(--rule); }
+
+/* the opened secret, under the card */
+.kit-card:has(.pi-reveal) { flex-wrap: wrap; }
+.pi-reveal {
+  flex-basis: 100%; margin: 0 4px 8px 0; padding: 8px 0 2px;
+  border-top: 1px solid var(--rule);
+  display: flex; flex-direction: column;
+}
+.pi-field { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 8px; min-height: 40px; }
+.pi-field-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.pi-field-value { font-size: 14px; overflow-wrap: anywhere; }
+.pi-reveal-hint { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
+
+.pi-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+
+/* Sensitive tab: one button per kind, where the add bar sits elsewhere */
+.pi-addbar {
+  position: fixed; z-index: 25;
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(64px + env(safe-area-inset-bottom) + 12px);
+  width: min(560px, calc(100% - 28px));
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
+  padding: 6px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--rule); box-shadow: var(--shadow-lg);
+}
+.pi-add {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 10px 6px; border: none; border-radius: 999px; cursor: pointer;
+  background: color-mix(in srgb, var(--add) 14%, transparent); color: var(--ink);
+  font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.pi-add svg:first-child { color: var(--add); }
+.pi-add:hover { background: color-mix(in srgb, var(--add) 22%, transparent); }
+@media (min-width: 1000px) {
+  .pi-addbar { left: calc(50% + 126px); bottom: 24px; }
+}
+@media (max-width: 380px) {
+  .pi-add svg:first-child { display: none; }
+}
