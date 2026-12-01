@@ -1,12 +1,15 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckSquare, Trash2, X, Flag, ListTodo, BellRing } from 'lucide-react';
+import {
+  CheckSquare, Trash2, X, Flag, ListTodo, BellRing, Star, CalendarDays, Clock3, AlertCircle, Inbox, CheckCircle2,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
 import {
-  Card, Row, SectionLabel, EmptyState, Button, Sheet, Field, Input, Select, Textarea, Chip, CompleteButton, Checkbox,
+  Card, EmptyState, Button, Sheet, Field, Input, Select, Textarea, Chip, Checkbox,
 } from '../../core/ui/components';
 import { dueLabel } from '../../core/dates';
-import { Fab } from '../../core/ui/extras';
+import { Tiles, Showing, ChipFilter, Section, Cards, ItemCard, AddBar } from '../../core/ui/kit';
 import { registerProvider, isOnAgendaDay } from '../../core/dashboardRegistry';
 import {
   TYPE, PRIORITIES, dayIso, ymdOf, addDays, isLate, parseQuick, priorityOf, stepsOf, groupTasks, tagsOf,
@@ -78,9 +81,9 @@ const DATE_PICKS = [
 
 /* --------------------------------- edit -------------------------------- */
 
-function TaskSheet({ existing, tags, onClose }) {
+function TaskSheet({ existing, tags, onClose, initialTitle }) {
   const repo = useRepo();
-  const [title, setTitle] = useState(existing?.title || '');
+  const [title, setTitle] = useState(existing?.title || initialTitle || '');
   const [due, setDue] = useState(ymdOf(existing?.dueAt));
   const [priority, setPriority] = useState(existing ? priorityOf(existing) : 'normal');
   const [tag, setTag] = useState(existing?.tags?.[0] || '');
@@ -186,47 +189,66 @@ function TaskSheet({ existing, tags, onClose }) {
 
 /* -------------------------------- screen ------------------------------- */
 
-function TaskRow({ task, remindAt, onOpen, onToggle }) {
+function TaskCard({ task, remindAt, onOpen }) {
+  const repo = useRepo();
   const steps = stepsOf(task);
   const tag = task.tags?.[0];
   const p = priorityOf(task);
+  const late = !task.doneAt && isLate(task);
+  const pinned = task.home === 'pinned';
   return (
-    <Row
-      accent="var(--accent-tasks)"
-      onClick={onOpen}
-      dim={!!task.doneAt}
+    <ItemCard
+      tick={{ done: !!task.doneAt, onToggle: () => toggleDone(repo, task), color: 'var(--accent-tasks)' }}
+      done={!!task.doneAt}
+      late={late}
+      onOpen={onOpen}
       title={
         <span className="tk-title">
           {p === 'high' && !task.doneAt && <Flag size={13} className="tk-flag" aria-label="High priority" />}
           {task.title}
         </span>
       }
-      meta={(task.dueAt || tag || steps.length > 0 || remindAt) && (
-        <span className="tk-meta">
-          {task.dueAt && <span className={`mono ${isLate(task) ? 'due-over' : ''}`}>{dueLabel(task.dueAt)}</span>}
-          {remindAt && !task.doneAt && <span className="mono tk-remind"><BellRing size={11} /> {dueLabel(remindAt)}</span>}
-          {steps.length > 0 && <span className="mono">{steps.filter((s) => s.done).length}/{steps.length}</span>}
-          {tag && <span className="tk-tag">#{tag}</span>}
+      meta={(task.dueAt || tag || steps.length > 0 || remindAt || p === 'low') && (
+        <>
+          {task.dueAt && <span className={late ? 'kit-when is-late' : 'kit-when'}>{dueLabel(task.dueAt)}</span>}
+          {remindAt && !task.doneAt && <span className="kit-tag"><BellRing size={12} /> {dueLabel(remindAt)}</span>}
+          {steps.length > 0 && <span className="kit-tag"><ListTodo size={12} /> {steps.filter((s) => s.done).length}/{steps.length}</span>}
+          {tag && <span className="kit-hash">#{tag}</span>}
           {p === 'low' && <span className="tk-low">low</span>}
-        </span>
+        </>
       )}
-      right={<CompleteButton completed={!!task.doneAt} onToggle={onToggle} label="Done" />}
+      actions={
+        <button type="button" className={`kit-act ${pinned ? 'is-on' : ''}`}
+          aria-label={pinned ? 'Unpin' : 'Pin to Dashboard'} title={pinned ? 'Pinned to Dashboard' : 'Pin to Dashboard'}
+          onClick={() => repo.update(task.id, { home: pinned ? 'auto' : 'pinned' })}>
+          <Star size={17} fill={pinned ? 'currentColor' : 'none'} />
+        </button>
+      }
     />
   );
 }
+
+const TILES = [
+  { id: 'today', label: 'Today', icon: CalendarDays, color: 'var(--accent-lists)' },
+  { id: 'soon', label: 'Upcoming', icon: Clock3, color: 'var(--accent-stock)' },
+  { id: 'late', label: 'Late', icon: AlertCircle, color: 'var(--out)' },
+  { id: 'someday', label: 'Anytime', icon: Inbox, color: 'var(--accent-converter)' },
+  { id: 'high', label: 'Important', icon: Flag, color: 'var(--gold)' },
+  { id: 'done', label: 'Done', icon: CheckCircle2, color: 'var(--muted)' },
+];
 
 export function TasksScreen() {
   const repo = useRepo();
   const [text, setText] = useState('');
   const [editing, setEditing] = useState(undefined); // undefined closed, null new, record
-  const [tag, setTag] = useState('');
+  const [tag, setTag] = useState(null);
   const [showDone, setShowDone] = useState(false);
 
   const all = repo.query({ type: TYPE });
   const remindAt = nextReminders(repo.query({ type: REMINDER_TYPE }));
   const tags = tagsOf(all);
 
-  // /tasks?task=<id> opens that task — Reminders and the brief link here.
+  // /tasks?task=<id> opens that task — Reminders and the brief link here. ?show= picks a tile.
   const [params, setParams] = useSearchParams();
   const wanted = params.get('task');
   useEffect(() => {
@@ -235,13 +257,20 @@ export function TasksScreen() {
     if (t && !t.deletedAt) setEditing(t);
     setParams({}, { replace: true });
   }, [wanted, repo, setParams]);
+  const filter = params.get('show');
+  const setFilter = (id) => {
+    const next = new URLSearchParams(params);
+    if (!id) next.delete('show'); else next.set('show', id);
+    setParams(next, { replace: true });
+  };
+
   const shown = tag ? all.filter((t) => (t.tags || []).includes(tag)) : all;
   const g = groupTasks(shown);
-  const openCount = shown.length - g.done.length;
+  const lists = { ...g, high: shown.filter((t) => !t.doneAt && priorityOf(t) === 'high') };
 
   const quickAdd = () => {
     const q = parseQuick(text);
-    if (!q.title) return;
+    if (!q.title) { setEditing(null); return; }
     repo.create(TYPE, {
       title: q.title, dueAt: dayIso(q.due), tags: q.tag ? [q.tag] : tag ? [tag] : [], data: { priority: q.priority, steps: [] },
     });
@@ -250,85 +279,72 @@ export function TasksScreen() {
 
   const clearDone = () => g.done.forEach((t) => deleteTask(repo, t));
 
-  const group = (label, list, right) => list.length > 0 && (
-    <>
-      <SectionLabel right={right || <span className="mono count">{list.length}</span>}>{label}</SectionLabel>
-      <Card>
-        <div className="ruled">
-          {list.map((t) => (
-            <TaskRow key={t.id} task={t} remindAt={remindAt.get(t.id)} onOpen={() => setEditing(t)} onToggle={() => toggleDone(repo, t)} />
-          ))}
-        </div>
-      </Card>
-    </>
+  const cards = (list) => (
+    <Cards>{list.map((t) => <TaskCard key={t.id} task={t} remindAt={remindAt.get(t.id)} onOpen={() => setEditing(t)} />)}</Cards>
+  );
+  const group = (label, list, tone) => list.length > 0 && (
+    <Section key={label} label={label} count={list.length} tone={tone}>{cards(list)}</Section>
   );
 
+  const openCount = shown.length - g.done.length;
+  let body;
+  if (filter && lists[filter]) {
+    const rows = filter === 'done' ? g.done.slice(0, 100) : lists[filter];
+    body = rows.length === 0 ? (
+      <div className="kit-empty">Nothing here.</div>
+    ) : (
+      <>
+        {filter === 'done' && (
+          <div className="tk-done-tools"><Button size="sm" variant="quiet" onClick={clearDone}>Clear done tasks</Button></div>
+        )}
+        {cards(rows)}
+      </>
+    );
+  } else if (openCount === 0 && g.done.length === 0) {
+    body = (
+      <Card className="tk-empty">
+        <EmptyState icon={ListTodo} title="No tasks yet"
+          body="Type one below and press Enter. Add #tag, ! for high priority, or end with today / tomorrow." />
+      </Card>
+    );
+  } else {
+    body = (
+      <>
+        {openCount === 0 && <div className="kit-empty">All clear.</div>}
+        {group('Late', g.late, 'is-late')}
+        {group('Today', g.today)}
+        {group('Coming up', g.soon)}
+        {group('Anytime', g.someday)}
+        {g.done.length > 0 && (
+          <Section label="Done" count={g.done.length} folded={!showDone} onToggle={() => setShowDone((v) => !v)}>
+            {cards(g.done.slice(0, 50))}
+          </Section>
+        )}
+      </>
+    );
+  }
+
   return (
-    <div className="page has-fab">
+    <div className="page kit-page">
       <div className="page-head">
-        <div>
-          <h1 className="page-title serif">Tasks</h1>
-          <p className="page-sub">{openCount === 0 ? 'All clear.' : `${openCount} to do${g.late.length ? `, ${g.late.length} late` : ''}`}</p>
-        </div>
+        <h1 className="page-title serif">Tasks</h1>
       </div>
 
-      <Card className="capture-card">
-        <div className="capture">
-          <input
-            className="capture-input" value={text} onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && quickAdd()}
-            placeholder="Add a task — #tag  !  tomorrow" aria-label="Add a task"
-          />
-          <Button variant="primary" size="sm" onClick={quickAdd} disabled={!parseQuick(text).title}>Add</Button>
-        </div>
-      </Card>
+      <Tiles tiles={TILES.map((t) => ({ ...t, count: t.id === 'done' ? g.done.length : lists[t.id].length }))}
+        value={filter} onChange={setFilter} />
+      {filter && <Showing label={TILES.find((t) => t.id === filter)?.label.toLowerCase()} onClear={() => setFilter(null)} />}
+      <ChipFilter items={tags} value={tag} onChange={setTag} format={(t) => `#${t}`} />
 
-      {tags.length > 0 && (
-        <div className="cat-filter-bar">
-          <Chip tone={!tag ? 'accent' : 'neutral'} onClick={() => setTag('')}>All</Chip>
-          {tags.map((t) => (
-            <Chip key={t} tone={tag === t ? 'accent' : 'neutral'} onClick={() => setTag(tag === t ? '' : t)}>#{t}</Chip>
-          ))}
-        </div>
+      {body}
+
+      <AddBar value={text} onChange={setText} onSubmit={quickAdd} placeholder="Add a task — #tag  !  tomorrow"
+        onMore={() => setEditing(null)} moreIcon={SlidersHorizontal} moreLabel="Add with details"
+        accent="var(--accent-tasks)" />
+
+      {editing !== undefined && (
+        <TaskSheet existing={editing || undefined} tags={tags} initialTitle={editing ? undefined : parseQuick(text).title}
+          onClose={() => { setEditing(undefined); if (editing === null) setText(''); }} />
       )}
-
-      {openCount === 0 && (
-        <Card className="tk-empty">
-          <EmptyState icon={ListTodo} title={all.length ? 'Nothing to do' : 'No tasks yet'}
-            body="Type one above and press Enter. Add #tag, ! for high priority, or end with today / tomorrow." />
-        </Card>
-      )}
-
-      {group('Late', g.late)}
-      {group('Today', g.today)}
-      {group('Coming up', g.soon)}
-      {group('No date', g.someday)}
-
-      {g.done.length > 0 && (
-        <>
-          <SectionLabel right={
-            <span className="tk-done-tools">
-              {showDone && <Button size="sm" variant="quiet" onClick={clearDone}>Clear</Button>}
-              <Button size="sm" variant="quiet" onClick={() => setShowDone(!showDone)}>
-                {showDone ? 'Hide' : `Show ${g.done.length}`}
-              </Button>
-            </span>
-          }>Done</SectionLabel>
-          {showDone && (
-            <Card>
-              <div className="ruled">
-                {g.done.slice(0, 50).map((t) => (
-                  <TaskRow key={t.id} task={t} remindAt={remindAt.get(t.id)} onOpen={() => setEditing(t)} onToggle={() => toggleDone(repo, t)} />
-                ))}
-              </div>
-            </Card>
-          )}
-        </>
-      )}
-
-      {editing !== undefined && <TaskSheet existing={editing || undefined} tags={tags} onClose={() => setEditing(undefined)} />}
-
-      <Fab label="New task" onClick={() => setEditing(null)} />
     </div>
   );
 }

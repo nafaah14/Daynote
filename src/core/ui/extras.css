@@ -489,3 +489,15 @@
   display: flex; justify-content: center; padding: 16px 0 24px;
 }
 .sizes-add-cat .btn { display: flex; align-items: center; gap: 6px; }
+
+/* ---- Lists on the kit (v1.2) ---- */
+.list-card-meta { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.list-card-meta .kit-progress { max-width: 220px; }
+.list-peek { transition: transform .15s ease; }
+.list-peek.is-open { transform: rotate(180deg); }
+.kit-card .list-card-preview {
+  position: static; flex-basis: 100%;
+  margin: 0 0 6px; padding: 4px 0 2px; border-top: 1px solid var(--rule);
+}
+.kit-card:has(.list-card-preview) { flex-wrap: wrap; }
+.list-progress { margin: 4px 0 var(--sp-2); }

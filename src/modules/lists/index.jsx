@@ -2,13 +2,15 @@ import { useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ListChecks, ChevronDown, Eraser, Star, ArrowLeft, BellRing, Trash2,
-  Tag, Plus, X, FolderOpen, CalendarDays,
+  Tag, CalendarDays, Library, SlidersHorizontal,
 } from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
 import {
-  Card, Row, SectionLabel, EmptyState, Button, Sheet, Field, Input, Select, Checkbox, Chip, CompleteButton,
+  Card, EmptyState, Button, Sheet, Field, Input, Select, Checkbox, Chip,
 } from '../../core/ui/components';
-import { PinMenu, Fab, Popover } from '../../core/ui/extras';
+import { PinMenu, Popover } from '../../core/ui/extras';
+import { ChipFilter, Section, Cards, ItemCard, AddBar, Avatar } from '../../core/ui/kit';
+import { dueLabel } from '../../core/dates';
 import { registerProvider, isOnAgendaDay } from '../../core/dashboardRegistry';
 
 export const LIST_TYPE = 'lists.list';
@@ -60,10 +62,10 @@ function ListDateMenu({ value, onChange }) {
 
 /* ------------------------------ list editor ---------------------------- */
 
-function ListSheet({ open, onClose, existing }) {
+function ListSheet({ open, onClose, existing, initialTitle }) {
   const repo = useRepo();
   const nav = useNavigate();
-  const [title, setTitle] = useState(existing?.title || '');
+  const [title, setTitle] = useState(existing?.title || initialTitle || '');
   const [mode, setMode] = useState(existing?.data?.mode || 'clearable');
   const [home, setHome] = useState(existing?.home || 'auto');
   const [category, setCategory] = useState(existing?.data?.category || '');
@@ -362,46 +364,48 @@ export function ListScreen() {
     repo.update(itemId, { data: nextData });
   };
 
+  const [showDone, setShowDone] = useState(false);
+
   const renderItem = (item, showCat = true) => (
-    <Row
+    <ItemCard
       key={item.id}
-      accent="var(--accent-lists)"
+      tick={{
+        done: !!item.doneAt,
+        onToggle: () => repo.update(item.id, { doneAt: item.doneAt ? null : new Date().toISOString() }),
+        color: 'var(--accent-lists)',
+        label: item.doneAt ? 'Mark not done' : doneWord(mode),
+      }}
+      done={!!item.doneAt && mode === 'clearable'}
       title={
-        <span className="list-item-title-row">
-          <EditableTitle
-            value={item.title}
-            onSave={(t) => repo.update(item.id, { title: t })}
-            textClassName="list-item-name"
-            inputClassName="list-item-name-input"
-          />
-          {showCat && item.data?.category && (
-            <span className="list-item-cat-badge">{item.data.category}</span>
-          )}
-        </span>
+        <EditableTitle
+          value={item.title}
+          onSave={(t) => repo.update(item.id, { title: t })}
+          textClassName="list-item-name"
+          inputClassName="list-item-name-input"
+        />
       }
-      dim={!!item.doneAt && mode === 'clearable'}
-      right={
-        <span className="list-item-actions">
-          <CompleteButton
-            completed={!!item.doneAt}
-            onToggle={() => repo.update(item.id, { doneAt: item.doneAt ? null : new Date().toISOString() })}
-            label={doneWord(mode)}
-          />
-          <button className="icon-btn" title="Set category"
-            onClick={(e) => { e.stopPropagation(); setAddCatFor(item.id); }}>
-            <Tag size={13} />
-          </button>
-          {!item.doneAt && (
-            <button className="icon-btn" title="Remind me tomorrow"
-              onClick={(e) => { e.stopPropagation(); promote(item); }}>
-              <BellRing size={14} />
-            </button>
-          )}
+      meta={((showCat && item.data?.category) || (item.doneAt && mode === 'collection')) && (
+        <>
+          {showCat && item.data?.category && <span className="kit-tag"><Tag size={12} /> {item.data.category}</span>}
           {item.doneAt && mode === 'collection' && (
             <Stars value={item.data?.rating || 0}
               onChange={(v) => repo.update(item.id, { data: { ...item.data, rating: v } })} />
           )}
-        </span>
+        </>
+      )}
+      actions={
+        <>
+          <button type="button" className="kit-act is-plain" title="Set category" aria-label="Set category"
+            onClick={() => setAddCatFor(item.id)}>
+            <Tag size={16} />
+          </button>
+          {!item.doneAt && (
+            <button type="button" className="kit-act is-plain" title="Remind me tomorrow" aria-label="Remind me tomorrow"
+              onClick={() => promote(item)}>
+              <BellRing size={16} />
+            </button>
+          )}
+        </>
       }
     />
   );
@@ -415,13 +419,19 @@ export function ListScreen() {
     );
   }
 
+  const total = items.length;
+  const doneCount = doneItems.length;
+
   return (
-    <div className="page">
+    <div className="page kit-page">
       <button className="back" onClick={() => nav('/lists')}><ArrowLeft size={15} /> Lists</button>
       <div className="page-head">
         <div>
           <h1 className="page-title serif">{list.title}</h1>
-          <p className="page-sub">{MODES.find((m) => m.value === mode)?.hint}</p>
+          <p className="page-sub">
+            {openItems.length} {mode === 'collection' ? 'to get to' : 'left'}
+            {total > 0 && ` · ${doneCount} of ${total} ${doneWord(mode).toLowerCase()}`}
+          </p>
         </div>
         <div className="head-actions">
           <ListDateMenu value={list.dueAt} onChange={(dueAt) => repo.update(list.id, { dueAt })} />
@@ -440,67 +450,37 @@ export function ListScreen() {
         </div>
       </div>
 
-      {/* ---- Add item ---- */}
-      <Card className="capture-card">
-        <div className="capture">
-          <input className="capture-input" placeholder="Add an item" value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && add()}
-            aria-label="Add an item" />
-          <Button variant="primary" size="sm" onClick={add} disabled={!text.trim()}>Add</Button>
-        </div>
-      </Card>
-
-      {/* ---- Category filter bar ---- */}
-      {hasItemCats && (
-        <div className="cat-filter-bar">
-          <Chip tone={!filterCat ? 'accent' : 'neutral'} onClick={() => setFilterCat(null)}>All</Chip>
-          {allItemCategories.map((c) => (
-            <Chip key={c} tone={filterCat === c ? 'accent' : 'neutral'}
-              onClick={() => setFilterCat(filterCat === c ? null : c)}>{c}</Chip>
-          ))}
-        </div>
+      {total > 0 && (
+        <div className="kit-progress list-progress"><span style={{ width: `${Math.round((doneCount / total) * 100)}%` }} /></div>
       )}
 
-      {/* ---- Open items ---- */}
-      <SectionLabel right={<span className="mono count">{visibleOpen.length}</span>}>
-        {mode === 'collection' ? 'To get to' : 'Still needed'}
-      </SectionLabel>
-      <Card>
-        {visibleOpen.length === 0 ? (
-          <EmptyState icon={ListChecks} title="All clear" body="Add the next thing above." />
-        ) : hasItemCats && !filterCat ? (
-          <div className="ruled">
-            {groupedOpen.map(({ cat, items: groupItems }) => (
-              <div key={cat || '__none__'}>
-                {cat && <div className="cat-group-label"><Tag size={12} /> {cat}</div>}
-                {groupItems.map((item) => renderItem(item, !cat))}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="ruled">
-            {visibleOpen.map((item) => renderItem(item, true))}
-          </div>
-        )}
-      </Card>
+      <ChipFilter items={allItemCategories} value={filterCat} onChange={setFilterCat} />
 
-      {/* ---- Done items ---- */}
+      {visibleOpen.length === 0 ? (
+        <div className="kit-empty">{items.length ? 'All clear.' : 'Add the first thing below.'}</div>
+      ) : hasItemCats && !filterCat ? (
+        groupedOpen.map(({ cat, items: groupItems }) => (
+          <Section key={cat || '__none__'} label={cat || 'Other'} count={groupItems.length}>
+            <Cards>{groupItems.map((item) => renderItem(item, false))}</Cards>
+          </Section>
+        ))
+      ) : (
+        <Section label={mode === 'collection' ? 'To get to' : 'Still needed'} count={visibleOpen.length}>
+          <Cards>{visibleOpen.map((item) => renderItem(item, !filterCat))}</Cards>
+        </Section>
+      )}
+
       {doneItems.length > 0 && (
-        <>
-          <SectionLabel
-            right={mode === 'clearable'
-              ? <Button size="sm" variant="quiet" onClick={clearDone}><Eraser size={13} /> Clear</Button>
-              : <span className="mono count">{doneItems.length}</span>}>
-            {doneWord(mode)}
-          </SectionLabel>
-          <Card>
-            <div className="ruled">
-              {doneItems.map((item) => renderItem(item, true))}
-            </div>
-          </Card>
-        </>
+        <Section label={doneWord(mode)} count={doneItems.length} folded={!showDone} onToggle={() => setShowDone((v) => !v)}
+          right={showDone && mode === 'clearable'
+            ? <span role="button" tabIndex={0} className="kit-inline-btn" onClick={(e) => { e.stopPropagation(); clearDone(); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); clearDone(); } }}><Eraser size={13} /> Clear</span>
+            : null}>
+          <Cards>{doneItems.map((item) => renderItem(item, true))}</Cards>
+        </Section>
       )}
+
+      <AddBar value={text} onChange={setText} onSubmit={add} placeholder="Add an item" accent="var(--accent-lists)" />
 
       {editing && <ListSheet open onClose={() => setEditing(false)} existing={list} />}
 
@@ -516,28 +496,34 @@ export function ListScreen() {
 
 /* ------------------------------- all lists ----------------------------- */
 
-function ListRow({ list, openCount, onOpen, expanded, onToggle }) {
+function ListCard({ list, openCount, doneCount, onOpen, expanded, onToggle }) {
+  const total = openCount + doneCount;
+  const collection = list.data?.mode === 'collection';
   return (
-    <div className="today-list-block">
-      <div className="today-item">
-        <div className="today-item-main" onClick={onOpen}>
-          <Row
-            accent="var(--accent-lists)"
-            title={list.title}
-            meta={<Chip tone="neutral">{list.data?.mode === 'collection' ? 'Collection' : 'Clearable'}</Chip>}
-            right={<span className="mono">{openCount}</span>}
-          />
-        </div>
-        <button
-          className={`list-expand-btn ${expanded ? 'is-open' : ''}`}
-          onClick={(e) => { e.stopPropagation(); onToggle(); }}
-          aria-label={expanded ? 'Collapse' : 'Expand'}
-          aria-expanded={expanded}>
-          <ChevronDown size={16} />
+    <ItemCard
+      lead={<Avatar color="var(--accent-lists)">{collection ? <Library size={17} /> : <ListChecks size={17} />}</Avatar>}
+      title={list.title}
+      onOpen={onOpen}
+      meta={
+        <span className="list-card-meta">
+          <span>
+            {openCount === 0 ? (total ? 'All done' : 'Empty') : `${openCount} ${collection ? 'to get to' : 'left'}`}
+            {list.dueAt && <> · <span className="kit-when">{dueLabel(list.dueAt)}</span></>}
+          </span>
+          {total > 0 && (
+            <span className="kit-progress"><span style={{ width: `${Math.round((doneCount / total) * 100)}%` }} /></span>
+          )}
+        </span>
+      }
+      actions={
+        <button type="button" className={`kit-act is-plain list-peek ${expanded ? 'is-open' : ''}`}
+          onClick={onToggle} aria-label={expanded ? 'Hide items' : 'Show items'} aria-expanded={expanded}>
+          <ChevronDown size={17} />
         </button>
-      </div>
-      {expanded && <div className="list-sub-items"><ListPreview listId={list.id} /></div>}
-    </div>
+      }
+    >
+      {expanded && <div className="list-card-preview"><ListPreview listId={list.id} /></div>}
+    </ItemCard>
   );
 }
 
@@ -545,98 +531,84 @@ export function ListsScreen() {
   const repo = useRepo();
   const nav = useNavigate();
   const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [cat, setCat] = useState(null);
   const [expanded, setExpanded] = useState(() => loadExpanded());
   const lists = repo.query({ type: LIST_TYPE });
   const items = repo.query({ type: ITEM_TYPE });
 
   const toggle = (id) => setExpanded(new Set(persistExpanded(id, !expanded.has(id))));
 
-  // Extract all list-level categories
   const listCategories = useMemo(() => {
     const set = new Set();
     lists.forEach((l) => { if (l.data?.category) set.add(l.data.category); });
     return [...set].sort();
   }, [lists]);
 
-  // Group lists by category
+  const shown = cat ? lists.filter((l) => (l.data?.category || '') === cat) : lists;
+
   const grouped = useMemo(() => {
     const groups = {};
     const uncategorized = [];
-    lists.forEach((l) => {
-      const cat = l.data?.category || '';
-      if (!cat) { uncategorized.push(l); return; }
-      (groups[cat] ||= []).push(l);
+    shown.forEach((l) => {
+      const c = l.data?.category || '';
+      if (!c) { uncategorized.push(l); return; }
+      (groups[c] ||= []).push(l);
     });
     const result = Object.entries(groups)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([cat, lists]) => ({ cat, lists }));
+      .map(([c, ls]) => ({ cat: c, lists: ls }));
     if (uncategorized.length) result.push({ cat: null, lists: uncategorized });
     return result;
-  }, [lists]);
+  }, [shown]);
 
-  const hasListCats = listCategories.length > 0;
-
-  const renderListRow = (l) => {
+  const card = (l) => {
     const mine = items.filter((i) => i.data?.listId === l.id);
     const openCount = mine.filter((i) => !i.doneAt).length;
     return (
-      <ListRow
-        key={l.id}
-        list={l}
-        openCount={openCount}
-        expanded={expanded.has(l.id)}
-        onToggle={() => toggle(l.id)}
-        onOpen={() => nav(`/lists/${l.id}`)}
-      />
+      <ListCard key={l.id} list={l} openCount={openCount} doneCount={mine.length - openCount}
+        expanded={expanded.has(l.id)} onToggle={() => toggle(l.id)} onOpen={() => nav(`/lists/${l.id}`)} />
     );
   };
 
+  const quickAdd = () => {
+    const t = draft.trim();
+    if (!t) { setCreating(true); return; }
+    const l = repo.create(LIST_TYPE, { title: t, data: { mode: 'clearable', ...(cat ? { category: cat } : {}) } });
+    setDraft('');
+    nav(`/lists/${l.id}`);
+  };
+
   return (
-    <div className="page has-fab">
+    <div className="page kit-page">
       <div className="page-head">
-        <div>
-          <h1 className="page-title serif">Lists</h1>
-          <p className="page-sub">Things that wait until you're in the right place.</p>
-        </div>
+        <h1 className="page-title serif">Lists</h1>
       </div>
+
+      <ChipFilter items={listCategories} value={cat} onChange={setCat} />
 
       {lists.length === 0 ? (
         <Card>
-          <EmptyState
-            icon={ListChecks}
-            title="No lists yet"
-            body="Shopping, films to watch, books to read — each one picks its own behaviour."
-            action={<Button variant="outline" size="sm" onClick={() => setCreating(true)}>Create a list</Button>}
-          />
+          <EmptyState icon={ListChecks} title="No lists yet"
+            body="Shopping, films to watch, books to read — type a name below to start one." />
         </Card>
-      ) : hasListCats ? (
-        /* ---- Grouped by category ---- */
-        grouped.map(({ cat, lists: groupLists }) => (
-          <div key={cat || '__uncategorized__'}>
-            <SectionLabel right={<span className="mono count">{groupLists.length}</span>}>
-              {cat ? (
-                <span className="list-cat-section"><FolderOpen size={13} /> {cat}</span>
-              ) : 'Other'}
-            </SectionLabel>
-            <Card>
-              <div className="ruled">
-                {groupLists.map(renderListRow)}
-              </div>
-            </Card>
-          </div>
+      ) : listCategories.length > 0 && !cat ? (
+        grouped.map(({ cat: c, lists: groupLists }) => (
+          <Section key={c || '__uncategorized__'} label={c || 'Other'} count={groupLists.length}>
+            <Cards>{groupLists.map(card)}</Cards>
+          </Section>
         ))
       ) : (
-        /* ---- Flat list (no categories) ---- */
-        <Card>
-          <div className="ruled">
-            {lists.map(renderListRow)}
-          </div>
-        </Card>
+        <Section label={cat || 'All lists'} count={shown.length}>
+          <Cards>{shown.map(card)}</Cards>
+        </Section>
       )}
 
-      {creating && <ListSheet open onClose={() => setCreating(false)} />}
+      <AddBar value={draft} onChange={setDraft} onSubmit={quickAdd} placeholder="New list — type a name"
+        onMore={() => setCreating(true)} moreIcon={SlidersHorizontal} moreLabel="New list with options"
+        accent="var(--accent-lists)" />
 
-      <Fab label="New list" onClick={() => setCreating(true)} />
+      {creating && <ListSheet open onClose={() => { setCreating(false); setDraft(''); }} initialTitle={draft.trim()} />}
     </div>
   );
 }

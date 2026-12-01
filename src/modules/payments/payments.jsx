@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { HandCoins, Pencil, Trash2, ArrowLeft, FileText, Copy, Check, ChevronRight } from 'lucide-react';
+import {
+  HandCoins, Pencil, Trash2, ArrowLeft, FileText, ChevronRight, ArrowDownLeft, ArrowUpRight, SlidersHorizontal,
+} from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
 import {
-  Card, Row, SectionLabel, EmptyState, Button, Sheet, Field, Input, Textarea, Toggle, Chip, useBackClose,
+  Card, Row, SectionLabel, EmptyState, Button, Sheet, Field, Input, Textarea, Toggle, useBackClose,
 } from '../../core/ui/components';
 import { PinMenu, Fab } from '../../core/ui/extras';
+import { Tiles, Section, Cards, ItemCard, AddBar, Avatar, Pill } from '../../core/ui/kit';
 import { registerProvider, isOnAgendaDay } from '../../core/dashboardRegistry';
 import {
   currentMonthKey, monthLabel, nextDueDate, pendingAmount, monthlyAging, buildLedger,
@@ -40,12 +43,12 @@ export function statusOf(item, pending) {
 
 /* -------------------------------- item editor ---------------------------- */
 
-function ItemSheet({ existing, initialKind, onClose }) {
+function ItemSheet({ existing, initialKind, initialName, onClose }) {
   const repo = useRepo();
   const isNew = !existing;
   const d = existing?.data || {};
   const [kind, setKind] = useState(d.kind || initialKind || 'receive');
-  const [name, setName] = useState(existing?.title || '');
+  const [name, setName] = useState(existing?.title || initialName || '');
   const [category, setCategory] = useState(d.category || '');
   const [amount, setAmount] = useState(d.amount ?? '');
   const [startMonth, setStartMonth] = useState(d.startMonth || currentMonthKey());
@@ -535,75 +538,84 @@ export function PaymentsScreen() {
   const [tab, setTab] = useState('receive');
   const [viewing, setViewing] = useState(null);
   const [editing, setEditing] = useState(undefined);
+  const [draft, setDraft] = useState('');
 
-  const items = repo.query({ type: ITEM_TYPE }).filter((i) => i.data.kind === tab);
-  const rows = items.map((item) => {
+  const rowsFor = (kind) => repo.query({ type: ITEM_TYPE }).filter((i) => i.data.kind === kind).map((item) => {
     const payments = paymentsFor(repo, item.id);
     const pending = pendingAmount(item.data, payments);
     return { item, pending, status: statusOf(item, pending) };
   });
+  const totalOf = (rs) => rs.reduce((s, r) => s + Math.max(r.pending, 0), 0);
+  const receive = rowsFor('receive');
+  const pay = rowsFor('pay');
+  const rows = tab === 'pay' ? pay : receive;
 
   const order = { pending: 0, credit: 1, settled: 2, paused: 3 };
   rows.sort((a, b) => (order[a.status.key] - order[b.status.key]) || (b.pending - a.pending));
+  const owing = rows.filter((r) => r.status.key === 'pending' || r.status.key === 'credit');
+  const settled = rows.filter((r) => r.status.key === 'settled');
+  const paused = rows.filter((r) => r.status.key === 'paused');
 
-  const total = rows.reduce((s, r) => s + Math.max(r.pending, 0), 0);
+  const tiles = [
+    { id: 'receive', label: 'Owed to you', icon: ArrowDownLeft, color: 'var(--in)', count: fmt(totalOf(receive)), big: true, sticky: true },
+    { id: 'pay', label: 'You owe', icon: ArrowUpRight, color: 'var(--out)', count: fmt(totalOf(pay)), big: true, sticky: true },
+  ];
+
+  const tone = (key) => (key === 'pending' ? 'out' : key === 'credit' ? 'gold' : key === 'settled' ? 'in' : 'muted');
+  const card = ({ item, pending, status }) => (
+    <ItemCard
+      key={item.id}
+      lead={<Avatar color={item.data.kind === 'pay' ? 'var(--out)' : 'var(--in)'}>{(item.title[0] || '?').toUpperCase()}</Avatar>}
+      title={item.title}
+      onOpen={() => setViewing(item)}
+      meta={
+        <>
+          {item.data.category && <span className="kit-when">{item.data.category}</span>}
+          <span className="mono">{fmt(item.data.amount)}/mo</span>
+        </>
+      }
+      actions={
+        <span className="pay-card-right">
+          <span className="pay-card-amt mono" style={{ color: status.color }}>{fmt(pending)}</span>
+          <Pill tone={tone(status.key)}>{status.label}</Pill>
+        </span>
+      }
+    />
+  );
+  const section = (label, rs) => rs.length > 0 && <Section key={label} label={label} count={rs.length}><Cards>{rs.map(card)}</Cards></Section>;
 
   return (
-    <div className="page has-fab">
+    <div className="page kit-page">
       <div className="page-head">
-        <div>
-          <h1 className="page-title serif">Payments</h1>
-          <p className="page-sub">Rent, loans, subscriptions — anyone you pay or who pays you.</p>
-        </div>
+        <h1 className="page-title serif">Payments</h1>
       </div>
 
-      <div className="segmented" role="radiogroup" aria-label="Direction" style={{ marginBottom: 'var(--sp-3)' }}>
-        <button type="button" role="radio" aria-checked={tab === 'receive'}
-          className={`segment ${tab === 'receive' ? 'is-on' : ''}`} onClick={() => setTab('receive')}>Receive</button>
-        <button type="button" role="radio" aria-checked={tab === 'pay'}
-          className={`segment ${tab === 'pay' ? 'is-on' : ''}`} onClick={() => setTab('pay')}>Pay</button>
-      </div>
-
-      <Card className="pay-stat">
-        <div className="pay-stat-label">{tab === 'pay' ? 'You owe' : 'Owed to you'}</div>
-        <div className="pay-stat-amt" style={{ color: total > 0.01 ? 'var(--out)' : 'var(--in)' }}>{fmt(total)}</div>
-      </Card>
-
-      <SectionLabel right={<span className="mono count">{rows.length}</span>}>
-        {tab === 'pay' ? 'Money out' : 'Money in'}
-      </SectionLabel>
+      <Tiles tiles={tiles} value={tab} onChange={(id) => id && setTab(id)} cols={2} label="Direction" />
 
       {rows.length === 0 ? (
         <Card>
           <EmptyState icon={HandCoins}
             title={tab === 'pay' ? 'Nothing you pay yet' : 'Nothing you receive yet'}
-            body="Add what you pay or receive, and the monthly amount."
-            action={<Button variant="outline" size="sm" onClick={() => setEditing(null)}>Add one</Button>} />
+            body="Type a name below — rent, a loan, a subscription — and set the monthly amount." />
         </Card>
       ) : (
-        <Card>
-          <div className="ruled">
-            {rows.map(({ item, pending, status }) => (
-              <Row key={item.id}
-                accent={item.data.kind === 'pay' ? 'var(--out)' : 'var(--in)'}
-                title={item.title}
-                onClick={() => setViewing(item)}
-                meta={
-                  <span className="pay-item-sub">
-                    {item.data.category && <span style={{ fontWeight: 500 }}>{item.data.category}</span>}
-                    <span className="mono">{fmt(item.data.amount)}/mo</span>
-                    <Chip tone={status.key === 'pending' ? 'out' : status.key === 'credit' ? 'gold' : status.key === 'settled' ? 'in' : 'neutral'}>{status.label}</Chip>
-                  </span>
-                }
-                right={<span className="mono" style={{ color: status.color }}>{fmt(pending)}</span>} />
-            ))}
-          </div>
-        </Card>
+        <>
+          {section(tab === 'pay' ? 'To pay' : 'To collect', owing)}
+          {section('Settled', settled)}
+          {section('Paused', paused)}
+        </>
       )}
 
-      {editing !== undefined && <ItemSheet existing={editing || undefined} initialKind={tab} onClose={() => setEditing(undefined)} />}
+      <AddBar value={draft} onChange={setDraft} onSubmit={() => setEditing(null)}
+        placeholder={tab === 'pay' ? 'Add something you pay' : 'Add something you receive'}
+        onMore={() => setEditing(null)} moreIcon={SlidersHorizontal} moreLabel="Add with details"
+        accent={tab === 'pay' ? 'var(--out)' : 'var(--in)'} />
+
+      {editing !== undefined && (
+        <ItemSheet existing={editing || undefined} initialKind={tab} initialName={editing ? undefined : draft.trim()}
+          onClose={() => { setEditing(undefined); if (editing === null) setDraft(''); }} />
+      )}
       {viewing && <PaymentHistoryView item={viewing} onClose={() => setViewing(null)} />}
-      <Fab label="New payment" onClick={() => setEditing(null)} />
     </div>
   );
 }

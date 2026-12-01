@@ -1,13 +1,14 @@
 import { useState, useRef, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Link2, Copy, Check, Pencil, Trash2, ClipboardPaste, X, Plus,
+  Link2, Copy, Check, Pencil, Trash2, ClipboardPaste, X, Plus, Star, SlidersHorizontal,
 } from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
 import {
-  Card, Row, SectionLabel, EmptyState, Button, Sheet, Field, Input, Textarea, Chip,
+  Card, EmptyState, Button, Sheet, Field, Input, Textarea,
 } from '../../core/ui/components';
-import { Fab, PinMenu } from '../../core/ui/extras';
+import { PinMenu } from '../../core/ui/extras';
+import { ChipFilter, Section, Cards, ItemCard, AddBar, Avatar } from '../../core/ui/kit';
 import { registerProvider } from '../../core/dashboardRegistry';
 import './links.css';
 
@@ -59,11 +60,11 @@ export const renderEditor = (record, close) => (
   <LinkSheet existing={record || undefined} onClose={close} />
 );
 
-function LinkSheet({ existing, onClose }) {
+function LinkSheet({ existing, onClose, initialUrl }) {
   const repo = useRepo();
   const isNew = !existing;
   const store = useTagStore();
-  const [url, setUrl] = useState(existing?.data?.url || '');
+  const [url, setUrl] = useState(existing?.data?.url || initialUrl || '');
   const [title, setTitle] = useState(existing?.title || '');
   const [desc, setDesc] = useState(existing?.data?.desc || '');
   const [tags, setTags] = useState(existing?.tags || []);
@@ -162,16 +163,30 @@ function LinkSheet({ existing, onClose }) {
 
 /* -------------------------------- screen -------------------------------- */
 
+/** The site's name for a card's badge: hostname without www. */
+function hostOf(raw) {
+  try { return new URL(normalizeUrl(raw)).hostname.replace(/^www\./, ''); } catch { return raw || ''; }
+}
+/** A steady colour per site, from the module accents (so every theme keeps it readable). */
+const BADGE_COLORS = ['var(--accent-links)', 'var(--accent-stock)', 'var(--accent-converter)', 'var(--accent-expenses)',
+  'var(--accent-dashboard)', 'var(--accent-timecalc)', 'var(--accent-unitreport)', 'var(--accent-reminders)'];
+const badgeColor = (host) => BADGE_COLORS[[...host].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % BADGE_COLORS.length];
+
+const looksLikeUrl = (s) => /^(https?:\/\/|www\.)\S+$|^[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(s.trim());
+
 export function LinksScreen() {
   const repo = useRepo();
   const [searchParams] = useSearchParams();
   const [editing, setEditing] = useState(undefined);
-  const [activeTag, setActiveTag] = useState('');
+  const [activeTag, setActiveTag] = useState(null);
   const [copied, setCopied] = useState(null);
+  const [draft, setDraft] = useState('');
 
   const store = useTagStore();
   const all = repo.query({ type: TYPE }).slice().reverse();
   const links = activeTag ? all.filter((l) => l.tags.includes(activeTag)) : all;
+  const pinned = links.filter((l) => l.home === 'pinned');
+  const rest = links.filter((l) => l.home !== 'pinned');
 
   // Open a specific link's editor when arriving from global search (?open=ID).
   const consumedOpen = useRef(null);
@@ -192,76 +207,82 @@ export function LinksScreen() {
     } catch { /* clipboard blocked */ }
   };
 
+  // Paste an address and press Enter to save it as is; the button opens the full form.
+  const quickAdd = () => {
+    const t = draft.trim();
+    if (!t) { setEditing(null); return; }
+    // Not an address on its own (e.g. a title first): the full form takes it from here.
+    if (!looksLikeUrl(t)) { setEditing(null); return; }
+    repo.create(TYPE, { title: hostOf(t), tags: activeTag ? [activeTag] : [], home: 'auto', data: { url: t, desc: '' } });
+    setDraft('');
+  };
+
+  const card = (l) => {
+    const host = hostOf(l.data.url);
+    const isPinned = l.home === 'pinned';
+    return (
+      <ItemCard
+        key={l.id}
+        lead={<Avatar color={badgeColor(host)}>{(host[0] || '?').toUpperCase()}</Avatar>}
+        href={normalizeUrl(l.data.url)}
+        title={l.title}
+        meta={
+          <span className="link-card-meta">
+            <span className="link-url">{prettyUrl(l.data.url)}</span>
+            {l.data.desc && <span className="link-desc">{l.data.desc}</span>}
+            {l.tags.length > 0 && <span className="link-card-tags">{l.tags.map((t) => <span key={t} className="kit-hash">#{t}</span>)}</span>}
+          </span>
+        }
+        actions={
+          <>
+            <button type="button" className={`kit-act ${isPinned ? 'is-on' : ''}`}
+              aria-label={isPinned ? 'Unpin' : 'Pin to Dashboard'} title={isPinned ? 'Pinned to Dashboard' : 'Pin to Dashboard'}
+              onClick={() => repo.update(l.id, { home: isPinned ? 'auto' : 'pinned' })}>
+              <Star size={16} fill={isPinned ? 'currentColor' : 'none'} />
+            </button>
+            <button type="button" className="kit-act is-plain" aria-label="Copy link" onClick={() => copy(l)}>
+              {copied === l.id ? <Check size={16} /> : <Copy size={16} />}
+            </button>
+            <button type="button" className="kit-act is-plain" aria-label="Edit link" onClick={() => setEditing(l)}>
+              <Pencil size={16} />
+            </button>
+          </>
+        }
+      />
+    );
+  };
+
   return (
-    <div className="page has-fab">
+    <div className="page kit-page">
       <div className="page-head">
-        <div>
-          <h1 className="page-title serif">Links</h1>
-          <p className="page-sub">Videos, articles, addresses — things worth coming back to.</p>
-        </div>
+        <h1 className="page-title serif">Links</h1>
       </div>
 
-      {store.tags.length > 0 && (
-        <div className="link-filter-bar">
-          <button className={`link-tag-pill ${activeTag === '' ? 'is-active' : ''}`} onClick={() => setActiveTag('')}>All</button>
-          {store.tags.map((t) => (
-            <button key={t} className={`link-tag-pill ${activeTag === t ? 'is-active' : ''}`} onClick={() => setActiveTag(activeTag === t ? '' : t)}>{t}</button>
-          ))}
-        </div>
-      )}
-
-      <SectionLabel right={<span className="mono count">{links.length}</span>}>
-        {activeTag ? `Tagged “${activeTag}”` : 'Saved'}
-      </SectionLabel>
+      <ChipFilter items={store.tags} value={activeTag} onChange={setActiveTag} />
 
       {links.length === 0 ? (
         <Card>
           <EmptyState icon={Link2}
             title={activeTag ? 'Nothing with this tag' : 'No links yet'}
-            body="Save a video, an article, or any address you want to find again."
-            action={<Button variant="outline" size="sm" onClick={() => setEditing(null)}>Save one</Button>} />
+            body="Paste an address below and press Enter, or use the button for a title, note and tags." />
         </Card>
       ) : (
-        <Card>
-          <div className="ruled">
-            {links.map((l) => (
-              <Row key={l.id}
-                accent="var(--accent-links)"
-                href={normalizeUrl(l.data.url)}
-                target="_blank"
-                rel="noreferrer"
-                title={
-                  <span className="link-row-main">
-                    <span className="link-title">{l.title}</span>
-                    <span className="link-url">{prettyUrl(l.data.url)}</span>
-                    {l.data.desc && <span className="link-desc">{l.data.desc}</span>}
-                    {l.tags.length > 0 && (
-                      <span className="link-tags">
-                        {l.tags.map((t) => <Chip key={t} tone="neutral">{t}</Chip>)}
-                      </span>
-                    )}
-                  </span>
-                }
-                right={
-                  <span style={{ display: 'flex', gap: 2 }}>
-                    <button type="button" className="icon-btn" aria-label="Copy link"
-                      onClick={(e) => { e.stopPropagation(); copy(l); }}>
-                      {copied === l.id ? <Check size={15} /> : <Copy size={15} />}
-                    </button>
-                    <button type="button" className="icon-btn" aria-label="Edit link"
-                      onClick={(e) => { e.stopPropagation(); setEditing(l); }}>
-                      <Pencil size={15} />
-                    </button>
-                  </span>
-                }
-              />
-            ))}
-          </div>
-        </Card>
+        <>
+          {pinned.length > 0 && <Section label="Pinned" count={pinned.length}><Cards>{pinned.map(card)}</Cards></Section>}
+          <Section label={activeTag ? `#${activeTag}` : pinned.length ? 'Everything else' : 'Saved'} count={rest.length}>
+            <Cards>{rest.map(card)}</Cards>
+          </Section>
+        </>
       )}
 
-      {editing !== undefined && <LinkSheet existing={editing || undefined} onClose={() => setEditing(undefined)} />}
-      <Fab label="Save link" onClick={() => setEditing(null)} />
+      <AddBar value={draft} onChange={setDraft} onSubmit={quickAdd}
+        placeholder="Paste a link to save it" onMore={() => setEditing(null)} moreIcon={SlidersHorizontal}
+        moreLabel="Save with title, note and tags" accent="var(--accent-links)" />
+
+      {editing !== undefined && (
+        <LinkSheet existing={editing || undefined} initialUrl={editing ? undefined : draft.trim()}
+          onClose={() => { setEditing(undefined); if (editing === null) setDraft(''); }} />
+      )}
     </div>
   );
 }

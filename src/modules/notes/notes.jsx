@@ -2,12 +2,13 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   StickyNote, Trash2, Bold, Italic, Underline, List as ListIcon,
   Pin, PinOff, Copy, Check, X, Palette, Baseline, MoreHorizontal, Undo2,
-  GripVertical, ArrowUp, ArrowDown, Save, Share2, Download,
+  ArrowUp, ArrowDown, Share2, Download, PenLine,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useRepo } from '../../core/db/repo';
-import { Card, SectionLabel, EmptyState, Button, useBackClose } from '../../core/ui/components';
-import { Fab, Popover } from '../../core/ui/extras';
+import { Card, EmptyState, Button, useBackClose } from '../../core/ui/components';
+import { Popover } from '../../core/ui/extras';
+import { Section, AddBar } from '../../core/ui/kit';
 import { dueLabel } from '../../core/dates';
 import { registerProvider } from '../../core/dashboardRegistry';
 import { DARK_THEMES } from '../../core/settings/settings';
@@ -210,11 +211,11 @@ const HOME_CHOICES = [
 /** Auto-save interval (ms). */
 const AUTOSAVE_DELAY = 3000;
 
-export function NoteSheet({ existing, onClose }) {
+export function NoteSheet({ existing, onClose, initialTitle }) {
   const repo = useRepo();
   const isNew = !existing;
   const ref = useRef(null);
-  const [title, setTitle] = useState(existing?.title || '');
+  const [title, setTitle] = useState(existing?.title || initialTitle || '');
   const [color, setColor] = useState(existing?.data?.color || 'plain');
   const [home, setHome] = useState(existing?.home || 'auto');
   const [copied, setCopied] = useState(false);
@@ -594,6 +595,7 @@ export function NotesScreen() {
   const [editing, setEditing] = useState(undefined);
   const [copied, setCopied] = useState(null);
   const [reordering, setReordering] = useState(false);
+  const [draft, setDraft] = useState('');
   const theme = document.documentElement.getAttribute('data-theme') || 'light';
 
   const allNotes = repo.query({ type: TYPE }).slice().reverse();
@@ -622,13 +624,23 @@ export function NotesScreen() {
     setReordering((r) => r); // no-op but triggers useMemo recalc next render
   };
 
+  const pinned = notes.filter((n) => n.home === 'pinned');
+  const others = notes.filter((n) => n.home !== 'pinned');
+  const grid = (list) => (
+    <div className="note-grid">
+      {list.map((n) => (
+        <NoteTile key={n.id} note={n} theme={theme}
+          copied={copied === n.id}
+          onOpen={() => setEditing(n)}
+          onCopy={() => copyNote(n, setCopied)} />
+      ))}
+    </div>
+  );
+
   return (
-    <div className="page has-fab">
+    <div className="page kit-page">
       <div className="page-head">
-        <div>
-          <h1 className="page-title serif">Notes</h1>
-          <p className="page-sub">Anything worth keeping but not worth chasing.</p>
-        </div>
+        <h1 className="page-title serif">Notes</h1>
         {notes.length > 1 && (
           <Button size="sm" variant={reordering ? 'primary' : 'outline'}
             onClick={() => setReordering((r) => !r)}>
@@ -637,13 +649,10 @@ export function NotesScreen() {
         )}
       </div>
 
-      <SectionLabel right={<span className="mono count">{notes.length}</span>}>All notes</SectionLabel>
-
       {notes.length === 0 ? (
         <Card>
           <EmptyState icon={StickyNote} title="No notes yet"
-            body="Somewhere for the things that aren't tasks and aren't lists."
-            action={<Button variant="outline" size="sm" onClick={() => setEditing(null)}>Write one</Button>} />
+            body="Somewhere for the things that aren't tasks and aren't lists — start one below." />
         </Card>
       ) : reordering ? (
         /* ---- reorder mode: single-column list ---- */
@@ -671,22 +680,20 @@ export function NotesScreen() {
           </div>
         </Card>
       ) : (
-        /* ---- normal mode: tile grid ---- */
-        <div className="note-grid">
-          {notes.map((n) => (
-            <NoteTile key={n.id} note={n} theme={theme}
-              copied={copied === n.id}
-              onOpen={() => setEditing(n)}
-              onCopy={() => copyNote(n, setCopied)} />
-          ))}
-        </div>
+        <>
+          {pinned.length > 0 && <Section label="Pinned" count={pinned.length}>{grid(pinned)}</Section>}
+          {others.length > 0 && <Section label={pinned.length ? 'Others' : 'All notes'} count={others.length}>{grid(others)}</Section>}
+        </>
       )}
+
+      {/* Notes need a body, so the bar starts one: type a title and press Enter (or tap the pen). */}
+      <AddBar value={draft} onChange={setDraft} onSubmit={() => setEditing(null)} placeholder="Take a note…"
+        onMore={() => setEditing(null)} moreIcon={PenLine} moreLabel="Write a note" accent="var(--accent-notes)" />
 
       {editing !== undefined && (
-        <NoteSheet existing={editing || undefined} onClose={() => setEditing(undefined)} />
+        <NoteSheet existing={editing || undefined} initialTitle={editing ? undefined : draft.trim()}
+          onClose={() => { setEditing(undefined); if (editing === null) setDraft(''); }} />
       )}
-
-      <Fab label="New note" onClick={() => setEditing(null)} />
     </div>
   );
 }

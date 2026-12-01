@@ -1,0 +1,165 @@
+/* ============ module screen kit (kit.jsx) ============ */
+
+/* Screens with the add bar keep room for it above the bottom bar. */
+.kit-page { padding-bottom: 170px; }
+
+/* ---- tiles ---- */
+.kit-tiles {
+  display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 10px;
+  margin: var(--sp-3) 0 var(--sp-2);
+}
+.kit-tile {
+  display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; gap: 8px 4px;
+  padding: 12px 12px 11px; border-radius: 18px;
+  border: 1.5px solid transparent; background: var(--card); box-shadow: var(--shadow);
+  text-align: left; cursor: pointer; font: inherit; color: var(--ink);
+  transition: border-color .12s ease, background .12s ease, transform .08s ease;
+}
+.kit-tile:active { transform: scale(.98); }
+.kit-tile.is-on {
+  border-color: color-mix(in srgb, var(--tile) 70%, transparent);
+  background: color-mix(in srgb, var(--tile) 10%, var(--card));
+}
+.kit-tile-icon {
+  grid-column: 1 / -1;
+  width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%;
+  color: #fff; background: var(--tile);
+}
+.kit-tile-label { font-size: 13px; color: var(--ink-2); align-self: end; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kit-tile-count { font-size: 20px; font-weight: 700; line-height: 1; align-self: end; font-variant-numeric: tabular-nums; }
+/* Big tiles carry an amount instead of a count (Payments). */
+.kit-tile.is-big { grid-template-columns: 1fr; }
+.kit-tile.is-big .kit-tile-count { font-family: var(--mono); font-size: 18px; grid-column: 1; }
+
+.kit-showing {
+  display: block; margin: 4px 2px 0; padding: 4px 0;
+  border: none; background: none; cursor: pointer; font: inherit; font-size: 13px; color: var(--muted);
+}
+.kit-showing strong { color: var(--ink); font-weight: 600; }
+
+/* ---- chips ---- */
+.kit-chips {
+  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  margin: var(--sp-3) -16px 0; padding: 2px 16px;
+}
+.kit-chips::-webkit-scrollbar { display: none; }
+.kit-chip {
+  flex: none; padding: 6px 13px; border-radius: 999px;
+  border: 1px solid var(--rule); background: var(--card); color: var(--ink-2);
+  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap;
+}
+.kit-chip.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+/* ---- sections ---- */
+.kit-section { margin-top: 18px; }
+.kit-section-head {
+  width: 100%;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 0 8px; padding: 0 4px; border: none; background: none;
+  font-family: var(--sans); font-size: 14px; font-weight: 700; color: var(--ink-2);
+}
+button.kit-section-head { cursor: pointer; }
+.kit-section-head.is-late { color: var(--out); }
+.kit-section-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.kit-section-right { display: inline-flex; align-items: center; gap: 8px; }
+.kit-section-count { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.kit-fold { transition: transform .15s ease; }
+.kit-fold.is-folded { transform: rotate(-90deg); }
+
+/* ---- cards ---- */
+.kit-cards { display: flex; flex-direction: column; gap: 8px; }
+.kit-cards.is-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 620px) { .kit-cards.is-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.kit-card {
+  position: relative;
+  display: flex; align-items: flex-start; gap: 4px;
+  padding: 6px 6px 6px 12px; border-radius: 16px;
+  background: var(--card); box-shadow: var(--shadow);
+}
+.kit-tick {
+  flex: none; width: 24px; height: 24px; margin: 11px 6px 0 0;
+  display: grid; place-items: center; border-radius: 50%;
+  border: 2px solid var(--rule-strong); background: none; color: #fff; cursor: pointer;
+  transition: background .12s ease, border-color .12s ease;
+}
+.kit-tick:hover { border-color: var(--tick, var(--ink-2)); }
+.kit-card.is-late .kit-tick { border-color: color-mix(in srgb, var(--out) 60%, var(--rule-strong)); }
+.kit-card.is-done .kit-tick { background: var(--tick, var(--ink-2)); border-color: var(--tick, var(--ink-2)); }
+.kit-lead { flex: none; margin: 8px 6px 0 0; }
+.kit-card-body {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px;
+  padding: 10px 4px; border: none; background: none; cursor: pointer;
+  font: inherit; color: inherit; text-align: left; text-decoration: none;
+}
+.kit-card-title { font-size: 15.5px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.kit-card.is-done .kit-card-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--rule-strong); }
+.kit-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12.5px; color: var(--muted); }
+.kit-card-actions { flex: none; display: flex; align-items: center; gap: 0; margin-top: 2px; }
+.kit-act {
+  width: 40px; height: 40px; display: grid; place-items: center;
+  border: none; border-radius: 12px; background: none; color: var(--rule-strong); cursor: pointer;
+}
+.kit-act:hover { color: var(--muted); background: var(--hover-weak); }
+.kit-act.is-on { color: var(--gold); }
+.kit-act.is-plain { color: var(--muted); }
+
+/* meta helpers */
+.kit-when { font-weight: 500; color: var(--ink-2); }
+.kit-when.is-late { color: var(--out); }
+.kit-tag { display: inline-flex; align-items: center; gap: 4px; }
+.kit-hash { color: var(--ink-2); font-weight: 500; }
+
+.kit-avatar {
+  width: 36px; height: 36px; display: grid; place-items: center; border-radius: 12px;
+  font-weight: 700; font-size: 15px; color: var(--av);
+  background: color-mix(in srgb, var(--av) 16%, transparent);
+}
+.kit-pill {
+  display: inline-block; padding: 3px 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.kit-pill.is-in { color: var(--in); background: var(--in-soft); }
+.kit-pill.is-gold { color: var(--gold); background: var(--gold-soft); }
+.kit-pill.is-out { color: var(--out); background: var(--out-soft); }
+.kit-pill.is-muted { color: var(--muted); background: var(--hover); }
+
+/* a thin progress bar (Lists) */
+.kit-progress { height: 4px; border-radius: 999px; background: var(--hover); overflow: hidden; margin-top: 2px; }
+.kit-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--bar, var(--in)); }
+
+.kit-empty { padding: 28px 8px; text-align: center; color: var(--muted); font-size: 14px; }
+
+/* ---- add bar ---- */
+.kit-add {
+  position: fixed; z-index: 25;
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(64px + env(safe-area-inset-bottom) + 12px);
+  width: min(560px, calc(100% - 28px));
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 6px 6px 16px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--rule);
+  box-shadow: var(--shadow-lg);
+}
+.kit-add-plus { flex: none; color: var(--add, var(--ink-2)); }
+.kit-add-input {
+  flex: 1; min-width: 0; border: none; background: none; outline: none;
+  padding: 10px 0; font-size: 15.5px; color: var(--ink);
+}
+.kit-add-input::placeholder { color: var(--muted); }
+.kit-add-more {
+  flex: none; width: 42px; height: 42px; display: grid; place-items: center;
+  border: none; border-radius: 50%; cursor: pointer;
+  color: #fff; background: var(--add, var(--ink-2));
+}
+@media (min-width: 1000px) {
+  .kit-add { left: calc(50% + 126px); bottom: 24px; }
+}
+.kit-card-body.is-plain { cursor: default; }
+
+/* a small text button inside a section heading (e.g. Clear) */
+.kit-inline-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer;
+}
+.kit-inline-btn:hover { color: var(--ink); }

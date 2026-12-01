@@ -35,3 +35,7 @@
 
 .tag-add-row { display: flex; gap: 6px; margin-top: 8px; }
 .tag-add-row .input { flex: 1; }
+
+/* ---- link cards (v1.2, core/ui/kit) ---- */
+.link-card-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; width: 100%; }
+.link-card-tags { display: flex; flex-wrap: wrap; gap: 8px; }

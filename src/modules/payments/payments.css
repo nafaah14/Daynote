@@ -168,3 +168,7 @@
 .pay-tx-for { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pay-tx-amt { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pay-tx-chev { flex: none; color: var(--muted); }
+
+/* ---- payment cards on the list (v1.2, core/ui/kit) ---- */
+.pay-card-right { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; padding: 8px 8px 8px 0; }
+.pay-card-amt { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
