@@ -145,6 +145,7 @@ function PaymentSheet({ item, existing, onClose }) {
   const isNew = !existing;
   const payments = paymentsFor(repo, item.id);
   const aging = monthlyAging(item.data, payments);
+  const owedMonths = aging.months.filter((m) => m.pending > 0.01);
 
   // For existing tx, load its allocations
   const existingAllocs = existing?.data?.allocations || [];
