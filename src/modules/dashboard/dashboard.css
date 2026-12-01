@@ -256,3 +256,48 @@
 .wg-live { display: inline-flex; align-items: center; gap: 5px; color: var(--out); }
 .wg-mine-star { color: var(--gold); }
 .wg-league-picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 var(--sp-4); }
+
+/* ---- football: your teams only (v1.4) ---- */
+.wg-teams { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }
+.wg-teamblock + .wg-teamblock { padding-top: 12px; border-top: 1px solid var(--rule); }
+.wg-teamhead { display: flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+.wg-teamhead .wg-crest { width: 26px; height: 26px; }
+.wg-crest { width: 22px; height: 22px; object-fit: contain; flex: none; }
+.wg-sublabel { margin: 8px 0 2px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.wg-tm { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.wg-tm + .wg-tm { border-top: 1px solid var(--rule); }
+.wg-tm.is-in {
+  margin: 4px -10px; padding: 10px; border: none; border-radius: 12px;
+  background: color-mix(in srgb, var(--out) 10%, transparent);
+}
+.wg-tm-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wg-tm-opp { font-size: 14.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wg-tm-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wg-tm-score { font-size: 16px; font-weight: 700; }
+.wg-tm.is-in .wg-tm-score { color: var(--out); }
+.wg-res {
+  width: 24px; height: 24px; display: grid; place-items: center; flex: none;
+  border-radius: 7px; font-size: 12px; font-weight: 800; color: #fff;
+}
+.wg-res.is-W { background: var(--in); }
+.wg-res.is-D { background: var(--muted); }
+.wg-res.is-L { background: var(--out); }
+.wg-pick {
+  margin-top: 10px; padding: 9px 14px; border: none; border-radius: 999px; cursor: pointer;
+  background: var(--accent-dashboard); color: #fff; font: inherit; font-size: 13.5px; font-weight: 600;
+}
+.wg-followed { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.wg-followed-chip { display: inline-flex; align-items: center; gap: 6px; }
+.wg-followed-chip img { object-fit: contain; }
+.wg-club-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px;
+  margin: 4px 0 var(--sp-4);
+}
+.wg-club {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 10px 6px; border-radius: 14px; border: 1.5px solid var(--rule);
+  background: var(--card); color: var(--ink-2); font: inherit; font-size: 12px; font-weight: 600;
+  text-align: center; cursor: pointer;
+}
+.wg-club img { width: 28px; height: 28px; object-fit: contain; }
+.wg-club.is-on { border-color: var(--accent-dashboard); background: color-mix(in srgb, var(--accent-dashboard) 12%, var(--card)); color: var(--ink); }

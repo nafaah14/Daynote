@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Sun, Moon, Cloud, CloudSun, CloudFog, CloudDrizzle, CloudRain, CloudLightning, Wind, Droplets,
-  Quote, Shuffle, Copy, Check, RefreshCw, Trophy, Star,
+  Quote, Shuffle, Copy, Check, RefreshCw, Trophy,
 } from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
 import { api } from '../../core/db/cloud';
 import { useSettings, DEFAULTS } from '../../core/settings/settings';
-import { Sheet, OptionRow, Toggle, Field, Input } from '../../core/ui/components';
+import { Sheet, OptionRow, Toggle } from '../../core/ui/components';
 import { QUOTES, quoteOfDay } from './quotes';
 
-/** The leagues the server will fetch (functions/api LEAGUES). */
+/** Leagues to pick a club from (functions/api LEAGUES); its cups and Europe come along. */
 export const LEAGUES = [
-  ['eng.1', 'Premier League'], ['uefa.champions', 'Champions League'], ['esp.1', 'La Liga'],
-  ['ita.1', 'Serie A'], ['ger.1', 'Bundesliga'], ['fra.1', 'Ligue 1'],
-  ['uefa.europa', 'Europa League'], ['eng.fa', 'FA Cup'], ['fifa.world', 'World Cup'],
+  ['eng.1', 'Premier League'], ['esp.1', 'La Liga'], ['ita.1', 'Serie A'], ['ger.1', 'Bundesliga'],
+  ['fra.1', 'Ligue 1'], ['ned.1', 'Eredivisie'], ['por.1', 'Primeira Liga'], ['usa.1', 'MLS'], ['ksa.1', 'Saudi Pro League'],
 ];
 
 export const useDash = () => {
@@ -107,50 +106,67 @@ export function WeatherCard() {
 
 /* ------------------------------- football ------------------------------- */
 
-const isMine = (m, team) => {
-  if (!team) return false;
-  const t = team.toLowerCase();
-  return [m.home.name, m.home.abbr, m.away.name, m.away.abbr].some((x) => (x || '').toLowerCase().includes(t));
-};
-
 function kickoff(iso) {
   const d = new Date(iso);
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const day = new Date(d); day.setHours(0, 0, 0, 0);
   const days = Math.round((day - today) / 864e5);
   const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  if (days === 0) return `Today ${time}`;
-  if (days === 1) return `Tomorrow ${time}`;
+  if (days === 0) return `Today, ${time}`;
+  if (days === 1) return `Tomorrow, ${time}`;
   if (days === -1) return 'Yesterday';
-  return `${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}${days > 0 ? ` ${time}` : ''}`;
+  if (days < 0) return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  return `${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
 }
 
-function MatchRow({ m, team }) {
-  const mine = isMine(m, team);
-  const side = (t) => (
-    <span className={`wg-team ${m.state === 'post' && t.winner ? 'is-winner' : ''}`}>
-      {t.logo ? <img src={t.logo} alt="" loading="lazy" width="20" height="20" /> : <span className="wg-team-dot" />}
-      <span className="wg-team-name">{t.name}</span>
-    </span>
-  );
+const Crest = ({ logo }) => (logo ? <img src={logo} alt="" loading="lazy" width="22" height="22" className="wg-crest" /> : <span className="wg-team-dot" />);
+
+/** One match from your team's side: the opponent, home / away, score or kick-off, W / D / L. */
+function TeamMatch({ m, teamId }) {
+  const home = String(m.home.id) === String(teamId);
+  const us = home ? m.home : m.away;
+  const them = home ? m.away : m.home;
+  let result = null;
+  if (m.state === 'post' && us.score != null && them.score != null) {
+    const a = Number(us.score); const b = Number(them.score);
+    result = a > b ? 'W' : a < b ? 'L' : 'D';
+  }
   return (
-    <div className={`wg-match is-${m.state} ${mine ? 'is-mine' : ''}`}>
-      <div className="wg-match-teams">{side(m.home)}{side(m.away)}</div>
-      <div className="wg-match-score">
-        {m.state === 'pre' ? (
-          <span className="wg-kickoff">{kickoff(m.date)}</span>
-        ) : (
-          <>
-            <span className="mono wg-goals">{m.home.score ?? '–'}</span>
-            <span className="mono wg-goals">{m.away.score ?? '–'}</span>
-          </>
-        )}
+    <div className={`wg-tm is-${m.state}`}>
+      <Crest logo={them.logo} />
+      <div className="wg-tm-main">
+        <span className="wg-tm-opp">{home ? 'vs' : 'at'} {them.name}</span>
+        <span className="wg-tm-sub">{m.comp} · {m.state === 'in' ? 'Live' : kickoff(m.date)}</span>
       </div>
-      <div className="wg-match-state">
-        {m.state === 'in' ? <span className="wg-live"><i /> {m.clock || 'Live'}</span>
-          : m.state === 'post' ? <span className="wg-ft">{m.detail === 'FT' ? 'FT' : m.detail || 'FT'}</span>
-            : mine ? <Star size={13} fill="currentColor" className="wg-mine-star" /> : null}
+      {m.state === 'pre' ? null : (
+        <span className="wg-tm-score mono">{us.score ?? '–'}–{them.score ?? '–'}</span>
+      )}
+      {m.state === 'in' && <span className="wg-live"><i /> {m.clock || 'Live'}</span>}
+      {result && <span className={`wg-res is-${result}`}>{result}</span>}
+    </div>
+  );
+}
+
+function TeamBlock({ t, saved }) {
+  const name = t.team?.name || saved?.name || 'Your team';
+  const logo = t.team?.logo || saved?.logo;
+  if (t.error) {
+    return (
+      <div className="wg-teamblock">
+        <div className="wg-teamhead"><Crest logo={logo} /><span>{name}</span></div>
+        <p className="wg-note">{t.error}</p>
       </div>
+    );
+  }
+  return (
+    <div className="wg-teamblock">
+      <div className="wg-teamhead"><Crest logo={logo} /><span>{name}</span></div>
+      {t.live.map((m) => <TeamMatch key={m.id} m={m} teamId={t.id} />)}
+      {t.next.length > 0 && <div className="wg-sublabel">Next</div>}
+      {t.next.map((m) => <TeamMatch key={m.id} m={m} teamId={t.id} />)}
+      {t.last.length > 0 && <div className="wg-sublabel">Results</div>}
+      {t.last.map((m) => <TeamMatch key={m.id} m={m} teamId={t.id} />)}
+      {!t.live.length && !t.next.length && !t.last.length && <p className="wg-note">No matches found this season.</p>}
     </div>
   );
 }
@@ -158,71 +174,46 @@ function MatchRow({ m, team }) {
 export function FootballCard({ onCustomize }) {
   const repo = useRepo();
   const [dash] = useDash();
-  const leagues = (dash.leagues?.length ? dash.leagues : ['eng.1']).slice(0, 4);
-  const [tab, setTab] = useState(null);
-  const [more, setMore] = useState(false);
-  const path = `/api/widgets/football?leagues=${leagues.join(',')}`;
-  // Every minute while a match is live, every ten otherwise.
+  const teams = (dash.teams || []).slice(0, 3);
+  const key = teams.map((t) => `${t.league}:${t.id}`).join(',');
   const [live, setLive] = useState(false);
-  const { data, error, reload, loading } = useFeed(path, live ? 60_000 : 10 * 60_000, repo.cloud);
-
-  const current = data?.leagues?.find((l) => l.id === (tab || leagues[0])) || data?.leagues?.[0];
-  const anyLive = !!data?.leagues?.some((l) => l.matches.some((m) => m.state === 'in'));
+  const { data, error, reload, loading } = useFeed(`/api/widgets/football?teams=${key}`, live ? 60_000 : 10 * 60_000, repo.cloud && teams.length > 0);
+  const anyLive = !!data?.teams?.some((t) => t.live?.length);
+  // Every minute while your team is playing, every ten minutes otherwise.
   useEffect(() => setLive(anyLive), [anyLive]);
-
-  const shown = useMemo(() => {
-    if (!current) return [];
-    const ms = current.matches;
-    const liveNow = ms.filter((m) => m.state === 'in');
-    const upcoming = ms.filter((m) => m.state === 'pre');
-    const results = ms.filter((m) => m.state === 'post').reverse();
-    const mine = (list) => [...list.filter((m) => isMine(m, dash.team)), ...list.filter((m) => !isMine(m, dash.team))];
-    return [...mine(liveNow), ...mine(upcoming), ...mine(results)];
-  }, [current, dash.team]);
 
   const head = (
     <div className="wg-head">
       <span><Trophy size={13} /> Football{anyLive && <span className="wg-live-badge"><i /> Live</span>}</span>
-      <span className="wg-head-actions">
+      {teams.length > 0 && repo.cloud && (
         <button type="button" className="wg-icon" onClick={reload} aria-label="Refresh scores" title="Refresh">
           <RefreshCw size={14} className={loading ? 'spin' : ''} />
         </button>
-      </span>
+      )}
     </div>
   );
 
-  if (!repo.cloud) return <div className="wg wg-football">{head}<SignInNote what="scores" /></div>;
-  if (!data) return <div className="wg wg-football">{head}<p className="wg-note">{error || 'Loading scores…'}</p></div>;
+  if (!repo.cloud) return <div className="wg wg-football">{head}<SignInNote what="your team's matches" /></div>;
+  if (teams.length === 0) {
+    return (
+      <div className="wg wg-football">
+        {head}
+        <p className="wg-note">Pick the team you follow — its live score, next matches and results show here.</p>
+        <button type="button" className="wg-pick" onClick={onCustomize}>Choose your team</button>
+      </div>
+    );
+  }
+  if (!data) return <div className="wg wg-football">{head}<p className="wg-note">{error || 'Loading…'}</p></div>;
 
-  const limit = more ? 30 : 6;
   return (
     <div className="wg wg-football">
       {head}
-      {leagues.length > 1 && (
-        <div className="wg-tabs">
-          {data.leagues.map((l) => (
-            <button key={l.id} type="button" className={`wg-tab ${current?.id === l.id ? 'is-on' : ''}`}
-              onClick={() => { setTab(l.id); setMore(false); }}>
-              {l.name}{l.matches.some((m) => m.state === 'in') && <i className="wg-tab-live" />}
-            </button>
-          ))}
-        </div>
-      )}
-      {leagues.length === 1 && <div className="wg-league">{current?.name}</div>}
-      {current?.error ? <p className="wg-note">{current.error}</p>
-        : shown.length === 0 ? <p className="wg-note">No matches in the next few days.</p>
-          : (
-            <div className="wg-matches">
-              {shown.slice(0, limit).map((m) => <MatchRow key={m.id} m={m} team={dash.team} />)}
-            </div>
-          )}
+      <div className="wg-teams">
+        {data.teams.map((t) => <TeamBlock key={`${t.league}:${t.id}`} t={t} saved={teams.find((x) => x.id === t.id)} />)}
+      </div>
       <div className="wg-foot">
-        {shown.length > 6 && (
-          <button type="button" className="wg-link" onClick={() => setMore((v) => !v)}>
-            {more ? 'Show fewer' : `Show all ${shown.length}`}
-          </button>
-        )}
-        <button type="button" className="wg-link" onClick={onCustomize}>Leagues &amp; team</button>
+        <span />
+        <button type="button" className="wg-link" onClick={onCustomize}>Change team</button>
       </div>
     </div>
   );
@@ -257,37 +248,79 @@ export function QuoteCard() {
 
 /* ------------------------------ customize ------------------------------- */
 
+/** Pick up to 3 clubs: choose a league, then tap a club (again to stop following). */
+function TeamPicker() {
+  const [dash, setDash] = useDash();
+  const followed = dash.teams || [];
+  const [league, setLeague] = useState(followed[0]?.league || 'eng.1');
+  const [list, setList] = useState({ league: null, teams: [], error: null });
+  useEffect(() => {
+    let alive = true;
+    setList({ league, teams: [], error: null, loading: true });
+    api(`/api/widgets/teams?league=${league}`)
+      .then((d) => alive && setList({ league, teams: d.teams, error: null }))
+      .catch((e) => alive && setList({ league, teams: [], error: e.message }));
+    return () => { alive = false; };
+  }, [league]);
+
+  const isOn = (t) => followed.some((f) => f.id === t.id);
+  const toggle = (t) => {
+    if (isOn(t)) setDash({ teams: followed.filter((f) => f.id !== t.id) });
+    else setDash({ teams: [...followed, { id: t.id, league, name: t.short || t.name, logo: t.logo }].slice(-3) });
+  };
+
+  return (
+    <>
+      {followed.length > 0 && (
+        <div className="wg-followed">
+          {followed.map((f) => (
+            <button key={f.id} type="button" className="kit-chip is-on wg-followed-chip"
+              onClick={() => setDash({ teams: followed.filter((x) => x.id !== f.id) })} aria-label={`Stop following ${f.name}`}>
+              {f.logo && <img src={f.logo} alt="" width="16" height="16" />} {f.name} ✕
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="wg-league-picks">
+        {LEAGUES.map(([id, name]) => (
+          <button key={id} type="button" className={`kit-chip ${league === id ? 'is-on' : ''}`} onClick={() => setLeague(id)}>{name}</button>
+        ))}
+      </div>
+      {list.error ? <p className="wg-note">{list.error}</p>
+        : list.loading ? <p className="wg-note">Loading clubs…</p>
+          : (
+            <div className="wg-club-grid">
+              {list.teams.map((t) => (
+                <button key={t.id} type="button" className={`wg-club ${isOn(t) ? 'is-on' : ''}`} onClick={() => toggle(t)}>
+                  {t.logo ? <img src={t.logo} alt="" loading="lazy" width="28" height="28" /> : <span className="wg-team-dot" />}
+                  <span>{t.short || t.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+    </>
+  );
+}
+
 export function CustomizeSheet({ onClose }) {
   const [dash, setDash] = useDash();
-  const leagues = dash.leagues || [];
-  const toggleLeague = (id) => {
-    const next = leagues.includes(id) ? leagues.filter((x) => x !== id) : [...leagues, id].slice(-4);
-    setDash({ leagues: next.length ? next : ['eng.1'] });
-  };
   return (
     <Sheet open onClose={onClose} title="Customize Dashboard">
       <div className="ruled">
         <OptionRow title="Weather" hint="Malé, now and the next few days."
           control={<Toggle checked={dash.weather} onChange={(v) => setDash({ weather: v })} label="Weather" />} />
-        <OptionRow title="Football" hint="Live scores, fixtures and results."
+        <OptionRow title="Football" hint="Your team's live score, next matches and results."
           control={<Toggle checked={dash.football} onChange={(v) => setDash({ football: v })} label="Football" />} />
         <OptionRow title="Quote of the day" hint="A different one each day."
           control={<Toggle checked={dash.quote} onChange={(v) => setDash({ quote: v })} label="Quote of the day" />} />
       </div>
       {dash.football && (
         <>
-          <div className="settings-subhead eyebrow" style={{ marginTop: 'var(--sp-4)' }}>Leagues (up to 4)</div>
-          <div className="wg-league-picks">
-            {LEAGUES.map(([id, name]) => (
-              <button key={id} type="button" className={`kit-chip ${leagues.includes(id) ? 'is-on' : ''}`} onClick={() => toggleLeague(id)}>{name}</button>
-            ))}
-          </div>
-          <Field label="Your team" hint="Its matches go to the top, with a star. Part of the name is enough.">
-            <Input value={dash.team || ''} onChange={(e) => setDash({ team: e.target.value })} placeholder="e.g. Arsenal" />
-          </Field>
+          <div className="settings-subhead eyebrow" style={{ marginTop: 'var(--sp-4)' }}>Your teams (up to 3)</div>
+          <TeamPicker />
         </>
       )}
-      <p className="settings-note">Scores come from ESPN's public scoreboard and weather from Open-Meteo, both fetched by Daybook's own server.</p>
+      <p className="settings-note">Matches come from ESPN's public scoreboard (league, domestic cups and Europe) and weather from Open-Meteo, both fetched by Daybook's own server.</p>
     </Sheet>
   );
 }

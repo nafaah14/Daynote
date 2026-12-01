@@ -23,7 +23,8 @@ export const DEFAULTS = {
   brief: { enabled: true, from: 5, until: 12 }, // morning brief: on, and the hours it may open
   briefSeen: null,                // YYYY-MM-DD the brief last opened, so it shows once a day
   // Dashboard cards (v1.4): which ones show, the football leagues to follow, your team.
-  dash: { weather: true, football: true, quote: true, leagues: ['eng.1'], team: '' },
+  // teams: [{ id, league, name, logo }] — the clubs whose matches the Football card shows (up to 3).
+  dash: { weather: true, football: true, quote: true, teams: [] },
 };
 
 /** Settings that follow your login (SettingsSync); the rest stay on this device. */
@@ -45,7 +46,8 @@ const dedupeNav = (v) => [...new Set(v)];
 const isValidNavSize = (v) => v === 4 || v === 5 || v === 6;
 const isValidDash = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
   && (v.leagues === undefined || (Array.isArray(v.leagues) && v.leagues.every((x) => typeof x === 'string')))
-  && (v.team === undefined || typeof v.team === 'string');
+  && (v.team === undefined || typeof v.team === 'string')
+  && (v.teams === undefined || (Array.isArray(v.teams) && v.teams.every((t) => t && typeof t.id === 'string' && typeof t.league === 'string')));
 const cleanDash = (v) => ({ ...DEFAULTS.dash, ...(isValidDash(v) ? v : {}) });
 
 function load() {

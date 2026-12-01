@@ -298,13 +298,29 @@ app.post('/docs/batch', needUser, async (c) => {
 /**
  * Dashboard cards with outside data, fetched here (not by the browser) so each answer is
  * cached for everyone and the app only ever talks to its own site. Signed-in devices only.
- *   /api/widgets/football?leagues=eng.1,uefa.champions — ESPN's public scoreboard
- *   /api/widgets/weather                                 — Open-Meteo, Malé
+ *   /api/widgets/teams?league=eng.1          — the clubs of a league, to pick from (ESPN)
+ *   /api/widgets/football?teams=eng.1:363,…   — your teams' live match, fixtures, results (ESPN)
+ *   /api/widgets/weather                       — Open-Meteo, Malé
  */
+const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 const LEAGUES = {
   'eng.1': 'Premier League', 'esp.1': 'La Liga', 'ita.1': 'Serie A', 'ger.1': 'Bundesliga', 'fra.1': 'Ligue 1',
-  'uefa.champions': 'Champions League', 'uefa.europa': 'Europa League', 'eng.fa': 'FA Cup', 'fifa.world': 'World Cup',
+  'ned.1': 'Eredivisie', 'por.1': 'Primeira Liga', 'usa.1': 'MLS', 'ksa.1': 'Saudi Pro League',
 };
+/** Where else a club in that league plays: its domestic cups, then Europe. */
+const CUPS = {
+  'eng.1': ['eng.fa', 'eng.league_cup'], 'esp.1': ['esp.copa_del_rey'], 'ita.1': ['ita.coppa_italia'],
+  'ger.1': ['ger.dfb_pokal'], 'fra.1': ['fra.coupe_de_france'], 'ned.1': ['ned.cup'], 'por.1': ['por.taca.portugal'],
+};
+const EUROPE = { 'usa.1': [], 'ksa.1': [] };
+const COMP_NAMES = {
+  ...LEAGUES, 'eng.fa': 'FA Cup', 'eng.league_cup': 'League Cup', 'esp.copa_del_rey': 'Copa del Rey',
+  'ita.coppa_italia': 'Coppa Italia', 'ger.dfb_pokal': 'DFB-Pokal', 'fra.coupe_de_france': 'Coupe de France',
+  'ned.cup': 'KNVB Cup', 'por.taca.portugal': 'Taça de Portugal',
+  'uefa.champions': 'Champions League', 'uefa.europa': 'Europa League', 'uefa.europa.conf': 'Conference League',
+};
+const compsFor = (league) => [league, ...(CUPS[league] || []),
+  ...(EUROPE[league] || ['uefa.champions', 'uefa.europa', 'uefa.europa.conf'])];
 
 async function cachedJson(c, url, ttl) {
   const cache = typeof caches !== 'undefined' ? caches.default : null;
@@ -317,55 +333,97 @@ async function cachedJson(c, url, ttl) {
   if (!res.ok) throw new Error(`Upstream ${res.status}`);
   const data = await res.json();
   if (cache) {
-    c.executionCtx?.waitUntil?.(cache.put(key, new Response(JSON.stringify(data), {
+    let ctx = null;
+    try { ctx = c.executionCtx; } catch { /* no context outside Workers */ }
+    const put = cache.put(key, new Response(JSON.stringify(data), {
       headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${ttl}` },
-    })));
+    }));
+    if (ctx?.waitUntil) ctx.waitUntil(put); else await put;
   }
   return data;
 }
 
 const ymdUtc = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
+// A score is "2" on a scoreboard and { displayValue: "2" } in a team's schedule.
+const scoreOf = (s) => (s == null ? null : typeof s === 'object' ? (s.displayValue ?? s.value ?? null) : s);
 
-function matchOf(e) {
-  const comp = e.competitions?.[0] || {};
+function matchOf(e, comp) {
+  const ev = e.competitions?.[0] || {};
+  const status = e.status || ev.status || {};
   const side = (hA) => {
-    const t = (comp.competitors || []).find((x) => x.homeAway === hA) || {};
+    const t = (ev.competitors || []).find((x) => x.homeAway === hA) || {};
     return {
+      id: t.team?.id || t.id || null,
       name: t.team?.shortDisplayName || t.team?.displayName || '?',
-      abbr: t.team?.abbreviation || '',
-      logo: t.team?.logo || null,
-      score: t.score ?? null,
+      logo: t.team?.logo || t.team?.logos?.[0]?.href || null,
+      score: scoreOf(t.score),
       winner: !!t.winner,
     };
   };
   return {
     id: e.id,
     date: e.date,
-    state: e.status?.type?.state || 'pre',          // pre | in | post
-    detail: e.status?.type?.shortDetail || '',
-    clock: e.status?.displayClock || '',
+    comp: COMP_NAMES[comp] || comp,
+    state: status.type?.state || 'pre',          // pre | in | post
+    detail: status.type?.shortDetail || '',
+    clock: status.displayClock || '',
     home: side('home'),
     away: side('away'),
   };
 }
 
+app.get('/widgets/teams', needUser, async (c) => {
+  const league = c.req.query('league');
+  if (!LEAGUES[league]) return c.json({ error: 'Unknown league.' }, 400);
+  try {
+    const d = await cachedJson(c, `${ESPN}/${league}/teams`, 86400);
+    const teams = (d.sports?.[0]?.leagues?.[0]?.teams || []).map(({ team: t }) => ({
+      id: t.id, name: t.displayName, short: t.shortDisplayName, logo: t.logos?.[0]?.href || null,
+    })).sort((a, b) => a.name.localeCompare(b.name));
+    return c.json({ league, teams });
+  } catch {
+    return c.json({ error: 'Teams are not available right now.' }, 502);
+  }
+});
+
 app.get('/widgets/football', needUser, async (c) => {
-  const wanted = (c.req.query('leagues') || 'eng.1').split(',').filter((l) => LEAGUES[l]).slice(0, 4);
-  // ESPN takes one day at a time for football: yesterday's results through four days ahead.
-  // Today's answer is cached for a minute (live scores), other days for half an hour.
-  const days = Array.from({ length: 6 }, (_, i) => new Date(Date.now() + (i - 1) * 864e5));
-  const leagues = await Promise.all(wanted.map(async (id) => {
-    const perDay = await Promise.all(days.map(async (d, i) => {
-      const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${id}/scoreboard?dates=${ymdUtc(d)}`;
-      try { return (await cachedJson(c, url, i === 1 ? 60 : 1800)).events || []; } catch { return null; }
+  const wanted = (c.req.query('teams') || '').split(',').map((x) => x.split(':'))
+    .filter(([lg, id]) => LEAGUES[lg] && /^\d+$/.test(id || '')).slice(0, 3);
+  const now = Date.now();
+  const teams = await Promise.all(wanted.map(async ([league, id]) => {
+    const comps = compsFor(league);
+    // Results and fixtures in every competition the club plays in (most answer empty), 30 min.
+    const lists = await Promise.all(comps.flatMap((comp) => ['', '?fixture=true'].map(async (q) => {
+      try {
+        const d = await cachedJson(c, `${ESPN}/${comp}/teams/${id}/schedule${q}`, 1800);
+        return (d.events || []).map((e) => matchOf(e, comp));
+      } catch { return null; }
+    })));
+    if (lists.every((x) => x === null)) return { id, league, error: 'Scores are not available right now.' };
+    const byId = new Map();
+    lists.flat().filter(Boolean).forEach((m) => byId.set(m.id, m));
+    // Matches around now get the live state from today's scoreboard (cached a minute).
+    const near = [...byId.values()].filter((m) => Math.abs(Date.parse(m.date) - now) < 3 * 3600e3 && m.state !== 'post');
+    const liveComps = [...new Set(near.map((m) => comps.find((k) => (COMP_NAMES[k] || k) === m.comp)).filter(Boolean))];
+    await Promise.all(liveComps.map(async (comp) => {
+      for (const day of new Set([ymdUtc(new Date(now)), ymdUtc(new Date(now - 3 * 3600e3))])) {
+        try {
+          const sb = await cachedJson(c, `${ESPN}/${comp}/scoreboard?dates=${day}`, 60);
+          (sb.events || []).forEach((e) => { if (byId.has(e.id)) byId.set(e.id, matchOf(e, comp)); });
+        } catch { /* keep the schedule's copy */ }
+      }
     }));
-    if (perDay.every((x) => x === null)) return { id, name: LEAGUES[id], matches: [], error: 'Scores are not available right now.' };
-    const seen = new Set();
-    const matches = perDay.flat().filter((e) => e && !seen.has(e.id) && seen.add(e.id))
-      .map(matchOf).sort((x, y) => x.date.localeCompare(y.date));
-    return { id, name: LEAGUES[id], matches };
+    const all = [...byId.values()].sort((a, b) => a.date.localeCompare(b.date));
+    const me = all.flatMap((m) => [m.home, m.away]).find((t) => String(t.id) === id) || null;
+    return {
+      id, league,
+      team: me && { name: me.name, logo: me.logo },
+      live: all.filter((m) => m.state === 'in'),
+      next: all.filter((m) => m.state === 'pre').slice(0, 3),
+      last: all.filter((m) => m.state === 'post').slice(-3).reverse(),
+    };
   }));
-  return c.json({ leagues, fetchedAt: nowIso() });
+  return c.json({ teams, fetchedAt: nowIso() });
 });
 
 app.get('/widgets/weather', needUser, async (c) => {
