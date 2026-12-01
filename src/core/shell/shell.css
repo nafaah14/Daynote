@@ -114,7 +114,7 @@
 }
 .tab.is-active { color: var(--ink); background: var(--hover); }
 /* The Ask Daybook shortcut is a button, not a link — same look. */
-button.tab { border: none; background: none; font: inherit; cursor: pointer; }
+button.tab { border: none; background: none; font-family: inherit; cursor: pointer; }
 
 /* ---- shared list-row layout (Lists overview's own expandable rows) ---- */
 .today-item { position: relative; display: flex; align-items: stretch; }

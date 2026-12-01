@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { HandCoins, Pencil, Trash2, ArrowLeft, FileText, Copy, Check } from 'lucide-react';
+import { HandCoins, Pencil, Trash2, ArrowLeft, FileText, Copy, Check, ChevronRight } from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
 import {
   Card, Row, SectionLabel, EmptyState, Button, Sheet, Field, Input, Textarea, Toggle, Chip, useBackClose,
@@ -145,7 +145,6 @@ function PaymentSheet({ item, existing, onClose }) {
   const isNew = !existing;
   const payments = paymentsFor(repo, item.id);
   const aging = monthlyAging(item.data, payments);
-  const owedMonths = aging.months.filter((m) => m.pending > 0.01);
 
   // For existing tx, load its allocations
   const existingAllocs = existing?.data?.allocations || [];
@@ -377,6 +376,26 @@ export function allocSummary(allocations) {
   return allocations.map((a) => `${monthLabel(a.month)} ${fmt(a.amount)}`).join(' + ');
 }
 
+/** A month's line in the ledger: Paid, part paid, due now, or overdue. */
+function monthState(m, thisMonth) {
+  if (m.pending < 0.01) return { label: 'Paid', tone: 'in' };
+  if (m.paid > 0.01) return { label: `${fmt(m.pending)} left`, tone: 'gold' };
+  return m.month >= thisMonth ? { label: 'Due', tone: 'gold' } : { label: 'Unpaid', tone: 'out' };
+}
+
+/** "For Jun + Jul 2026" from a payment's allocations (months only — amounts are on the line). */
+function forMonths(allocations) {
+  if (!allocations || allocations.length === 0) return null;
+  const keys = allocations.map((x) => x.month).filter(Boolean).sort();
+  if (!keys.length) return null;
+  const years = new Set(keys.map((k) => k.slice(0, 4)));
+  const short = (k) => new Date(`${k}-01T00:00:00`).toLocaleDateString([], { month: 'short' });
+  const text = years.size === 1
+    ? `${keys.map(short).join(' + ')} ${keys[0].slice(0, 4)}`
+    : keys.map(monthLabel).join(' + ');
+  return `For ${text}`;
+}
+
 function PaymentHistoryView({ item, onClose }) {
   useBackClose(onClose);
   const repo = useRepo();
@@ -384,12 +403,12 @@ function PaymentHistoryView({ item, onClose }) {
   const liveItem = repo.query({ type: ITEM_TYPE }).find((i) => i.id === item.id) || item;
   const payments = paymentsFor(repo, liveItem.id);
   const aging = monthlyAging(liveItem.data, payments);
-  const owedMonths = aging.months.filter((m) => m.pending > 0.01);
   const ledger = buildLedger(liveItem.data, payments);
   const status = statusOf(liveItem, ledger.balance);
   const isPayDir = liveItem.data.kind === 'pay';
-  const chargeWord = isPayDir ? 'Charge due' : 'Rent due';
   const payWord = isPayDir ? 'Paid' : 'Received';
+  const months = aging.months.slice().reverse();
+  const paidRows = ledger.rows.filter((r) => r.type === 'payment').reverse();
 
   const [logging, setLogging] = useState(undefined);
   const [showReport, setShowReport] = useState(false);
@@ -429,70 +448,63 @@ function PaymentHistoryView({ item, onClose }) {
             <span>Total settled</span>
             <span className="mono">{fmt(ledger.totalSettled)}</span>
           </div>
+          {aging.credit > 0.01 && (
+            <div className="pay-ledger-summary-row">
+              <span>Paid ahead</span>
+              <span className="mono" style={{ color: 'var(--gold)' }}>{fmt(aging.credit)}</span>
+            </div>
+          )}
           <div className="pay-ledger-summary-row pay-ledger-summary-total">
             <span>{status.label}</span>
             <span className="mono" style={{ color: status.color }}>{fmt(ledger.balance)}</span>
           </div>
         </Card>
 
-        {(owedMonths.length > 0 || aging.credit > 0.01) && (
-          <>
-            <SectionLabel>Pending by month</SectionLabel>
-            <Card>
-              <div className="ruled" style={{ padding: '0 var(--sp-4)' }}>
-                {owedMonths.map((m) => (
-                  <div className="pay-aging-row" key={m.month}>
-                    <span className="pay-aging-month">{monthLabel(m.month)}</span>
-                    <span className="pay-aging-amt">{fmt(m.pending)}</span>
-                  </div>
-                ))}
-                {aging.credit > 0.01 && (
-                  <div className="pay-aging-row">
-                    <span className="pay-aging-month">Advance credit</span>
-                    <span className="pay-aging-amt pay-aging-credit">{fmt(aging.credit)}</span>
-                  </div>
-                )}
-              </div>
-            </Card>
-          </>
-        )}
-
-        <SectionLabel right={<span className="mono count">{ledger.rows.length}</span>}>Ledger</SectionLabel>
-        {ledger.rows.length === 0 ? (
+        {/* Months: one line each, newest first — what was due and whether it's settled. */}
+        <SectionLabel right={<span className="mono count">{months.length}</span>}>Months</SectionLabel>
+        {months.length === 0 ? (
           <Card>
-            <EmptyState icon={HandCoins} title="Nothing here yet" body="Charges and payments will build up here as you go." />
+            <EmptyState icon={HandCoins} title="Nothing due yet" body="Each month shows up here once it starts." />
           </Card>
         ) : (
           <Card>
-            <div className="ruled" style={{ padding: '0 var(--sp-4)' }}>
-              {ledger.rows.map((r) => r.type === 'charge' ? (
-                <div key={`charge-${r.month}`} className="pay-hist-row pay-ledger-row-charge">
-                  <span className="pay-hist-left">
-                    <span className="pay-hist-date">{fmtDate(r.date)}</span>
-                    <span className="pay-hist-note">{chargeWord} — {monthLabel(r.month)}</span>
-                  </span>
-                  <span className="pay-hist-right">
-                    <span className="pay-hist-amt">{fmt(r.amount)}</span>
-                    <span className="pay-ledger-bal mono">{fmt(r.balance)}</span>
-                  </span>
-                </div>
-              ) : (
-                <button key={r.id} type="button" className="pay-hist-row"
+            <div className="ruled pay-list">
+              {months.map((m) => {
+                const st = monthState(m, currentMonthKey());
+                return (
+                  <div key={m.month} className="pay-month">
+                    <span className="pay-month-name">{monthLabel(m.month)}</span>
+                    <span className="pay-month-due mono">{fmt(m.due)}</span>
+                    <span className={`pay-pill is-${st.tone}`}>{st.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        )}
+
+        {/* Payments: one line each, newest first; tap to change or delete. */}
+        <SectionLabel right={<span className="mono count">{paidRows.length}</span>}>
+          {isPayDir ? 'Payments' : 'Receipts'}
+        </SectionLabel>
+        {paidRows.length === 0 ? (
+          <Card>
+            <EmptyState icon={HandCoins} title={isPayDir ? 'No payments yet' : 'No receipts yet'} body="Log one with the + button." />
+          </Card>
+        ) : (
+          <Card>
+            <div className="ruled pay-list">
+              {paidRows.map((r) => (
+                <button key={r.id} type="button" className="pay-tx"
                   onClick={() => setLogging(payments.find((p) => p.id === r.id))}>
-                  <span className="pay-hist-left">
-                    <span className="pay-hist-date">{fmtDate(r.date)}</span>
-                    {r.note && <span className="pay-hist-note">{r.note}</span>}
-                    {allocSummary(r.allocations) && <span className="pay-hist-note">{allocSummary(r.allocations)}</span>}
-                  </span>
-                  <span className="pay-hist-right">
-                    <span className="pay-hist-amt">{payWord} {fmt(r.amount)}</span>
-                    <span className="pay-ledger-bal mono">{fmt(r.balance)}</span>
-                    <span role="button" tabIndex={0} className="icon-btn" aria-label="Delete"
-                      onClick={(e) => { e.stopPropagation(); repo.softDelete(r.id); }}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); repo.softDelete(r.id); } }}>
-                      <Trash2 size={14} />
+                  <span className="pay-tx-main">
+                    <span className="pay-tx-date">{fmtDate(r.date)}</span>
+                    <span className="pay-tx-for">
+                      {[forMonths(r.allocations), r.note].filter(Boolean).join(' · ') || payWord}
                     </span>
                   </span>
+                  <span className="pay-tx-amt mono">{fmt(r.amount)}</span>
+                  <ChevronRight size={16} className="pay-tx-chev" />
                 </button>
               ))}
             </div>

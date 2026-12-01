@@ -136,3 +136,35 @@
 
   @page { margin: 16mm; }
 }
+
+/* ---- ledger: Months and Payments lists (v1.1) ----
+   One line per month (what was due, and a status pill), one line per payment (date, what
+   it was for, amount). Replaced a single mixed feed with a running balance on every row. */
+.pay-list { padding: 0 var(--sp-4); }
+
+.pay-month {
+  display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px;
+  padding: 11px 0;
+}
+.pay-month-name { font-size: 14px; font-weight: 500; }
+.pay-month-due { font-size: 13px; color: var(--muted); }
+.pay-pill {
+  min-width: 64px; text-align: center;
+  padding: 3px 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.pay-pill.is-in { color: var(--in); background: var(--in-soft); }
+.pay-pill.is-gold { color: var(--gold); background: var(--gold-soft); }
+.pay-pill.is-out { color: var(--out); background: var(--out-soft); }
+
+.pay-tx {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 11px 0; border: none; background: none; cursor: pointer;
+  font: inherit; color: inherit; text-align: left;
+}
+.pay-tx:hover { background: var(--hover-weak); }
+.pay-tx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pay-tx-date { font-size: 14px; font-weight: 500; }
+.pay-tx-for { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-tx-amt { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pay-tx-chev { flex: none; color: var(--muted); }
