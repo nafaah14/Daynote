@@ -78,3 +78,181 @@
   color: #fff; box-shadow: var(--shadow-lg); flex-shrink: 0;
 }
 .dash-fab-main.is-open { background: var(--muted); }
+
+/* ===================== Dashboard v1.4 ===================== */
+@media (min-width: 1000px) {
+  .dash-fab-actions { bottom: calc(30px + 56px + 12px); right: 30px; }
+}
+
+/* ---- hero: greeting, date, today's ring ---- */
+.dash-hero {
+  position: relative; overflow: hidden;
+  display: flex; align-items: center; gap: var(--sp-4);
+  margin-top: var(--sp-3); padding: 18px 18px 18px 20px; border-radius: 22px;
+  color: var(--ink);
+  background:
+    radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--accent-dashboard) 30%, transparent) 0%, transparent 55%),
+    radial-gradient(90% 120% at 0% 100%, color-mix(in srgb, var(--accent-stock) 22%, transparent) 0%, transparent 60%),
+    var(--card);
+  box-shadow: var(--shadow);
+}
+.dash-hero-text { flex: 1; min-width: 0; }
+.dash-hero-hello { font-size: 26px; font-weight: 700; letter-spacing: -.015em; line-height: 1.15; }
+.dash-hero-date { margin-top: 2px; font-size: 13.5px; color: var(--ink-2); }
+.dash-hero-sum { margin-top: 10px; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+.dash-ring { position: relative; flex: none; width: 64px; height: 64px; display: grid; place-items: center; margin-right: 26px; }
+.dash-ring svg { position: absolute; inset: 0; }
+.dash-ring-track { fill: none; stroke: var(--hover); stroke-width: 7; }
+.dash-ring-fill { fill: none; stroke: var(--in); stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset .6s ease; }
+.dash-ring-num { position: relative; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dash-customize {
+  position: absolute; top: 10px; right: 10px;
+  width: 30px; height: 30px; display: grid; place-items: center;
+  border: none; border-radius: 9px; background: var(--hover-weak); color: var(--muted); cursor: pointer;
+}
+.dash-customize:hover { color: var(--ink); background: var(--hover); }
+
+/* pinned chips sit right under the hero */
+.dash-page .dash-pinned { margin-top: var(--sp-3); }
+
+/* ---- week strip ---- */
+.dash-agenda { margin-top: var(--sp-4); }
+.dash-week-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.dash-week-month { font-size: 15px; font-weight: 700; }
+.dash-week-nav { display: inline-flex; align-items: center; gap: 2px; }
+.dash-today-btn {
+  margin-right: 4px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--rule); background: var(--card); color: var(--ink-2);
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.dash-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.dash-day {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 8px 0 7px; border-radius: 14px; border: none; cursor: pointer;
+  background: var(--card); color: var(--ink-2); font: inherit; box-shadow: var(--shadow);
+  transition: background .12s ease, color .12s ease;
+}
+.dash-day-name { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; }
+.dash-day-num { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dash-day-dot { width: 5px; height: 5px; border-radius: 50%; background: transparent; }
+.dash-day-dot.is-on { background: var(--accent-dashboard); }
+.dash-day.is-today .dash-day-num { color: var(--accent-dashboard); }
+.dash-day.is-on { background: var(--ink); color: var(--paper); }
+.dash-day.is-on .dash-day-name { color: color-mix(in srgb, var(--paper) 70%, transparent); }
+.dash-day.is-on .dash-day-num { color: var(--paper); }
+.dash-day.is-on .dash-day-dot.is-on { background: var(--paper); }
+
+.dash-agenda-title {
+  display: flex; align-items: baseline; justify-content: space-between;
+  margin: 16px 4px 8px; font-size: 14px; font-weight: 700; color: var(--ink-2);
+}
+.dash-agenda-count { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.dash-empty {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 22px; border-radius: 16px; background: var(--card); box-shadow: var(--shadow);
+  color: var(--muted); font-size: 14px;
+}
+/* agenda rows become separate rounded cards */
+.dash-agenda-list { display: flex; flex-direction: column; gap: 8px; }
+.dash-agenda-list > .dash-row-wrap,
+.dash-agenda-list > .dash-list-card { border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+.dash-agenda-list .dash-row { padding: 13px 14px; }
+.dash-agenda-list .dash-row-title { font-size: 15px; font-weight: 500; }
+
+/* ---- widgets ---- */
+.dash-widgets { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: var(--sp-5); }
+@media (min-width: 640px) {
+  .dash-widgets { grid-template-columns: 1fr 1fr; }
+  .dash-widgets .wg-football { grid-column: 1 / -1; }
+}
+.wg { border-radius: 20px; padding: 14px 16px; background: var(--card); box-shadow: var(--shadow); min-width: 0; }
+.wg-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+}
+.wg-head > span:first-child { display: inline-flex; align-items: center; gap: 6px; }
+.wg-head-actions { display: inline-flex; gap: 2px; }
+.wg-icon {
+  width: 30px; height: 30px; display: grid; place-items: center;
+  border: none; border-radius: 9px; background: none; color: var(--muted); cursor: pointer;
+}
+.wg-icon:hover { background: var(--hover); color: var(--ink); }
+.wg-note { margin: 10px 0 2px; font-size: 13.5px; color: var(--muted); }
+.wg-link { border: none; background: none; padding: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; color: var(--accent-dashboard); }
+.wg-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; }
+
+/* weather */
+.wg-weather.is-day { background: linear-gradient(160deg, color-mix(in srgb, var(--accent-stock) 22%, var(--card)), var(--card) 70%); }
+.wg-weather.is-night { background: linear-gradient(160deg, color-mix(in srgb, var(--accent-converter) 26%, var(--card)), var(--card) 70%); }
+.wg-weather-now { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.wg-weather-icon { color: var(--gold); flex: none; }
+.wg-weather.is-night .wg-weather-icon { color: var(--accent-converter); }
+.wg-temp { font-size: 38px; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
+.wg-sub { margin-top: 3px; font-size: 13px; color: var(--ink-2); }
+.wg-weather-facts { display: flex; gap: 14px; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+.wg-weather-facts span { display: inline-flex; align-items: center; gap: 4px; }
+.wg-days { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
+.wg-day {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 8px 2px; border-radius: 12px; background: var(--hover-weak); color: var(--ink-2);
+}
+.wg-day-name { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.wg-day-temp { font-size: 12.5px; font-weight: 600; }
+.wg-day-temp em { font-style: normal; color: var(--muted); font-weight: 500; }
+.wg-day-rain { font-size: 11px; color: var(--accent-stock); font-weight: 600; }
+
+/* quote */
+.wg-quote {
+  position: relative; display: flex; flex-direction: column; gap: 10px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--gold) 16%, var(--card)), var(--card) 75%);
+}
+.wg-quote-mark { color: color-mix(in srgb, var(--gold) 70%, transparent); }
+.wg-quote-text { margin: 0; font-size: 19px; line-height: 1.4; font-weight: 600; }
+.wg-quote-foot { display: flex; align-items: center; justify-content: space-between; margin-top: auto; }
+.wg-quote-who { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+
+/* football */
+.wg-live-badge {
+  display: inline-flex; align-items: center; gap: 5px; margin-left: 6px;
+  padding: 2px 8px; border-radius: 999px; background: var(--out-soft); color: var(--out);
+  font-size: 10.5px; letter-spacing: .04em;
+}
+.wg-live-badge i, .wg-live i, .wg-tab-live {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--out); display: inline-block;
+  animation: wg-pulse 1.4s ease-in-out infinite;
+}
+@keyframes wg-pulse { 50% { opacity: .25; } }
+.wg-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 10px -4px 4px; padding: 0 4px; }
+.wg-tab {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 12px; border-radius: 999px; border: 1px solid var(--rule);
+  background: none; color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.wg-tab.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.wg-league { margin-top: 8px; font-size: 14px; font-weight: 700; }
+.wg-matches { display: flex; flex-direction: column; margin-top: 6px; }
+.wg-match {
+  display: grid; grid-template-columns: 1fr auto 40px; align-items: center; gap: 8px;
+  padding: 9px 0; border-top: 1px solid var(--rule);
+}
+.wg-match:first-child { border-top: none; }
+.wg-match.is-mine {
+  background: color-mix(in srgb, var(--gold) 10%, transparent);
+  margin: 0 -10px; padding: 9px 10px; border-radius: 12px; border-top-color: transparent;
+}
+.wg-match-teams { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wg-team { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; color: var(--ink-2); }
+.wg-team img { width: 20px; height: 20px; object-fit: contain; flex: none; }
+.wg-team-dot { width: 20px; height: 20px; border-radius: 50%; background: var(--hover); flex: none; }
+.wg-team-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wg-match.is-post .wg-team:not(.is-winner) { color: var(--muted); }
+.wg-team.is-winner { color: var(--ink); font-weight: 600; }
+.wg-match.is-in .wg-team { color: var(--ink); }
+.wg-match-score { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.wg-goals { font-size: 15px; font-weight: 700; line-height: 20px; }
+.wg-match.is-in .wg-goals { color: var(--out); }
+.wg-kickoff { font-size: 12px; font-weight: 600; color: var(--ink-2); text-align: right; max-width: 112px; }
+.wg-match-state { text-align: right; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.wg-live { display: inline-flex; align-items: center; gap: 5px; color: var(--out); }
+.wg-mine-star { color: var(--gold); }
+.wg-league-picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 var(--sp-4); }

@@ -293,6 +293,104 @@ app.post('/docs/batch', needUser, async (c) => {
   return c.json({ saved: ops.length });
 });
 
+/* ----------------------------- widgets --------------------------------- */
+
+/**
+ * Dashboard cards with outside data, fetched here (not by the browser) so each answer is
+ * cached for everyone and the app only ever talks to its own site. Signed-in devices only.
+ *   /api/widgets/football?leagues=eng.1,uefa.champions — ESPN's public scoreboard
+ *   /api/widgets/weather                                 — Open-Meteo, Malé
+ */
+const LEAGUES = {
+  'eng.1': 'Premier League', 'esp.1': 'La Liga', 'ita.1': 'Serie A', 'ger.1': 'Bundesliga', 'fra.1': 'Ligue 1',
+  'uefa.champions': 'Champions League', 'uefa.europa': 'Europa League', 'eng.fa': 'FA Cup', 'fifa.world': 'World Cup',
+};
+
+async function cachedJson(c, url, ttl) {
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const key = new Request(url);
+  if (cache) {
+    const hit = await cache.match(key);
+    if (hit) return hit.json();
+  }
+  const res = await fetch(url, { headers: { 'user-agent': 'Daybook/1 (personal dashboard)' } });
+  if (!res.ok) throw new Error(`Upstream ${res.status}`);
+  const data = await res.json();
+  if (cache) {
+    c.executionCtx?.waitUntil?.(cache.put(key, new Response(JSON.stringify(data), {
+      headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${ttl}` },
+    })));
+  }
+  return data;
+}
+
+const ymdUtc = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
+
+function matchOf(e) {
+  const comp = e.competitions?.[0] || {};
+  const side = (hA) => {
+    const t = (comp.competitors || []).find((x) => x.homeAway === hA) || {};
+    return {
+      name: t.team?.shortDisplayName || t.team?.displayName || '?',
+      abbr: t.team?.abbreviation || '',
+      logo: t.team?.logo || null,
+      score: t.score ?? null,
+      winner: !!t.winner,
+    };
+  };
+  return {
+    id: e.id,
+    date: e.date,
+    state: e.status?.type?.state || 'pre',          // pre | in | post
+    detail: e.status?.type?.shortDetail || '',
+    clock: e.status?.displayClock || '',
+    home: side('home'),
+    away: side('away'),
+  };
+}
+
+app.get('/widgets/football', needUser, async (c) => {
+  const wanted = (c.req.query('leagues') || 'eng.1').split(',').filter((l) => LEAGUES[l]).slice(0, 4);
+  // ESPN takes one day at a time for football: yesterday's results through four days ahead.
+  // Today's answer is cached for a minute (live scores), other days for half an hour.
+  const days = Array.from({ length: 6 }, (_, i) => new Date(Date.now() + (i - 1) * 864e5));
+  const leagues = await Promise.all(wanted.map(async (id) => {
+    const perDay = await Promise.all(days.map(async (d, i) => {
+      const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${id}/scoreboard?dates=${ymdUtc(d)}`;
+      try { return (await cachedJson(c, url, i === 1 ? 60 : 1800)).events || []; } catch { return null; }
+    }));
+    if (perDay.every((x) => x === null)) return { id, name: LEAGUES[id], matches: [], error: 'Scores are not available right now.' };
+    const seen = new Set();
+    const matches = perDay.flat().filter((e) => e && !seen.has(e.id) && seen.add(e.id))
+      .map(matchOf).sort((x, y) => x.date.localeCompare(y.date));
+    return { id, name: LEAGUES[id], matches };
+  }));
+  return c.json({ leagues, fetchedAt: nowIso() });
+});
+
+app.get('/widgets/weather', needUser, async (c) => {
+  const url = 'https://api.open-meteo.com/v1/forecast?latitude=4.1755&longitude=73.5093'
+    + '&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day'
+    + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max'
+    + '&timezone=Indian%2FMaldives&forecast_days=4';
+  try {
+    const d = await cachedJson(c, url, 900);
+    return c.json({
+      place: 'Malé',
+      now: {
+        temp: d.current?.temperature_2m, feels: d.current?.apparent_temperature, code: d.current?.weather_code,
+        wind: d.current?.wind_speed_10m, humidity: d.current?.relative_humidity_2m, day: d.current?.is_day === 1,
+      },
+      days: (d.daily?.time || []).map((t, i) => ({
+        date: t, code: d.daily.weather_code[i], max: d.daily.temperature_2m_max[i], min: d.daily.temperature_2m_min[i],
+        rain: d.daily.precipitation_probability_max[i],
+      })),
+    });
+  } catch {
+    return c.json({ error: 'Weather is not available right now.' }, 502);
+  }
+});
+
 app.notFound((c) => c.json({ error: 'Not found.' }, 404));
 app.onError((err, c) => {
   console.error(err);

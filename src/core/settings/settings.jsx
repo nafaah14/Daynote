@@ -22,10 +22,12 @@ export const DEFAULTS = {
   },
   brief: { enabled: true, from: 5, until: 12 }, // morning brief: on, and the hours it may open
   briefSeen: null,                // YYYY-MM-DD the brief last opened, so it shows once a day
+  // Dashboard cards (v1.4): which ones show, the football leagues to follow, your team.
+  dash: { weather: true, football: true, quote: true, leagues: ['eng.1'], team: '' },
 };
 
 /** Settings that follow your login (SettingsSync); the rest stay on this device. */
-export const SHARED_KEYS = ['theme', 'nav', 'navSize', 'drawer', 'brief', 'briefSeen'];
+export const SHARED_KEYS = ['theme', 'nav', 'navSize', 'drawer', 'brief', 'briefSeen', 'dash'];
 const THEMES = ['light', 'dark', 'paper', 'midnight', 'sand', 'system'];
 export const DARK_THEMES = ['dark', 'midnight'];
 const isValidBrief = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -41,6 +43,10 @@ const isValidBrief = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isValidNav = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
 const dedupeNav = (v) => [...new Set(v)];
 const isValidNavSize = (v) => v === 4 || v === 5 || v === 6;
+const isValidDash = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+  && (v.leagues === undefined || (Array.isArray(v.leagues) && v.leagues.every((x) => typeof x === 'string')))
+  && (v.team === undefined || typeof v.team === 'string');
+const cleanDash = (v) => ({ ...DEFAULTS.dash, ...(isValidDash(v) ? v : {}) });
 
 function load() {
   try {
@@ -52,6 +58,7 @@ function load() {
       navSize: isValidNavSize(saved.navSize) ? saved.navSize : DEFAULTS.navSize,
       notifications: { ...DEFAULTS.notifications, ...(saved.notifications || {}) },
       brief: { ...DEFAULTS.brief, ...(isValidBrief(saved.brief) ? saved.brief : {}) },
+      dash: cleanDash(saved.dash),
     };
   } catch { return { ...DEFAULTS }; }
 }
@@ -102,6 +109,7 @@ export function SettingsProvider({ children }) {
         ...('drawer' in v ? { drawer: isValidNav(v.drawer) ? dedupeNav(v.drawer) : null } : {}),
         ...(isValidBrief(v.brief) ? { brief: { ...DEFAULTS.brief, ...v.brief } } : {}),
         ...(typeof v.briefSeen === 'string' || v.briefSeen === null ? { briefSeen: v.briefSeen } : {}),
+        ...(isValidDash(v.dash) ? { dash: cleanDash(v.dash) } : {}),
       }));
     },
 

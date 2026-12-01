@@ -1,4 +1,4 @@
-import { BellRing, ListChecks, HandCoins, StickyNote, Link2 } from 'lucide-react';
+import { BellRing, ListChecks, HandCoins, StickyNote, Link2, CheckSquare } from 'lucide-react';
 
 /**
  * Icon/accent/label per provider id, for chips and rows here in Dashboard.
@@ -10,6 +10,7 @@ import { BellRing, ListChecks, HandCoins, StickyNote, Link2 } from 'lucide-react
  */
 export const MODULE_META = {
   reminders: { icon: BellRing, accent: 'var(--accent-reminders)', label: 'Reminders' },
+  tasks: { icon: CheckSquare, accent: 'var(--accent-tasks)', label: 'Tasks' },
   lists: { icon: ListChecks, accent: 'var(--accent-lists)', label: 'Lists' },
   payments: { icon: HandCoins, accent: 'var(--accent-loans)', label: 'Payments' },
   notes: { icon: StickyNote, accent: 'var(--accent-notes)', label: 'Notes' },

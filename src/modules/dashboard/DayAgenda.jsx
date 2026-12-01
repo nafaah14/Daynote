@@ -1,55 +1,73 @@
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight, CalendarDays, Sunrise } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Sunrise } from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
-import { Card, EmptyState, Button } from '../../core/ui/components';
-import { dueLabel, startOfDay } from '../../core/dates';
+import { startOfDay } from '../../core/dates';
 import { getAllItemsForDate } from '../../core/dashboardRegistry';
 import { AgendaRow } from './AgendaRow';
 
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-const isToday = (d) => startOfDay(d).getTime() === startOfDay(new Date()).getTime();
+const sameDay = (a, b) => startOfDay(a).getTime() === startOfDay(b).getTime();
+/** Sunday of the week `d` is in (weeks start on Sunday, as in the Maldives). */
+const weekStart = (d) => addDays(startOfDay(d), -startOfDay(d).getDay());
 
 /**
- * Date-navigable agenda: defaults to today, prev/next day plus jump-to-today.
- * Chronological first, then Reminders → Lists → Payments → Notes → Links as
- * a tiebreak (MODULE_ORDER in dashboardRegistry.js). Reminders and Payments
- * land here from a real due date; Lists only when explicitly given one (via
- * ListSheet's optional date field) — Notes/Links never carry a date and stay
- * pinned-board only.
+ * The agenda (v1.4): a week strip — tap a day, arrows move a week, a dot marks days with
+ * something on — then that day's items. Same items as before: chronological, then Reminders →
+ * Tasks → Lists → Payments as a tiebreak (MODULE_ORDER in dashboardRegistry.js).
  */
 export function DayAgenda() {
   const repo = useRepo();
   const [date, setDate] = useState(() => startOfDay(new Date()));
   const items = getAllItemsForDate(date, repo);
+  const start = weekStart(date);
+  const week = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const today = new Date();
+  const open = items.filter((i) => !i.completed).length;
 
   return (
     <div className="dash-agenda">
-      <div className="dash-agenda-header">
-        <button type="button" className="icon-btn" aria-label="Previous day" onClick={() => setDate((d) => addDays(d, -1))}>
-          <ChevronLeft size={18} />
-        </button>
-        <span className="dash-agenda-date serif">{dueLabel(date.toISOString())}</span>
-        <button type="button" className="icon-btn" aria-label="Next day" onClick={() => setDate((d) => addDays(d, 1))}>
-          <ChevronRight size={18} />
-        </button>
-        {/* Always rendered, just disabled on today — kept it appearing only
-            when needed shifted every other button's position on a tap,
-            which made repeated prev/next taps land on the wrong control. */}
-        <Button size="sm" variant="quiet" disabled={isToday(date)} onClick={() => setDate(startOfDay(new Date()))}>
-          <CalendarDays size={13} /> Today
-        </Button>
+      <div className="dash-week-head">
+        <span className="dash-week-month">{date.toLocaleDateString([], { month: 'long', year: 'numeric' })}</span>
+        <span className="dash-week-nav">
+          {!sameDay(date, today) && (
+            <button type="button" className="dash-today-btn" onClick={() => setDate(startOfDay(today))}>Today</button>
+          )}
+          <button type="button" className="icon-btn" aria-label="Previous week" onClick={() => setDate((d) => addDays(d, -7))}>
+            <ChevronLeft size={18} />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Next week" onClick={() => setDate((d) => addDays(d, 7))}>
+            <ChevronRight size={18} />
+          </button>
+        </span>
+      </div>
+
+      <div className="dash-week" role="tablist" aria-label="Day">
+        {week.map((d) => {
+          const has = getAllItemsForDate(d, repo).some((i) => !i.completed);
+          const on = sameDay(d, date);
+          return (
+            <button key={d.toISOString()} type="button" role="tab" aria-selected={on}
+              className={`dash-day ${on ? 'is-on' : ''} ${sameDay(d, today) ? 'is-today' : ''}`}
+              onClick={() => setDate(startOfDay(d))}>
+              <span className="dash-day-name">{d.toLocaleDateString([], { weekday: 'narrow' })}</span>
+              <span className="dash-day-num">{d.getDate()}</span>
+              <span className={`dash-day-dot ${has ? 'is-on' : ''}`} />
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="dash-agenda-title">
+        <span>{sameDay(date, today) ? 'Today' : date.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })}</span>
+        <span className="dash-agenda-count">{items.length ? `${open} open · ${items.length}` : ''}</span>
       </div>
 
       {items.length === 0 ? (
-        <Card>
-          <EmptyState icon={Sunrise} title="Nothing on the agenda" body="Nothing due this day." />
-        </Card>
+        <div className="dash-empty"><Sunrise size={20} /> Nothing due this day.</div>
       ) : (
-        <Card>
-          <div className="ruled">
-            {items.map((item) => <AgendaRow key={item.id} item={item} />)}
-          </div>
-        </Card>
+        <div className="dash-agenda-list">
+          {items.map((item) => <AgendaRow key={item.id} item={item} />)}
+        </div>
       )}
     </div>
   );
