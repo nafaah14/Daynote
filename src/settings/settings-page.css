@@ -45,6 +45,8 @@
 .swatch-dark { background: #171B21; color: #E9ECF1; }
 .swatch-system { background: linear-gradient(135deg, #FFFFFF 50%, #171B21 50%); color: #6B7280; }
 .swatch-paper { background: #F7F3EA; color: #A87C1F; }
+.swatch-midnight { background: linear-gradient(135deg, #060A17, #1C2742); color: #7C8CFF; }
+.swatch-sand { background: linear-gradient(135deg, #F3EEE6 55%, #2A211B 55%); color: #E07A4F; }
 
 /* ---- notifications ---- */
 .notify-status {

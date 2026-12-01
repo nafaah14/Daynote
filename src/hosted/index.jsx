@@ -1,4 +1,3 @@
-import { Clapperboard } from 'lucide-react';
 import { Card, EmptyState, Button } from '../core/ui/components';
 
 /**
@@ -45,7 +44,5 @@ const hosted = (id, title, icon, note) => ({
   routes: [{ path: `/${id}`, element: <Placeholder name={title} note={note} /> }],
 });
 
-export default [
-  hosted('watch', 'Streaming', Clapperboard,
-    'Your Drive-backed player lives here. It keeps its own data entirely.'),
-];
+// None at the moment (Streaming was removed in v1.1.0). Add one with hosted(id, title, icon, note).
+export default [];

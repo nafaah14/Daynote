@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Settings as Cog, Palette, LayoutGrid, BellRing, Info, ArrowLeft,
-  Sun, Moon, Monitor, BookOpen, Check, AlertCircle, Cloud, LogOut, KeyRound,
+  Sun, Moon, Monitor, BookOpen, Sparkles, Sunset, Check, AlertCircle, Cloud, LogOut, KeyRound,
   Lock, Smartphone, Eye, EyeOff,
 } from 'lucide-react';
 import { useRepo } from '../core/db/repo';
@@ -38,6 +38,8 @@ const THEMES = [
   { id: 'dark', label: 'Dark', icon: Moon },
   { id: 'system', label: 'System', icon: Monitor },
   { id: 'paper', label: 'Paper', icon: BookOpen },
+  { id: 'midnight', label: 'Midnight', icon: Sparkles },
+  { id: 'sand', label: 'Sand', icon: Sunset },
 ];
 
 function Appearance() {
@@ -59,7 +61,8 @@ function Appearance() {
         ))}
       </div>
       <p className="settings-note">
-        System follows your device. Paper is the original ledger cream, if you miss it.
+        System follows your device. Paper is the original ledger cream; Midnight and Sand are new
+        in 1.1. The sidebar keeps its own darker frame in every theme.
       </p>
     </>
   );
@@ -157,9 +160,9 @@ function Layout() {
       <p className="settings-note">
         Fill all {s.navSize} slots for a balanced bar — drag to set their order, the first{' '}
         {s.navSize / 2} sit left of Ask Daybook and the rest sit right, and that split never
-        moves regardless of how many you've picked. Everything else is one tap away — the grid
-        icon up top, or the drawer handle at the right edge of the screen. Swiping left and right
-        follows this same order.
+        moves regardless of how many you've picked. Everything else is in the menu — the button at
+        the top left, or swipe in from the left edge (on a wide screen it stays open). Swiping left
+        and right follows this same order.
       </p>
     </>
   );

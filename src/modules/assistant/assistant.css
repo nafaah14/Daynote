@@ -9,6 +9,10 @@
   transform: translateX(-50%);
   z-index: 31; /* above .tabbar (30) and .fab (30) */
 }
+/* Wide screens have no bottom bar (the sidebar replaces it): sit in the corner instead. */
+@media (min-width: 1000px) {
+  .assistant-launcher { left: auto; right: 28px; bottom: 28px; transform: none; }
+}
 
 .assistant-launcher-btn {
   position: relative;

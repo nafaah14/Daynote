@@ -18,6 +18,13 @@ Runs on localStorage out of the box. No config, no account, no backend.
 
 ---
 
+
+> **v1.1.0:** Inbox, Directory, Mandarin, MV Network, Regions and the Streaming placeholder
+> were removed (their records stay in the database; the staff records Directory managed are
+> still read by Roster, Overtime, Org structure and the assistant through `core/people.js`).
+> The right-edge drawer became a left sidebar with the apps in groups (`NAV_GROUPS` in
+> `registry.js`, `core/shell/Sidebar.jsx`). Older sections below still mention them.
+
 ## The rule that makes this last
 
 **Modules import from `core`. `core` never imports from modules. Modules never
@@ -425,29 +432,6 @@ app keeps its own hash.
 "Upload this device's data" is a one-time move of anything created before you
 switched sync on. Safe to run twice — records keep their IDs, so nothing
 duplicates.
-
-## Mandarin
-
-Ported from the standalone drill app. Four scenarios, each with vocabulary and
-a conversation; only the lines marked *You* are drilled.
-
-Recognition uses the browser's own engine, which means **Chrome or Edge, over
-HTTPS**. The screen says so plainly when either is missing rather than just
-failing silently. The original could also score through Azure for syllable
-accuracy and fluency numbers; that's left out because it needs an external SDK
-and an API key, and the browser engine answers the question that matters — did
-you say the right thing.
-
-Scoring compares character by character after stripping punctuation, and takes
-the best of the engine's alternatives, because Mandarin recognition regularly
-returns the right sounds with the wrong homophone on its first guess. A phrase
-that contains the target counts as a pass, so a trailing 啊 doesn't fail you.
-
-Worth noting: I said earlier this had to be a tier-2 hosted app because its
-data wouldn't fit the record envelope. That turned out to be wrong. Progress is
-one record per scenario with the indices done, and the envelope's loose `data`
-blob took it without complaint — so it's a full module, and progress syncs like
-everything else.
 
 ## Build order from here
 

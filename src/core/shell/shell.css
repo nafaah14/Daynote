@@ -14,6 +14,22 @@
    stood out most since it's the first thing on every screen. */
 .wordmark { font-size: 25px; font-weight: 700; letter-spacing: -.015em; }
 .topbar-actions { display: flex; gap: 2px; }
+.topbar-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.menu-btn { margin-left: -6px; }
+/* What you're looking at: the module's icon in its own colour, then its name. */
+.crumb { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+.crumb-icon {
+  width: 28px; height: 28px; flex: none; display: grid; place-items: center;
+  border-radius: 8px;
+  color: var(--crumb-accent);
+  background: color-mix(in srgb, var(--crumb-accent) 14%, transparent);
+}
+.crumb-title {
+  font-size: 19px; font-weight: 700; letter-spacing: -.01em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+
 
 /* ---- content ---- */
 .content { flex: 1; padding-bottom: 84px; }
@@ -53,7 +69,7 @@
 /* ---- triage ---- */
 .triage-quote {
   margin: 0 0 var(--sp-4); padding-left: var(--sp-3);
-  border-left: 3px solid var(--accent-inbox);
+  border-left: 3px solid var(--rule-strong);
   font-size: 17px; line-height: 1.4;
 }
 .triage-grid { display: grid; gap: var(--sp-2); }
@@ -78,86 +94,6 @@
 .ref-chip {
   display: inline-block; padding: 1px 7px; border-radius: var(--r-sm);
   background: var(--paper); border: 1px solid var(--rule); font-size: 13px;
-}
-
-/* ---- launcher ---- */
-/* Its own overlay rather than a Sheet — see AppShell Launcher for why.
-   Styled to match the sheet so it looks identical to before. */
-/* ---- module drawer: a right-edge handle that slides a panel out, like a
-   phone's Edge panel — not a full-screen takeover.
-   The handle stays put in normal flex flow at the true screen edge; only the
-   PANEL transforms. Transforming the whole wrap (handle included) was the
-   earlier bug — since the wrap is right-anchored, sliding the whole assembly
-   right to hide the panel pushed the handle off-screen too, leaving only a
-   sliver of the panel's own edge peeking out with no way to open it. */
-.side-drawer-catcher { position: fixed; inset: 0; z-index: 61; background: none; }
-.side-drawer-wrap {
-  position: fixed; top: 58%; right: 0; z-index: 62;
-  transform: translateY(-50%);
-  display: flex; align-items: center;
-  /* The wrap's own flex box still reserves the panel's full untransformed
-     footprint even while the panel is slid off-screen — transforms move a
-     child's paint and hit-test region but don't shrink the parent's layout
-     box. Left clickable, that leftover box silently ate clicks over whatever
-     sat beneath it (e.g. the Settings tab bar). Only the actual visible
-     child (the handle, or the panel once open) should ever be clickable. */
-  pointer-events: none;
-}
-.side-drawer-wrap .side-drawer-handle { pointer-events: auto; }
-.side-drawer-wrap.is-open .side-drawer-panel { pointer-events: auto; }
-.side-drawer-panel {
-  width: min(74vw, 300px); max-height: 56vh;
-  display: flex; flex-direction: column;
-  background: var(--paper);
-  border: 1px solid var(--rule); border-right: none;
-  border-radius: var(--r-lg) 0 0 var(--r-lg);
-  box-shadow: var(--shadow-lg);
-  overflow: hidden;
-  /* +100% alone only clears the panel's own width, leaving its left edge
-     flush against the handle — since the handle sits after it in the flex
-     row, that left a handle-width sliver of the panel (full panel height)
-     poking out behind/around the handle when "closed". Clear the handle's
-     width too so the panel is fully off-screen and only the handle shows. */
-  transform: translateX(calc(100% + 24px));
-  transition: transform .22s cubic-bezier(.2,.8,.3,1);
-}
-.side-drawer-wrap.is-open .side-drawer-panel { transform: translateX(0); }
-.side-drawer-grid {
-  /* height:100% never resolved here — the panel only sets max-height, which
-     doesn't count as a "definite" height for a percentage child to resolve
-     against, so the grid just grew to fit every tile and the panel's
-     overflow:hidden silently cropped the rest with no scrollbar. flex:1 on a
-     flex-column parent sizes correctly regardless of that quirk; min-height:0
-     is required or the flex item refuses to shrink below its content size. */
-  flex: 1; min-height: 0;
-  overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
-  display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2);
-  padding: var(--sp-3);
-}
-.side-drawer-tile {
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: var(--sp-3) var(--sp-2);
-  background: var(--card); border: 1px solid var(--rule); border-radius: var(--r);
-  font-size: 12px; font-weight: 500; cursor: pointer;
-}
-.side-drawer-tile:hover { border-color: var(--rule-strong); }
-/* Small and unobtrusive, not stretched to the panel's height — align-items
-   was `stretch`, which made this match the panel's up-to-56vh height and
-   cover a large strip of whatever's behind it even while closed. */
-.side-drawer-handle {
-  flex: none; width: 30px; height: 76px;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--chrome); backdrop-filter: blur(10px);
-  border: 1px solid var(--rule); border-radius: var(--r) 0 0 var(--r);
-  box-shadow: var(--shadow-lg);
-  color: var(--muted); opacity: .7; cursor: pointer;
-}
-.side-drawer-handle:hover, .side-drawer-wrap.is-open .side-drawer-handle { opacity: .95; color: var(--ink); }
-/* Dark theme only: it was easy to lose against the page entirely — a soft
-   glow reads at a glance the way the flat --chrome fill alone didn't. */
-[data-theme="dark"] .side-drawer-handle {
-  border-color: color-mix(in srgb, var(--toggle-on) 40%, var(--rule));
-  box-shadow: var(--shadow-lg), 0 0 10px -2px color-mix(in srgb, var(--toggle-on) 50%, transparent);
 }
 
 /* ---- tab bar ---- */
@@ -234,23 +170,13 @@
   font-family: var(--mono); font-size: 11px;
 }
 
-/* Drawer: arrange mode and its footer */
-.side-drawer-arrange {
-  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-  padding: var(--sp-2) var(--sp-3);
+/* Wide screens (kept last, so it wins over the rules above): the sidebar stays open on the left (sidebar.css), so the page moves over
+   and the bottom bar and menu button go. */
+@media (min-width: 1000px) {
+  .shell { padding-left: 252px; }
+  .menu-btn, .tabbar { display: none; }
+  .content { padding-bottom: 96px; }
+  .topbar { padding-left: var(--sp-5); padding-right: var(--sp-5); }
+  /* The + button stacks above the assistant button in the corner. */
+  .shell .fab { right: 30px; bottom: 104px; }
 }
-.side-drawer-arrange-row { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; }
-.side-drawer-foot {
-  flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-3);
-  padding: 6px var(--sp-3) 8px; border-top: 1px solid var(--rule);
-}
-.side-drawer-arrange-btn {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: none; border: 0; padding: 4px 2px; font: inherit; font-size: 12.5px; font-weight: 600;
-  color: var(--muted); cursor: pointer;
-}
-.side-drawer-arrange-btn:hover { color: var(--ink); }
-
-/* One line per tab label, so a long module name can't make its tab taller
-   than the rest; anything still too long ends in an ellipsis. */
-.tab-label { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

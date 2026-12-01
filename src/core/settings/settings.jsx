@@ -12,7 +12,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useCallback } 
 const KEY = 'daybook.settings.v1';
 
 export const DEFAULTS = {
-  theme: 'light',                 // light | dark | paper | system
+  theme: 'light',                 // light | dark | paper | midnight | sand | system
   nav: null,                      // ordered [moduleId] for the bottom bar; null = sensible default
   drawer: null,                   // ordered [moduleId] for the side drawer; null = registry order
   navSize: 6,                     // 4 or 6 — total bar slots, always split evenly around the assistant
@@ -26,7 +26,8 @@ export const DEFAULTS = {
 
 /** Settings that follow your login (SettingsSync); the rest stay on this device. */
 export const SHARED_KEYS = ['theme', 'nav', 'navSize', 'drawer', 'brief', 'briefSeen'];
-const THEMES = ['light', 'dark', 'paper', 'system'];
+const THEMES = ['light', 'dark', 'paper', 'midnight', 'sand', 'system'];
+export const DARK_THEMES = ['dark', 'midnight'];
 const isValidBrief = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
@@ -81,6 +82,8 @@ export function SettingsProvider({ children }) {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', resolvedTheme);
+    // Light or dark, whatever the theme — styles that only differ by that use [data-tone].
+    document.documentElement.setAttribute('data-tone', DARK_THEMES.includes(resolvedTheme) ? 'dark' : 'light');
   }, [resolvedTheme]);
 
   const api = useMemo(() => ({

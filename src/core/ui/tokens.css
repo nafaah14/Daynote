@@ -17,17 +17,13 @@
   --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
 
   /* Module accents. One per module, and nothing else may vary. */
-  --accent-inbox: #6B5B95;
-  --accent-reminders: #B14A33;
+    --accent-reminders: #B14A33;
   --accent-lists: #3F6F52;
   --accent-loans: #A87C1F;
   --accent-notes: #34455E;
-  --accent-mandarin: #C0492E;
   --accent-links: #2E7D8C;
   --accent-sizes: #7C5C3C;
   --accent-stock: #3B6E96;
-  --accent-mvnetwork: #0E7C86;
-  --accent-regions: #3D5A99;
   --accent-dashboard: #8C4A6B;
   --accent-overtime: #B87400;
   --accent-ideas: #C9A227;
@@ -64,6 +60,11 @@
   --shadow-lg: 0 8px 28px rgba(27,42,65,.16);
 
   --toggle-on: #2563EB;  /* the blue switch from your network app */
+
+  --side-bg: #141B2D; --side-ink: #EEF1F7; --side-ink-2: #C3CAD8; --side-muted: #8791A7;
+  --side-rule: rgba(255,255,255,.08); --side-hover: rgba(255,255,255,.06);
+  --side-active: rgba(255,255,255,.11); --side-field: rgba(255,255,255,.05);
+  --side-mark: #F0B24C; --side-mark-ink: #1A1205; --side-glow: rgba(240,178,76,.32);
   color-scheme: light;
 }
 
@@ -77,6 +78,26 @@
    and keeps color for what earns it: module accents, semantic chips, and a
    deliberate glow on a few interactive/status elements (see .toggle.is-on,
    .chip-in/out/gold below) rather than the whole surface being colorful. */
+[data-theme="dark"], [data-theme="midnight"] {
+  --accent-reminders: #FF6B6B;
+  --accent-lists: #4FD1A5;
+  --accent-loans: #F0B429;
+  --accent-notes: #9AA3C4;
+  --accent-links: #4FC3D9;
+  --accent-sizes: #D9A26A;
+  --accent-stock: #6FBEEA;
+  --accent-dashboard: #E39DBE;
+  --accent-overtime: #F0B429;
+  --accent-ideas: #F4D35E;
+  --accent-fileorganizer: #8FAFCB;
+  --accent-expenses: #4FD1A5;
+  --accent-converter: #9DB0F0;
+  --accent-timecalc: #F0A06B;
+  --accent-unitreport: #8FB0E3;
+  --accent-tasks: #F08A80;
+  --accent-roomscan: #6CC7D6;
+}
+
 [data-theme="dark"] {
   --ink: #EDEEF3;
   --ink-2: #B8BCC8;
@@ -90,28 +111,6 @@
   --in: #4FD1A5;   --in-soft: #17302A;
   --gold: #F0B429; --gold-soft: #31291B;
 
-  --accent-inbox: #A78BFA;
-  --accent-reminders: #FF6B6B;
-  --accent-lists: #4FD1A5;
-  --accent-loans: #F0B429;
-  --accent-notes: #9AA3C4;
-  --accent-mandarin: #FF6B6B;
-  --accent-links: #4FC3D9;
-  --accent-sizes: #D9A26A;
-  --accent-stock: #6FBEEA;
-  --accent-mvnetwork: #3FC6C9;
-  --accent-regions: #93A7F2;
-  --accent-dashboard: #E39DBE;
-  --accent-overtime: #F0B429;
-  --accent-ideas: #F4D35E;
-  --accent-fileorganizer: #8FAFCB;
-  --accent-expenses: #4FD1A5;
-  --accent-converter: #9DB0F0;
-  --accent-timecalc: #F0A06B;
-  --accent-unitreport: #8FB0E3;
-  --accent-tasks: #F08A80;
-  --accent-roomscan: #6CC7D6;
-
   --hover: rgba(255,255,255,.07);
   --hover-weak: rgba(255,255,255,.04);
   --chrome: rgba(18,20,28,.88);
@@ -120,6 +119,11 @@
   --shadow-lg: 0 10px 34px rgba(0,0,0,.55);
 
   --toggle-on: #5B6EF5;
+
+  --side-bg: #0B0D14; --side-ink: #EDEEF3; --side-ink-2: #B8BCC8; --side-muted: #7A8091;
+  --side-rule: rgba(255,255,255,.07); --side-hover: rgba(255,255,255,.05);
+  --side-active: rgba(255,255,255,.09); --side-field: rgba(255,255,255,.04);
+  --side-mark: #F0B24C; --side-mark-ink: #1A1205; --side-glow: rgba(240,178,76,.28);
   color-scheme: dark;
 }
 
@@ -147,6 +151,75 @@
   --shadow-lg: 0 8px 28px rgba(27,42,65,.14);
 
   --toggle-on: #3F6F52;
+
+  --side-bg: #2C2620; --side-ink: #F5EFE3; --side-ink-2: #D9CFBE; --side-muted: #A89C88;
+  --side-rule: rgba(255,240,210,.1); --side-hover: rgba(255,240,210,.07);
+  --side-active: rgba(255,240,210,.12); --side-field: rgba(255,240,210,.06);
+  --side-mark: #C9A227; --side-mark-ink: #2C2620; --side-glow: rgba(201,162,39,.3);
+  color-scheme: light;
+}
+
+/* ============================================================
+   MIDNIGHT — deep blue-black, periwinkle highlights
+   ============================================================ */
+[data-theme="midnight"] {
+  --ink: #E6EAF5;
+  --ink-2: #AAB4CC;
+  --paper: #0A0F1E;
+  --card: #111A2E;
+  --rule: #1C2742;
+  --rule-strong: #283658;
+  --muted: #7C88A6;
+
+  --out: #FF7A85;  --out-soft: #331C2A;
+  --in: #5EE3B4;   --in-soft: #12302B;
+  --gold: #FFC857; --gold-soft: #2F2919;
+
+  --hover: rgba(160,180,255,.08);
+  --hover-weak: rgba(160,180,255,.045);
+  --chrome: rgba(10,15,30,.86);
+  --scrim: rgba(2,4,12,.66);
+  --shadow: 0 1px 2px rgba(0,0,0,.45);
+  --shadow-lg: 0 12px 38px rgba(0,0,0,.6);
+
+  --toggle-on: #7C8CFF;
+
+  --side-bg: #060A17; --side-ink: #E6EAF5; --side-ink-2: #AAB4CC; --side-muted: #6F7B99;
+  --side-rule: rgba(140,160,255,.1); --side-hover: rgba(140,160,255,.07);
+  --side-active: rgba(140,160,255,.14); --side-field: rgba(140,160,255,.06);
+  --side-mark: #7C8CFF; --side-mark-ink: #060A17; --side-glow: rgba(124,140,255,.45);
+  color-scheme: dark;
+}
+
+/* ============================================================
+   SAND — warm light, terracotta highlights
+   ============================================================ */
+[data-theme="sand"] {
+  --ink: #2B2420;
+  --ink-2: #5A4C42;
+  --paper: #F3EEE6;
+  --card: #FFFCF7;
+  --rule: #E8DFD0;
+  --rule-strong: #D7C9B2;
+  --muted: #8C7F73;
+
+  --out: #C2552F;  --out-soft: #F6E2D8;
+  --in: #4C7A55;   --in-soft: #E2ECDF;
+  --gold: #B07D1A; --gold-soft: #F4E8CC;
+
+  --hover: rgba(43,36,32,.06);
+  --hover-weak: rgba(43,36,32,.035);
+  --chrome: rgba(243,238,230,.9);
+  --scrim: rgba(43,36,32,.32);
+  --shadow: 0 1px 2px rgba(43,36,32,.07), 0 1px 1px rgba(43,36,32,.04);
+  --shadow-lg: 0 10px 30px rgba(43,36,32,.16);
+
+  --toggle-on: #C2552F;
+
+  --side-bg: #2A211B; --side-ink: #F6EFE6; --side-ink-2: #DCCFC0; --side-muted: #A6968A;
+  --side-rule: rgba(255,230,210,.1); --side-hover: rgba(255,230,210,.07);
+  --side-active: rgba(255,230,210,.13); --side-field: rgba(255,230,210,.06);
+  --side-mark: #E07A4F; --side-mark-ink: #2A211B; --side-glow: rgba(224,122,79,.38);
   color-scheme: light;
 }
 

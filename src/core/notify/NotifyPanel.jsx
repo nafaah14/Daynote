@@ -17,7 +17,7 @@ const ICONS = {
 const TONES = {
   reminder: 'var(--accent-reminders)',
   alert: 'var(--out)',
-  system: 'var(--accent-inbox)',
+  system: 'var(--accent-dashboard)',
   info: 'var(--muted)',
 };
 

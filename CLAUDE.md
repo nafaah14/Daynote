@@ -1,8 +1,7 @@
 # Daybook — Agent Instructions
 
-Daybook is a personal PWA: one shell, many modules (reminders, lists, notes,
-payments, expenses, stock, directory, roster, overtime, Mandarin, File
-Organizer, regions map, …). Vite + React 19 on Cloudflare Pages, with its own
+Daybook is a personal PWA: one shell, many modules (reminders, tasks, lists,
+notes, payments, expenses, stock, roster, overtime, org structure, tools, …). Vite + React 19 on Cloudflare Pages, with its own
 API (Pages Functions, Hono) and data in Cloudflare D1 — moved off Firebase in
 v1.0.0, see README → Cloud. `README.md` is the architecture reference — read
 it before structural work.
@@ -28,6 +27,11 @@ Run `npm test` and `npm run build` before committing anything non-trivial.
   (`[{ rel, id }]`), type strings, or `core` helpers (e.g. `core/people.js`).
 - Two tiers: integrated modules (`src/modules/`) share the record envelope;
   hosted apps (`src/hosted/`) share only the shell and own their data.
+- Navigation: a left sidebar (`core/shell/Sidebar.jsx`) lists the modules in the
+  groups of `NAV_GROUPS` (registry.js); unlisted modules land under "More". Open beside
+  the page from 1000 px; on a phone it slides in (menu button, or swipe from the left
+  edge) and the bottom bar stays. Sidebar colours are `--side-*` tokens per theme;
+  styles that differ only light vs dark use `[data-tone="dark"]` (Dark and Midnight).
 - A module is a default-exported manifest from `src/modules/<id>/index.jsx`
   (`id, title, icon, accent, tier, routes, today, renderRef, search,
   quickActions`). Register it in `src/registry.js` only — don't edit existing

@@ -10,6 +10,7 @@ import { Card, SectionLabel, EmptyState, Button, useBackClose } from '../../core
 import { Fab, Popover } from '../../core/ui/extras';
 import { dueLabel } from '../../core/dates';
 import { registerProvider } from '../../core/dashboardRegistry';
+import { DARK_THEMES } from '../../core/settings/settings';
 import { isBareHtml, looksLikeMarkdown, markdownToHtml, textToHtml } from './markdown';
 import { canShareFiles, exportNote, FORMATS } from './export';
 
@@ -32,7 +33,7 @@ export const COLORS = [
 
 const paletteFor = (id, theme) => {
   const c = COLORS.find((x) => x.id === id) || COLORS[0];
-  return theme === 'dark' ? c.dark : c.light;
+  return DARK_THEMES.includes(theme) ? c.dark : c.light;
 };
 
 const ALLOWED = new Set([

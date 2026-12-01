@@ -1,16 +1,14 @@
 import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import {
-  Search, LayoutGrid, Settings as Cog, CloudOff, RefreshCw, X, ChevronLeft, ChevronRight, ArrowUpDown, Check,
-} from 'lucide-react';
-import { ReorderList } from '../ui/extras';
+import { Search, Settings as Cog, CloudOff, RefreshCw, X, Menu } from 'lucide-react';
 import { dueLabel } from '../dates';
 import { useRepo } from '../db/repo';
 import { useSettings } from '../settings/settings';
-import { integrated, hostedApps, modules, defaultNav } from '../../registry';
+import { integrated, modules, defaultNav } from '../../registry';
 import { EmptyState } from '../ui/components';
 import { NotifyBell, NotifyPanel } from '../notify/NotifyPanel';
 import { useSwipeNav } from './useSwipeNav';
+import Sidebar from './Sidebar';
 import { collectEvents, pruneEvents } from '../notify/notify';
 import MorningBrief from '../brief/MorningBrief';
 import AlarmHost from '../alarm/AlarmHost';
@@ -75,123 +73,42 @@ function SearchOverlay({ open, onClose }) {
   );
 }
 
-/* ------------------------------- launcher ------------------------------ */
+/* ------------------------------ page crumb ----------------------------- */
 
-/**
- * The Everything menu — a right-edge drawer (like a phone's Edge panel), not
- * a <Sheet> and not a bottom sheet.
- *
- * Not a <Sheet>: a Sheet pushes a history entry and pops it with
- * history.back() on close — right for a form you might dismiss with the back
- * button, but for a launcher it races the navigation: tapping a tile closes
- * the sheet (→ history.back()) and navigates at the same time, and depending
- * on which resolves first the back() sometimes undoes the navigation. That's
- * why tiles opened only *sometimes*. A launcher has nothing to "go back"
- * from, so it skips history entirely and just navigates — a plain list of
- * links to other screens never had this problem in the first place. Escape
- * and tapping the backdrop close it.
- *
- * Not a bottom sheet: it used to be a full-width bottom sheet plus a fixed
- * "More" tab in the bar, which cost a whole tab slot for something used
- * rarely. Now it's a single handle+panel assembly that lives at the right
- * edge always, peeking out as just the handle when closed and sliding fully
- * into view on tap. Deliberately capped in height rather than full-screen,
- * so it stays reachable with one thumb instead of demanding a second hand.
- */
-/** Every module in your drawer order; ones added since you arranged it go last. */
-function drawerOrder(saved) {
-  const all = [...integrated, ...hostedApps];
-  if (!saved) return all;
-  const known = saved.map((id) => all.find((m) => m.id === id)).filter(Boolean);
-  return [...known, ...all.filter((m) => !saved.includes(m.id))];
+/** The module the page belongs to, for the top bar's title. */
+function currentModule(pathname) {
+  if (pathname.startsWith('/settings')) return { title: 'Settings', icon: Cog, accent: 'var(--muted)' };
+  return modules.find((m) => (m.routes || []).some((r) => r.path !== '/' && pathname.startsWith(r.path.replace(/\/:.*$/, ''))));
 }
 
-function Launcher({ open, onOpen, onClose }) {
-  const nav = useNavigate();
-  const settings = useSettings();
-  const [arranging, setArranging] = useState(false);
-  const items = drawerOrder(settings.drawer);
-
-  useEffect(() => { if (!open) setArranging(false); }, [open]);
-
+/** A swipe in from the left edge opens the sidebar on a phone. */
+function useEdgeSwipe(onOpen, enabled) {
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
-  // Without this, scrolling the grid to its end chains into scrolling the
-  // page underneath — the drawer floats over content rather than covering
-  // it, so there's nothing else stopping that.
-  useEffect(() => {
-    if (!open) return;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = ''; };
-  }, [open]);
-
-  const go = (to) => { onClose(); nav(to); };
-
-  return (
-    <>
-      {open && <div className="side-drawer-catcher" onMouseDown={onClose} />}
-      <div className={`side-drawer-wrap ${open ? 'is-open' : ''}`}>
-        <div className="side-drawer-panel" role="dialog" aria-modal={open} aria-label="Everything" aria-hidden={!open}>
-          {arranging ? (
-            <div className="side-drawer-arrange">
-              <ReorderList
-                items={items.map((m) => ({ id: m.id, label: m.title, m }))}
-                onReorder={(ids) => settings.set({ drawer: ids })}
-                renderItem={({ m }) => (
-                  <span className="side-drawer-arrange-row">
-                    <m.icon size={16} strokeWidth={1.7} style={{ color: m.accent || 'var(--muted)' }} />
-                    {m.title}
-                  </span>
-                )}
-              />
-            </div>
-          ) : (
-          <div className="side-drawer-grid">
-            {items.map((m) => (
-              <button key={m.id} className="side-drawer-tile" onClick={() => go(m.routes[0].path)} tabIndex={open ? 0 : -1}>
-                <m.icon size={18} strokeWidth={1.7} style={{ color: m.accent || 'var(--muted)' }} />
-                <span>{m.title}</span>
-              </button>
-            ))}
-            <button className="side-drawer-tile" onClick={() => go('/settings')} tabIndex={open ? 0 : -1}>
-              <Cog size={18} strokeWidth={1.7} style={{ color: 'var(--muted)' }} />
-              <span>Settings</span>
-            </button>
-          </div>
-          )}
-          <div className="side-drawer-foot">
-            {arranging && settings.drawer && (
-              <button className="link-btn" onClick={() => settings.set({ drawer: null })} tabIndex={open ? 0 : -1}>Reset</button>
-            )}
-            <button className="side-drawer-arrange-btn" onClick={() => setArranging(!arranging)} tabIndex={open ? 0 : -1}>
-              {arranging ? <><Check size={14} /> Done</> : <><ArrowUpDown size={14} /> Arrange</>}
-            </button>
-          </div>
-        </div>
-        <button
-          type="button"
-          className="side-drawer-handle"
-          onClick={() => (open ? onClose() : onOpen())}
-          aria-label={open ? 'Close module drawer' : 'Open module drawer'}
-          aria-expanded={open}
-        >
-          {open ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
-        </button>
-      </div>
-    </>
-  );
+    if (!enabled) return undefined;
+    let start = null;
+    const down = (e) => {
+      const t = e.touches[0];
+      start = t.clientX < 22 ? { x: t.clientX, y: t.clientY } : null;
+    };
+    const move = (e) => {
+      if (!start) return;
+      const t = e.touches[0];
+      if (t.clientX - start.x > 56 && Math.abs(t.clientY - start.y) < 40) { start = null; onOpen(); }
+    };
+    window.addEventListener('touchstart', down, { passive: true });
+    window.addEventListener('touchmove', move, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', down);
+      window.removeEventListener('touchmove', move);
+    };
+  }, [onOpen, enabled]);
 }
 
 /* --------------------------------- shell ------------------------------- */
 
 export default function AppShell({ children }) {
   const [searching, setSearching] = useState(false);
-  const [launching, setLaunching] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [notifying, setNotifying] = useState(false);
   const [briefing, setBriefing] = useState(false);
   const settings = useSettings();
@@ -314,13 +231,33 @@ export default function AppShell({ children }) {
   useSwipeNav(contentRef, {
     onPrev: () => goBy(-1),
     onNext: () => goBy(1),
-    enabled: !searching && !launching && !notifying && !briefing,
+    enabled: !searching && !menuOpen && !notifying && !briefing,
   });
+
+  const openMenu = useCallback(() => setMenuOpen(true), []);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useEdgeSwipe(openMenu, !searching && !notifying && !briefing);
+  const here = currentModule(loc.pathname);
+  const HereIcon = here?.icon;
 
   return (
     <div className="shell">
+      <Sidebar open={menuOpen} onClose={closeMenu} onSearch={() => setSearching(true)} />
+
       <header className="topbar">
-        <span className="wordmark serif">Daybook</span>
+        <div className="topbar-title">
+          <button type="button" className="icon-btn menu-btn" onClick={openMenu} aria-label="Open menu" aria-expanded={menuOpen}>
+            <Menu size={20} />
+          </button>
+          {here ? (
+            <span className="crumb" style={{ '--crumb-accent': here.accent || 'var(--muted)' }}>
+              {HereIcon && <span className="crumb-icon"><HereIcon size={15} strokeWidth={2} /></span>}
+              <span className="crumb-title serif">{here.title}</span>
+            </span>
+          ) : (
+            <span className="wordmark serif">Daybook</span>
+          )}
+        </div>
         <div className="topbar-actions">
           {repo.cloud && repo.syncMode === 'manual' && (
             <button
@@ -335,8 +272,7 @@ export default function AppShell({ children }) {
           )}
           <NotifyBell onClick={() => setNotifying(true)} />
           <button className="icon-btn" onClick={() => setSearching(true)} aria-label="Search"><Search size={18} /></button>
-          <button className="icon-btn" onClick={() => setLaunching(true)} aria-label="All apps"><LayoutGrid size={18} /></button>
-          <NavLink to="/settings" className="icon-btn" aria-label="Settings"><Cog size={18} /></NavLink>
+
         </div>
       </header>
 
@@ -376,11 +312,6 @@ export default function AppShell({ children }) {
       <MorningBrief open={briefing} onClose={() => setBriefing(false)} modules={modules} />
       <AlarmHost modules={modules} />
       <SearchOverlay open={searching} onClose={() => setSearching(false)} />
-      <Launcher
-        open={launching}
-        onOpen={() => setLaunching(true)}
-        onClose={() => setLaunching(false)}
-      />
     </div>
   );
 }

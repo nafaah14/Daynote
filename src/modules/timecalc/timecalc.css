@@ -7,7 +7,7 @@
   border: 1px solid var(--rule-strong); background: var(--card); color: var(--ink-2); font: 600 14px var(--sans);
 }
 .tc-tab.is-on { background: var(--accent-timecalc); border-color: var(--accent-timecalc); color: #fff; }
-[data-theme="dark"] .tc-tab.is-on { color: #12141C; }
+[data-tone="dark"] .tc-tab.is-on { color: #12141C; }
 
 .tc-hint { color: var(--muted); font-size: 12.5px; margin: 0 0 var(--sp-3); }
 .tc-clear { display: inline-flex; align-items: center; gap: var(--sp-3); }

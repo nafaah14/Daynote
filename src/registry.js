@@ -1,22 +1,17 @@
-import inbox from './modules/inbox';
 import dashboard from './modules/dashboard';
 import reminders from './modules/reminders';
 import tasks from './modules/tasks';
 import lists from './modules/lists';
-import directory from './modules/directory/directory';
 import roster from './modules/roster/roster';
 import notes from './modules/notes/notes';
 import payments from './modules/payments/payments';
 import expenses from './modules/expenses';
 import stock from './modules/stock/stock';
-import mandarin from './modules/mandarin/mandarin';
 import links from './modules/links/links';
 import orgstructure from './modules/orgstructure/orgstructure';
 import overtime from './modules/overtime/overtime';
 import sizes from './modules/sizes/sizes';
 import personalInfo from './modules/personalInfo';
-import mvNetwork from './modules/mvNetwork/MvNetworkModule';
-import regions from './modules/regions';
 import converter from './modules/converter';
 import timecalc from './modules/timecalc';
 import unitreport from './modules/unitReport';
@@ -37,7 +32,7 @@ import hosted from './hosted';
  * isn't. Person identity lives in core/people.js, and both modules talk to
  * that. Neither imports the other, so either could be deleted tomorrow.
  */
-export const modules = [inbox, dashboard, reminders, tasks, lists, notes, links, payments, expenses, stock, directory, roster, orgstructure, overtime, sizes, mandarin, personalInfo, mvNetwork, regions, ideas, fileOrganizer, converter, timecalc, unitreport, roomscan, trash, ...hosted];
+export const modules = [dashboard, reminders, tasks, lists, notes, links, payments, expenses, stock, roster, orgstructure, overtime, sizes, personalInfo, ideas, fileOrganizer, converter, timecalc, unitreport, roomscan, trash, ...hosted];
 
 export const integrated = modules.filter((m) => m.tier === 'integrated');
 export const hostedApps = modules.filter((m) => m.tier === 'hosted');
@@ -54,3 +49,30 @@ export const allRoutes = modules.flatMap((m) => m.routes || []);
  */
 export const NAV_CAP = 6;
 export const defaultNav = integrated.slice(0, NAV_CAP).map((m) => m.id);
+
+/**
+ * How the sidebar groups the apps (core/shell/Sidebar.jsx). A module not named here still
+ * shows, under "More", so adding a module never hides it. Trash and Settings sit in the
+ * sidebar's footer instead.
+ */
+export const NAV_GROUPS = [
+  { id: 'today', label: 'Today', ids: ['dashboard', 'reminders', 'tasks'] },
+  { id: 'capture', label: 'Notes & lists', ids: ['notes', 'lists', 'ideas', 'links'] },
+  { id: 'money', label: 'Money', ids: ['payments', 'expenses', 'stock'] },
+  { id: 'work', label: 'Work', ids: ['roster', 'overtime', 'orgstructure', 'unitreport'] },
+  { id: 'tools', label: 'Tools', ids: ['converter', 'timecalc', 'sizes', 'roomscan'] },
+  { id: 'private', label: 'Private', ids: ['personalInfo'] },
+];
+
+const FOOTER = ['trash'];
+
+export function navGroups() {
+  const listed = [...integrated, ...hostedApps].filter((m) => !FOOTER.includes(m.id) && m.routes?.length);
+  const byId = new Map(listed.map((m) => [m.id, m]));
+  const groups = NAV_GROUPS
+    .map((g) => ({ id: g.id, label: g.label, modules: g.ids.map((id) => byId.get(id)).filter(Boolean) }))
+    .filter((g) => g.modules.length);
+  const named = new Set(NAV_GROUPS.flatMap((g) => g.ids));
+  const rest = listed.filter((m) => !named.has(m.id));
+  return rest.length ? [...groups, { id: 'more', label: 'More', modules: rest }] : groups;
+}

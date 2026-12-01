@@ -36,7 +36,7 @@
    one — controls (buttons/inputs/chips) keep the solid --card token as-is,
    this is scoped to the Card wrapper specifically since it's the primary
    "tile" surface (Dashboard's groups, Directory's list, Settings sections). */
-[data-theme="dark"] .card {
+[data-tone="dark"] .card {
   background: rgba(255,255,255,.055);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -108,7 +108,7 @@
 .checkbox svg { display: block; }
 .checkbox:hover { border-color: var(--ink); }
 .checkbox.is-on { background: var(--in); border-color: var(--in); color: #fff; }
-[data-theme="dark"] .checkbox.is-on { box-shadow: 0 0 8px -1px color-mix(in srgb, var(--in) 60%, transparent); }
+[data-tone="dark"] .checkbox.is-on { box-shadow: 0 0 8px -1px color-mix(in srgb, var(--in) 60%, transparent); }
 
 /* ---- chip ---- */
 .chip {
@@ -125,9 +125,9 @@ button.chip { cursor: pointer; }
 /* Dark theme only: a soft glow behind status chips — color is otherwise
    reserved for these and a handful of interactive elements (see
    .toggle.is-on) against the deliberately desaturated dark surfaces. */
-[data-theme="dark"] .chip-out { box-shadow: 0 0 10px -2px color-mix(in srgb, var(--out) 55%, transparent); }
-[data-theme="dark"] .chip-in { box-shadow: 0 0 10px -2px color-mix(in srgb, var(--in) 55%, transparent); }
-[data-theme="dark"] .chip-gold { box-shadow: 0 0 10px -2px color-mix(in srgb, var(--gold) 55%, transparent); }
+[data-tone="dark"] .chip-out { box-shadow: 0 0 10px -2px color-mix(in srgb, var(--out) 55%, transparent); }
+[data-tone="dark"] .chip-in { box-shadow: 0 0 10px -2px color-mix(in srgb, var(--in) 55%, transparent); }
+[data-tone="dark"] .chip-gold { box-shadow: 0 0 10px -2px color-mix(in srgb, var(--gold) 55%, transparent); }
 
 /* ---- form ---- */
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--sp-4); }
@@ -245,7 +245,7 @@ button.chip { cursor: pointer; }
   position: relative; cursor: pointer; transition: background .16s ease;
 }
 .toggle.is-on { background: var(--toggle-on); }
-[data-theme="dark"] .toggle.is-on { box-shadow: 0 0 12px -1px color-mix(in srgb, var(--toggle-on) 60%, transparent); }
+[data-tone="dark"] .toggle.is-on { box-shadow: 0 0 12px -1px color-mix(in srgb, var(--toggle-on) 60%, transparent); }
 .toggle:disabled { opacity: .45; cursor: not-allowed; }
 .toggle-knob {
   position: absolute; top: 3px; left: 3px; width: 22px; height: 22px;
