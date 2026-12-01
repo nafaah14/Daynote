@@ -113,14 +113,8 @@
   font-size: 10.5px; font-weight: 600; letter-spacing: .01em;
 }
 .tab.is-active { color: var(--ink); background: var(--hover); }
-/* Invisible placeholder — keeps the bar at a fixed navSize slot count so the
-   assistant spacer always lands in the true centre, even with fewer modules
-   chosen than there are slots. */
-.tab-empty { pointer-events: none; }
-
-/* Clears room for the raised assistant button, which floats over the centre
-   of this bar (fixed-positioned, not a DOM child of it — see AssistantLauncher). */
-.tab-spacer { flex: none; width: 60px; }
+/* The Ask Daybook shortcut is a button, not a link — same look. */
+button.tab { border: none; background: none; font: inherit; cursor: pointer; }
 
 /* ---- shared list-row layout (Lists overview's own expandable rows) ---- */
 .today-item { position: relative; display: flex; align-items: stretch; }
@@ -177,6 +171,6 @@
   .menu-btn, .tabbar { display: none; }
   .content { padding-bottom: 96px; }
   .topbar { padding-left: var(--sp-5); padding-right: var(--sp-5); }
-  /* The + button stacks above the assistant button in the corner. */
-  .shell .fab { right: 30px; bottom: 104px; }
+  /* No bottom bar here: the + button sits in the corner. */
+  .shell .fab { right: 30px; bottom: 30px; }
 }

@@ -15,7 +15,7 @@ export const DEFAULTS = {
   theme: 'light',                 // light | dark | paper | midnight | sand | system
   nav: null,                      // ordered [moduleId] for the bottom bar; null = sensible default
   drawer: null,                   // ordered [moduleId] for the side drawer; null = registry order
-  navSize: 6,                     // 4 or 6 — total bar slots, always split evenly around the assistant
+  navSize: 6,                     // 4, 5 or 6 — how many shortcuts the bottom bar holds
   notifications: {
     enabled: false,               // subscribed on this device
     prefs: {},                    // { [categoryId]: boolean }
@@ -40,7 +40,7 @@ const isValidBrief = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
  */
 const isValidNav = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
 const dedupeNav = (v) => [...new Set(v)];
-const isValidNavSize = (v) => v === 4 || v === 6;
+const isValidNavSize = (v) => v === 4 || v === 5 || v === 6;
 
 function load() {
   try {

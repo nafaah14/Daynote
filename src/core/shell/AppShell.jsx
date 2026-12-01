@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { Search, Settings as Cog, CloudOff, RefreshCw, X, Menu } from 'lucide-react';
 import { dueLabel } from '../dates';
@@ -8,6 +8,7 @@ import { integrated, modules, defaultNav } from '../../registry';
 import { EmptyState } from '../ui/components';
 import { NotifyBell, NotifyPanel } from '../notify/NotifyPanel';
 import { useSwipeNav } from './useSwipeNav';
+import { ASSISTANT_SHORTCUT, openAssistant } from '../assistant';
 import Sidebar from './Sidebar';
 import { collectEvents, pruneEvents } from '../notify/notify';
 import MorningBrief from '../brief/MorningBrief';
@@ -179,38 +180,16 @@ export default function AppShell({ children }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // The bottom bar: your chosen modules, split evenly around the raised
-  // assistant button.
+  // The bottom bar: your chosen shortcuts — modules, and Ask Daybook if you added it.
   const navSize = settings.navSize;
-  const chosen = (settings.nav ?? defaultNav).slice(0, navSize);
-  const byId = (id) => modules.find((m) => m.id === id);
-  const navItems = chosen.map(byId).filter(Boolean)
-    .map((m) => ({ to: m.routes[0].path, title: m.navTitle || m.title, icon: m.icon }));
-
-  /**
-   * The raised assistant button floats over the middle of this bar (see
-   * AssistantLauncher in App.jsx) — this spacer reserves it breathing room.
-   *
-   * Fixed at half of navSize (2 for a 4-slot bar, 3 for 6), NOT half of
-   * however many tabs happen to be chosen right now — otherwise picking an
-   * odd number of modules put an uneven number on each side of the
-   * assistant, throwing the whole bar off-centre.
-   */
-  const spacerAt = navSize / 2;
-
-  /**
-   * The visual bar always renders exactly navSize slots, padding with
-   * invisible placeholders if fewer modules are chosen — a saved nav list
-   * from before this setting existed (or just not having filled every slot
-   * yet) would otherwise still split unevenly, since spacerAt is fixed but
-   * there'd be fewer real tabs than slots to either side of it. Swipe
-   * navigation uses the unpadded `navItems` below, so it only ever visits
-   * real tabs.
-   */
-  const paddedNavItems = [
-    ...navItems,
-    ...Array.from({ length: Math.max(0, navSize - navItems.length) }, (_, i) => ({ empty: i })),
-  ];
+  const chosen = settings.nav ?? defaultNav;
+  const barItems = chosen.map((id) => {
+    if (id === ASSISTANT_SHORTCUT.id) return { id, action: openAssistant, title: ASSISTANT_SHORTCUT.navTitle, icon: ASSISTANT_SHORTCUT.icon };
+    const m = modules.find((x) => x.id === id);
+    return m ? { id, to: m.routes[0].path, title: m.navTitle || m.title, icon: m.icon } : null;
+  }).filter(Boolean).slice(0, navSize); // removed modules are skipped, not left as gaps
+  // Swipe only visits real pages, never the assistant shortcut.
+  const navItems = barItems.filter((n) => n.to);
 
   // Swipe moves along the same list the bottom bar shows, so the gesture and
   // the tabs can never disagree about what comes next.
@@ -292,20 +271,18 @@ export default function AppShell({ children }) {
 
       <main className="content" ref={contentRef}>{children}</main>
 
-      <nav className="tabbar" aria-label="Sections">
-        {paddedNavItems.map((n, i) => (
-          <Fragment key={n.empty !== undefined ? `empty-${n.empty}` : n.to}>
-            {i === spacerAt && <span className="tab-spacer" aria-hidden="true" />}
-            {n.empty !== undefined ? (
-              <span className="tab tab-empty" aria-hidden="true" />
-            ) : (
-              <NavLink to={n.to} end={n.end} className={({ isActive }) => `tab ${isActive ? 'is-active' : ''}`}>
-                <n.icon size={19} strokeWidth={1.7} />
-                <span className="tab-label">{n.title}</span>
-              </NavLink>
-            )}
-          </Fragment>
-        ))}
+      <nav className="tabbar" aria-label="Shortcuts">
+        {barItems.map((n) => (n.action ? (
+          <button key={n.id} type="button" className="tab" onClick={n.action}>
+            <n.icon size={19} strokeWidth={1.7} />
+            <span className="tab-label">{n.title}</span>
+          </button>
+        ) : (
+          <NavLink key={n.id} to={n.to} end={n.end} className={({ isActive }) => `tab ${isActive ? 'is-active' : ''}`}>
+            <n.icon size={19} strokeWidth={1.7} />
+            <span className="tab-label">{n.title}</span>
+          </NavLink>
+        )))}
       </nav>
 
       <NotifyPanel open={notifying} onClose={() => setNotifying(false)} />

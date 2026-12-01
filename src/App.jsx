@@ -10,7 +10,7 @@ import SplashScreen from './core/splash/SplashScreen';
 import SettingsPage from './settings/Settings';
 import { allRoutes } from './registry';
 import { ModuleEditors } from './registry-editors';
-import AssistantLauncher from './modules/assistant/Assistant';
+import AssistantHost from './modules/assistant/Assistant';
 import UpdatePrompt from './core/pwa/UpdatePrompt';
 
 export default function App() {
@@ -39,11 +39,10 @@ export default function App() {
                   </Routes>
                 </ErrorBoundary>
               </AppShell>
-              {/* Fixed-positioned over the tab bar rather than a child of it —
-                  see the comment on AssistantLauncher for why it lives here
-                  instead of inside AppShell (core/shell never imports
-                  modules; this button needs actions.js's module knowledge). */}
-              <AssistantLauncher />
+              {/* Beside AppShell rather than inside it: core/shell never imports
+                  modules, and the assistant needs actions.js's module knowledge.
+                  It opens on core/assistant.js's event (sidebar, bar shortcut). */}
+              <AssistantHost />
             </EditorHost>
           </BrowserRouter>
         </RepoProvider>

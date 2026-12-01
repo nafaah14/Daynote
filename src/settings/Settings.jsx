@@ -17,6 +17,7 @@ import {
   Card, SectionLabel, Toggle, OptionRow, Button, Chip, Field, Input, Select,
 } from '../core/ui/components';
 import { BRIEF_DEFAULTS, OPEN_BRIEF } from '../core/brief/brief';
+import { ASSISTANT_SHORTCUT } from '../core/assistant';
 import {
   pushSupported, permission, enablePush, disablePush, sendTestNotification,
   SUB_TYPE, subToJSON,
@@ -73,10 +74,10 @@ function Appearance() {
 function Layout() {
   const s = useSettings();
 
-  // Bottom bar: any combination of up to navSize items, always split evenly
-  // around the assistant button (see AppShell's spacerAt).
-  const navPool = [...integrated.filter((m) => m.id !== 'trash'), ...hostedApps];
-  const current = (s.nav ?? defaultNav).slice(0, s.navSize);
+  // Bottom bar: any combination of up to navSize shortcuts — modules, or Ask Daybook.
+  const navPool = [ASSISTANT_SHORTCUT, ...integrated.filter((m) => m.id !== 'trash'), ...hostedApps];
+  // Shortcuts to modules that no longer exist (removed in 1.1) are skipped, never counted.
+  const current = (s.nav ?? defaultNav).filter((id) => navPool.some((m) => m.id === id)).slice(0, s.navSize);
   const inNav = (id) => current.includes(id);
   const byId = (id) => navPool.find((m) => m.id === id);
 
@@ -91,16 +92,16 @@ function Layout() {
       <Card>
         <OptionRow
           title="Slots"
-          hint="Always split evenly around Ask Daybook — the first half of the list below sits on the left, the rest on the right."
+          hint="How many shortcuts the bottom bar holds on a phone."
           control={
             <div className="segmented" role="radiogroup" aria-label="Bottom bar size">
-              {[4, 6].map((n) => (
+              {[4, 5, 6].map((n) => (
                 <button
                   key={n} type="button" role="radio" aria-checked={s.navSize === n}
                   className={`segment ${s.navSize === n ? 'is-on' : ''}`}
                   onClick={() => s.setNavSize(n)}
                 >
-                  {n} ({n / 2}+{n / 2})
+                  {n}
                 </button>
               ))}
             </div>
@@ -123,7 +124,7 @@ function Layout() {
                   icon={m.icon}
                   iconColor={m.accent}
                   title={m.title}
-                  hint={m.tier === 'hosted' ? 'App' : 'Module'}
+                  hint={m.id === ASSISTANT_SHORTCUT.id ? 'Opens the assistant' : m.tier === 'hosted' ? 'App' : 'Module'}
                   control={
                     <Toggle checked onChange={() => toggleNav(m.id)} label={`Remove ${m.title}`} />
                   }
@@ -143,7 +144,7 @@ function Layout() {
                   icon={m.icon}
                   iconColor={m.accent}
                   title={m.title}
-                  hint={current.length >= s.navSize ? 'Bar is full — remove one first' : (m.tier === 'hosted' ? 'App' : 'Module')}
+                  hint={current.length >= s.navSize ? 'Bar is full — remove one first' : m.id === ASSISTANT_SHORTCUT.id ? 'Opens the assistant' : (m.tier === 'hosted' ? 'App' : 'Module')}
                   control={
                     <Toggle
                       checked={false}
@@ -158,11 +159,10 @@ function Layout() {
         )}
       </Card>
       <p className="settings-note">
-        Fill all {s.navSize} slots for a balanced bar — drag to set their order, the first{' '}
-        {s.navSize / 2} sit left of Ask Daybook and the rest sit right, and that split never
-        moves regardless of how many you've picked. Everything else is in the menu — the button at
-        the top left, or swipe in from the left edge (on a wide screen it stays open). Swiping left
-        and right follows this same order.
+        Drag to set their order. Ask Daybook is always in the menu; add it here too if you
+        want it one tap away. Everything else is in the menu — the button at the top left, or
+        swipe in from the left edge (on a wide screen it stays open). Swiping left and right
+        moves along these shortcuts.
       </p>
     </>
   );

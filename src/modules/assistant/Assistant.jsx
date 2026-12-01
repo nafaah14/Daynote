@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
-import { Sparkles, Mic, Send, X, Loader2 } from 'lucide-react';
+import { Mic, Send, X, Loader2 } from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
+import { OPEN_ASSISTANT } from '../../core/assistant';
 import { useBackClose, useKeyboardInset } from '../../core/ui/components';
 import { buildContext } from './context';
 import { runToolCall, describeToolResult, searchDirectory, listIdeas } from './actions';
@@ -268,30 +269,17 @@ function AssistantOverlay({ onClose }) {
 }
 
 /**
- * The flagship entry point: a raised button proud of the centre of the
- * bottom nav. It lives outside AppShell on purpose — core/shell never
- * imports from modules (see registry.js's rule), and this needs actions.js's
- * module-specific knowledge to do anything useful. App.jsx renders it as a
- * sibling of AppShell instead; being fixed-positioned, it doesn't need to be
- * a DOM child of the tab bar to visually sit on top of it.
+ * Opens Ask Daybook when anything asks for it (core/assistant.js `openAssistant`): the
+ * sidebar's item, or the bottom-bar shortcut if you added one. No permanent button since
+ * v1.1. Lives outside AppShell on purpose — core/shell never imports from modules, and this
+ * needs actions.js's module-specific knowledge; App.jsx renders it beside AppShell.
  */
-export default function AssistantLauncher() {
+export default function AssistantHost() {
   const [open, setOpen] = useState(false);
-
-  return (
-    <>
-      <div className="assistant-launcher">
-        <button
-          type="button"
-          className="assistant-launcher-btn"
-          onClick={() => setOpen(true)}
-          aria-label="Ask Daybook"
-          title="Ask Daybook"
-        >
-          <Sparkles size={24} strokeWidth={2} />
-        </button>
-      </div>
-      {open && <AssistantOverlay onClose={() => setOpen(false)} />}
-    </>
-  );
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener(OPEN_ASSISTANT, onOpen);
+    return () => window.removeEventListener(OPEN_ASSISTANT, onOpen);
+  }, []);
+  return open ? <AssistantOverlay onClose={() => setOpen(false)} /> : null;
 }

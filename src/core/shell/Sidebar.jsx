@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ChevronDown, Search, Settings as Cog, Trash2, X, Cloud, CloudOff, HardDrive } from 'lucide-react';
+import { ChevronDown, Search, Settings as Cog, Trash2, X, Cloud, CloudOff, HardDrive, Sparkles } from 'lucide-react';
+import { openAssistant } from '../assistant';
 import { useRepo } from '../db/repo';
 import { dueLabel } from '../dates';
 import { navGroups } from '../../registry';
@@ -87,6 +88,10 @@ export default function Sidebar({ open, onClose, onSearch }) {
           <Search size={15} />
           <span>Search everything</span>
           <kbd>Ctrl K</kbd>
+        </button>
+        <button type="button" className="side-ask" onClick={() => { onClose(); openAssistant(); }}>
+          <span className="side-ask-icon"><Sparkles size={15} strokeWidth={2} /></span>
+          <span>Ask Daybook</span>
         </button>
 
         <nav className="side-scroll">

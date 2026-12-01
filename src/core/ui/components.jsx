@@ -145,7 +145,7 @@ export function SectionLabel({ children, right }) {
  * row (a left bar, then a soft edge glow) turned out to be more decoration
  * than signal. It only shows up when paired with `wash`: a state actually
  * worth noticing at a glance (e.g. a due/overdue reminder) gets a tinted
- * fill plus a glowing border in that color, not a left-edge treatment.
+ * fill and a thin edge in that color — no glow (dropped in v1.1).
  */
 export function Row({ accent, wash, lead, title, meta, right, onClick, href, target, rel, muted, dim, children }) {
   const clickable = onClick || href;
@@ -155,7 +155,7 @@ export function Row({ accent, wash, lead, title, meta, right, onClick, href, tar
       className={`row ${muted ? 'row-muted' : ''} ${dim ? 'row-dim' : ''} ${clickable ? 'row-clickable' : ''} ${highlight ? 'row-wash' : ''}`}
       style={highlight ? {
         background: `color-mix(in srgb, ${accent} 12%, transparent)`,
-        boxShadow: `0 0 0 1px color-mix(in srgb, ${accent} 40%, transparent), 0 0 14px -3px color-mix(in srgb, ${accent} 65%, transparent)`,
+        boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${accent} 30%, transparent)`,
       } : undefined}
     >
       {clickable && (href ? (
