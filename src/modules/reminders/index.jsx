@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { BellRing, Repeat, Eraser, CheckSquare, AlarmClock, X } from 'lucide-react';
+import {
+  BellRing, Repeat, Eraser, CheckSquare, AlarmClock, X, Check, Star, CalendarDays, Clock3, AlertCircle, Inbox,
+  CheckCircle2, ChevronDown, Plus, CalendarClock,
+} from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
 import {
-  Card, Row, SectionLabel, EmptyState, Button, Sheet, Field, Input, Select, Chip, CompleteButton, OptionRow, Toggle,
+  Card, EmptyState, Button, Sheet, Field, Input, Select, Chip, OptionRow, Toggle,
 } from '../../core/ui/components';
-import { dueLabel, isOverdue, endOfToday } from '../../core/dates';
-import { PinMenu, Fab } from '../../core/ui/extras';
+import { dueLabel, isOverdue } from '../../core/dates';
+import { PinMenu } from '../../core/ui/extras';
 import { registerProvider, isOnAgendaDay } from '../../core/dashboardRegistry';
 import './reminders.css';
 import { FREQ_OPTIONS, describeRule, nextFutureOccurrence } from './recurrence';
@@ -72,9 +75,9 @@ function QuickPicks({ picks, value, onPick }) {
 
 /* --------------------------------- edit -------------------------------- */
 
-export function ReminderSheet({ open, onClose, existing }) {
+export function ReminderSheet({ open, onClose, existing, initialTitle }) {
   const repo = useRepo();
-  const [title, setTitle] = useState(existing?.title || '');
+  const [title, setTitle] = useState(existing?.title || initialTitle || '');
   const [dueDate, setDueDate] = useState(() => {
     if (!existing?.dueAt) return '';
     return new Date(existing.dueAt).toLocaleDateString('en-CA'); // YYYY-MM-DD
@@ -231,70 +234,191 @@ export function completeReminder(repo, rec) {
   }
 }
 
-const isDue = (rec) => !rec.doneAt && !!rec.dueAt && rec.dueAt <= endOfToday();
 
-export function ReminderRow({ rec, onEdit }) {
+/* -------------------------------- screen ------------------------------- */
+
+/**
+ * The Reminders screen (v1.2): tiles with counts at the top (Today, Scheduled, Overdue,
+ * Anytime, Pinned, Completed) that double as filters, reminders as rounded cards with a
+ * round tick, upcoming ones grouped by day, and an "Add reminder" bar at the bottom — type
+ * and press Enter for a quick one, or the calendar button for the full form.
+ */
+const dayKey = (iso) => new Date(iso).toLocaleDateString('en-CA');
+const todayKey = () => new Date().toLocaleDateString('en-CA');
+const tomorrowKey = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toLocaleDateString('en-CA'); };
+
+function dayHeading(key) {
+  if (key === todayKey()) return 'Today';
+  if (key === tomorrowKey()) return 'Tomorrow';
+  const d = new Date(`${key}T12:00`);
+  const days = Math.round((d - new Date()) / 864e5);
+  return d.toLocaleDateString([], days < 7
+    ? { weekday: 'long', day: 'numeric', month: 'short' }
+    : { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+}
+
+const timeOf = (iso) => {
+  const d = new Date(iso);
+  return d.getHours() || d.getMinutes() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+};
+
+export function ReminderCard({ rec, onEdit, showDay = true }) {
   const repo = useRepo();
   const rule = describeRule(rec.data?.rule);
   const overdue = isOverdue(rec.dueAt) && !rec.doneAt;
-  const due = isDue(rec);
   const task = taskOf(repo, rec);
+  const when = rec.dueAt ? (showDay ? dueLabel(rec.dueAt) : timeOf(rec.dueAt)) : null;
+  const done = !!rec.doneAt;
 
   return (
-    <Row
-      accent={overdue ? 'var(--out)' : 'var(--accent-reminders)'}
-      wash={due}
-      title={rec.title}
-      dim={!!rec.doneAt}
-      onClick={onEdit}
-      meta={
-        <>
-          {rec.dueAt && (
-            <span className={overdue ? 'due-over mono' : 'mono'}>{dueLabel(rec.dueAt)}</span>
-          )}
-          {rec.data?.alarm && <Chip tone="neutral"><AlarmClock size={10} /> Alarm</Chip>}
-          {rule && <Chip tone="neutral"><Repeat size={10} /> {rule}</Chip>}
-          {task && <Chip tone="neutral"><CheckSquare size={10} /> {task.title === rec.title ? 'Task' : task.title}</Chip>}
-        </>
-      }
-      right={<CompleteButton completed={!!rec.doneAt} onToggle={() => completeReminder(repo, rec)} label="Complete" />}
-    />
+    <div className={`rem-card ${done ? 'is-done' : ''} ${overdue ? 'is-overdue' : ''}`}>
+      <button
+        type="button"
+        className="rem-tick"
+        aria-label={done ? 'Mark not done' : 'Mark done'}
+        onClick={() => completeReminder(repo, rec)}
+      >
+        {done && <Check size={14} strokeWidth={3} />}
+      </button>
+      <button type="button" className="rem-body" onClick={onEdit}>
+        <span className="rem-title">{rec.title}</span>
+        {(when || rule || rec.data?.alarm || task) && (
+          <span className="rem-meta">
+            {when && <span className={overdue ? 'rem-when is-late' : 'rem-when'}>{when}</span>}
+            {rec.data?.alarm && <span className="rem-tag"><AlarmClock size={12} /> Alarm</span>}
+            {rule && <span className="rem-tag"><Repeat size={12} /> {rule}</span>}
+            {task && <span className="rem-tag"><CheckSquare size={12} /> {task.title === rec.title ? 'Task' : task.title}</span>}
+          </span>
+        )}
+      </button>
+      <button
+        type="button"
+        className={`rem-pin ${rec.home === 'pinned' ? 'is-on' : ''}`}
+        aria-label={rec.home === 'pinned' ? 'Unpin' : 'Pin to Dashboard'}
+        title={rec.home === 'pinned' ? 'Pinned to Dashboard' : 'Pin to Dashboard'}
+        onClick={() => repo.update(rec.id, { home: rec.home === 'pinned' ? 'auto' : 'pinned' })}
+      >
+        <Star size={17} fill={rec.home === 'pinned' ? 'currentColor' : 'none'} />
+      </button>
+    </div>
   );
 }
 
-/* -------------------------------- screen ------------------------------- */
+const TILES = [
+  { id: 'today', label: 'Today', icon: CalendarDays, color: 'var(--accent-lists)' },
+  { id: 'scheduled', label: 'Scheduled', icon: Clock3, color: 'var(--accent-stock)' },
+  { id: 'overdue', label: 'Overdue', icon: AlertCircle, color: 'var(--out)' },
+  { id: 'anytime', label: 'Anytime', icon: Inbox, color: 'var(--accent-converter)' },
+  { id: 'pinned', label: 'Pinned', icon: Star, color: 'var(--gold)' },
+  { id: 'done', label: 'Completed', icon: CheckCircle2, color: 'var(--muted)' },
+];
 
 export function RemindersScreen() {
   const repo = useRepo();
   const [editing, setEditing] = useState(undefined);
+  const [draft, setDraft] = useState('');
   const [params, setParams] = useSearchParams();
+  const [showDone, setShowDone] = useState(false);
+  const filter = params.get('show');
+  const setFilter = (id) => {
+    const next = new URLSearchParams(params);
+    if (!id || id === filter) next.delete('show'); else next.set('show', id);
+    setParams(next, { replace: true });
+  };
 
   const all = repo.query({ type: TYPE });
   const open = all.filter((r) => !r.doneAt);
-  const overdue = open.filter((r) => isOverdue(r.dueAt));
-  const upcoming = open.filter((r) => r.dueAt && !isOverdue(r.dueAt));
-  const undated = open.filter((r) => !r.dueAt);
-  const done = all.filter((r) => r.doneAt).slice(-15).reverse();
+  const tk = todayKey();
+  const lists = {
+    overdue: open.filter((r) => r.dueAt && isOverdue(r.dueAt)).sort((a, b) => a.dueAt.localeCompare(b.dueAt)),
+    today: open.filter((r) => r.dueAt && dayKey(r.dueAt) === tk),
+    scheduled: open.filter((r) => r.dueAt && !isOverdue(r.dueAt)).sort((a, b) => a.dueAt.localeCompare(b.dueAt)),
+    anytime: open.filter((r) => !r.dueAt),
+    pinned: open.filter((r) => r.home === 'pinned'),
+    done: all.filter((r) => r.doneAt).sort((a, b) => b.doneAt.localeCompare(a.doneAt)),
+  };
+  const count = (id) => lists[id].length;
+  const recentDone = lists.done.slice(0, 15);
+  const clearDone = () => recentDone.forEach((r) => repo.softDelete(r.id));
 
-  // Clearing a done reminder soft-deletes it. Repeating reminders never land
-  // here (completing them rolls the date forward instead), so this only ever
-  // removes genuinely finished one-off reminders.
-  const clearDone = () => done.forEach((r) => repo.softDelete(r.id));
-
-  const group = (label, rows, right) => rows.length > 0 && (
-    <>
-      <SectionLabel right={right ?? <span className="mono count">{rows.length}</span>}>{label}</SectionLabel>
-      <Card><div className="ruled">{rows.map((r) => <ReminderRow key={r.id} rec={r} onEdit={() => setEditing(r)} />)}</div></Card>
-    </>
+  const cards = (rows, showDay = true) => (
+    <div className="rem-cards">
+      {rows.map((r) => <ReminderCard key={r.id} rec={r} showDay={showDay} onEdit={() => setEditing(r)} />)}
+    </div>
+  );
+  const section = (label, rows, opts = {}) => rows.length > 0 && (
+    <section className="rem-section" key={label}>
+      <h2 className={`rem-section-head ${opts.tone || ''}`}>
+        <span>{label}</span><span className="rem-section-count">{rows.length}</span>
+      </h2>
+      {cards(rows, opts.showDay)}
+    </section>
   );
 
+  // "Scheduled", by day: Today, Tomorrow, then each date.
+  const byDay = (rows) => {
+    const groups = new Map();
+    rows.forEach((r) => {
+      const k = dayKey(r.dueAt);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    });
+    return [...groups.entries()].map(([k, rs]) => section(dayHeading(k), rs, { showDay: false }));
+  };
+
+  const quickAdd = () => {
+    const t = draft.trim();
+    if (!t) { setEditing(null); return; }
+    repo.create(TYPE, { title: t, dueAt: null, home: 'auto', data: { rule: null, alarm: false } });
+    setDraft('');
+  };
+
+  let body;
+  if (filter && lists[filter]) {
+    const tile = TILES.find((t) => t.id === filter);
+    const rows = filter === 'done' ? lists.done : lists[filter];
+    body = rows.length === 0 ? (
+      <div className="rem-empty">Nothing in {tile.label.toLowerCase()}.</div>
+    ) : filter === 'scheduled' ? byDay(rows) : (
+      <>
+        {filter === 'done' && (
+          <div className="rem-done-tools">
+            <Button size="sm" variant="quiet" onClick={clearDone}><Eraser size={13} /> Clear the latest 15</Button>
+          </div>
+        )}
+        {cards(rows)}
+      </>
+    );
+  } else if (open.length === 0 && lists.done.length === 0) {
+    body = (
+      <Card>
+        <EmptyState icon={BellRing} title="Nothing to remember"
+          body="Type below to add something you don't want to carry in your head." />
+      </Card>
+    );
+  } else {
+    body = (
+      <>
+        {section('Overdue', lists.overdue, { tone: 'is-late' })}
+        {byDay(lists.scheduled)}
+        {section('Anytime', lists.anytime)}
+        {recentDone.length > 0 && (
+          <section className="rem-section">
+            <button type="button" className="rem-section-head rem-fold" onClick={() => setShowDone((v) => !v)} aria-expanded={showDone}>
+              <span><ChevronDown size={15} className={showDone ? '' : 'is-folded'} /> Completed</span>
+              <span className="rem-section-count">{lists.done.length}</span>
+            </button>
+            {showDone && cards(recentDone)}
+          </section>
+        )}
+      </>
+    );
+  }
+
   return (
-    <div className="page has-fab">
+    <div className="page rem-page">
       <div className="page-head">
-        <div>
-          <h1 className="page-title serif">Reminders</h1>
-          <p className="page-sub">Things that come and find you at a time.</p>
-        </div>
+        <h1 className="page-title serif">Reminders</h1>
       </div>
 
       {params.get('clock') === '0' && (
@@ -304,31 +428,52 @@ export function RemindersScreen() {
         </div>
       )}
 
-      {open.length === 0 && done.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon={BellRing}
-            title="Nothing to remember"
-            body="Add something you don't want to carry in your head."
-            action={<Button variant="outline" size="sm" onClick={() => setEditing(null)}>Add a reminder</Button>}
-          />
-        </Card>
-      ) : (
-        <>
-          {group('Overdue', overdue)}
-          {group('Coming up', upcoming)}
-          {group('No date', undated)}
-          {group('Recently done', done,
-            <Button size="sm" variant="quiet" onClick={clearDone}><Eraser size={13} /> Clear</Button>
-          )}
-        </>
+      <div className="rem-tiles" role="tablist" aria-label="Show">
+        {TILES.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={filter === t.id}
+            className={`rem-tile ${filter === t.id ? 'is-on' : ''}`}
+            style={{ '--tile': t.color }}
+            onClick={() => setFilter(t.id)}
+          >
+            <span className="rem-tile-icon"><t.icon size={17} strokeWidth={2.2} /></span>
+            <span className="rem-tile-label">{t.label}</span>
+            <span className="rem-tile-count">{count(t.id)}</span>
+          </button>
+        ))}
+      </div>
+
+      {filter && (
+        <button type="button" className="rem-showing" onClick={() => setFilter(null)}>
+          Showing {TILES.find((t) => t.id === filter)?.label.toLowerCase()} · <strong>Show all</strong>
+        </button>
       )}
+
+      {body}
+
+      <form className="rem-add" onSubmit={(e) => { e.preventDefault(); quickAdd(); }}>
+        <Plus size={18} className="rem-add-plus" />
+        <input
+          className="rem-add-input"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Add reminder"
+          aria-label="Add reminder"
+          enterKeyHint="done"
+        />
+        <button type="button" className="rem-add-more" aria-label="Add with date and time"
+          onClick={() => { setEditing(null); }}>
+          <CalendarClock size={19} />
+        </button>
+      </form>
 
       {editing !== undefined && (
-        <ReminderSheet open onClose={() => setEditing(undefined)} existing={editing || undefined} />
+        <ReminderSheet open onClose={() => { setEditing(undefined); setDraft(''); }}
+          existing={editing || undefined} initialTitle={editing ? undefined : draft.trim()} />
       )}
-
-      <Fab label="New reminder" onClick={() => setEditing(null)} />
     </div>
   );
 }
