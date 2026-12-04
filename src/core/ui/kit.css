@@ -155,6 +155,11 @@ button.kit-section-head { cursor: pointer; }
 @media (min-width: 1000px) {
   .kit-add { left: calc(50% + 126px); bottom: 24px; }
 }
+/* typing in the add bar on a phone: the bottom bar steps aside, the add bar sits on the keyboard */
+@media (max-width: 999px) {
+  html.is-adding .tabbar { display: none; }
+  html.is-adding .kit-add { bottom: 10px; }
+}
 .kit-card-body.is-plain { cursor: default; }
 
 /* a small text button inside a section heading (e.g. Clear) */

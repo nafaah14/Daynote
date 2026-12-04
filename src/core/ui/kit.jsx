@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Check, ChevronDown, Plus } from 'lucide-react';
 import './kit.css';
 
@@ -125,15 +126,32 @@ export const Avatar = ({ children, color }) => (
 export const Pill = ({ tone = 'muted', children }) => <span className={`kit-pill is-${tone}`}>{children}</span>;
 
 /**
+ * While the add bar's field has focus, the page shrinks to the space above the keyboard
+ * (`interactive-widget=resizes-content`) and the bottom bar hides (`html.is-adding`).
+ * Without it Android Chrome keeps the page full height and slides the whole view up to show
+ * the field, pushing the list off the top — you couldn't see what you'd just added.
+ * Only while typing here: on the whole page it would move every fixed element (see
+ * useKeyboardInset in components.jsx). iPhone ignores the setting.
+ */
+const VIEWPORT = 'width=device-width, initial-scale=1.0';
+function typingInAddBar(on) {
+  const meta = document.querySelector('meta[name="viewport"]');
+  if (meta) meta.setAttribute('content', on ? `${VIEWPORT}, interactive-widget=resizes-content` : VIEWPORT);
+  document.documentElement.classList.toggle('is-adding', on);
+}
+
+/**
  * The add bar, floating above the bottom bar: type and press Enter for a quick add; the round
  * button opens the full form (with what you typed, when the screen passes it on).
  */
 export function AddBar({ value, onChange, onSubmit, placeholder, onMore, moreIcon: MoreIcon, moreLabel, accent }) {
+  useEffect(() => typingInAddBar(false), []);
   return (
     <form className="kit-add" style={accent ? { '--add': accent } : undefined}
       onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
       <Plus size={18} className="kit-add-plus" />
       <input className="kit-add-input" value={value} onChange={(e) => onChange(e.target.value)}
+        onFocus={() => typingInAddBar(true)} onBlur={() => typingInAddBar(false)}
         placeholder={placeholder} aria-label={placeholder} enterKeyHint="done" />
       {onMore && (
         <button type="button" className="kit-add-more" aria-label={moreLabel} title={moreLabel} onClick={onMore}>
