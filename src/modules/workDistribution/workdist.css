@@ -1,0 +1,115 @@
+/* Work Distribution — task cards with person chips, pickers, the cover plan. */
+
+.wd-hint { margin: 4px 0 10px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.wd-crown { color: var(--gold); flex: none; margin-left: 4px; vertical-align: -1px; }
+.wd-empty { margin-top: var(--sp-5); }
+.wd-toolbar { display: flex; justify-content: flex-end; margin: 10px 0 0; }
+.wd-staff-title { display: inline-flex; align-items: center; }
+
+/* ---- day bar + away banner ---- */
+.wd-daybar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: var(--sp-3) 0 0; }
+.wd-date { width: auto; flex: 0 1 160px; padding: 5px 10px; font-size: 13px; border-radius: 999px; }
+.wd-daylabel { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.wd-away {
+  display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; padding: 9px 12px;
+  border-radius: var(--r); background: var(--gold-soft); color: var(--ink); font-size: 13.5px;
+}
+.wd-away svg { color: var(--gold); flex: none; margin-top: 2px; }
+.wd-link { border: none; background: none; padding: 0; font: inherit; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+/* ---- task card ---- */
+.wd-task { align-items: flex-start; }
+.wd-no {
+  flex: none; width: 26px; height: 26px; margin-top: 1px; display: grid; place-items: center; border-radius: 50%;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: var(--accent-workdist); background: color-mix(in srgb, var(--accent-workdist) 13%, transparent);
+}
+.wd-task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.wd-task-title {
+  align-self: flex-start; border: none; background: none; padding: 0; text-align: left; cursor: pointer;
+  font: inherit; font-size: 15px; font-weight: 600; color: var(--ink);
+}
+.wd-line { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 6px; }
+.wd-sec {
+  display: inline-block; padding: 2px 7px; border-radius: 6px; margin-right: 2px;
+  font-size: 11.5px; font-weight: 600; color: var(--ink-2); background: var(--hover);
+}
+.wd-sec.is-all { color: var(--accent-workdist); background: color-mix(in srgb, var(--accent-workdist) 12%, transparent); }
+.wd-cover-task .wd-sec { margin-left: 6px; }
+
+.wd-who {
+  padding: 3px 10px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--accent-workdist) 35%, transparent);
+  background: color-mix(in srgb, var(--accent-workdist) 9%, var(--card)); color: var(--ink);
+}
+.wd-who.is-struck { text-decoration: line-through; color: var(--muted); background: none; border-color: var(--rule); }
+.wd-who.is-secondary, .wd-who.is-picked { border-color: color-mix(in srgb, var(--in) 45%, transparent); background: var(--in-soft); }
+.wd-who.is-open { border-color: color-mix(in srgb, var(--out) 55%, transparent); background: var(--out-soft); color: var(--out); }
+.wd-who.is-empty { border-style: dashed; background: none; color: var(--muted); }
+.wd-arrow { color: var(--muted); flex: none; }
+.wd-backup { font-size: 12.5px; color: var(--muted); }
+
+/* ---- pickers ---- */
+.wd-picks { display: flex; flex-direction: column; gap: 6px; }
+.wd-pick {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; text-align: left; cursor: pointer;
+  border: 1px solid var(--rule); border-radius: var(--r); background: var(--card); color: var(--ink); font: inherit;
+}
+.wd-pick:hover { background: var(--hover); }
+.wd-pick.is-on { border-color: var(--accent-workdist); }
+.wd-pick.is-new { border-style: dashed; }
+.wd-pick-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.wd-pick-name { font-size: 14.5px; font-weight: 600; display: inline-flex; align-items: center; }
+.wd-pick-meta { font-size: 12.5px; color: var(--muted); }
+.wd-pick-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.wd-search { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.wd-search .input { flex: 1; }
+
+/* ---- task editor ---- */
+.wd-line-edit { border: 1px solid var(--rule); border-radius: var(--r); padding: 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
+.wd-line-edit-top { display: flex; gap: 6px; align-items: center; }
+.wd-line-edit-top .input { flex: 1; }
+.wd-line-edit-row { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; }
+.wd-icon-btn { border: none; background: none; color: var(--muted); padding: 6px; cursor: pointer; border-radius: var(--r-sm); }
+.wd-icon-btn:hover { color: var(--out); background: var(--hover); }
+.wd-sec-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.wd-sec-chip {
+  display: inline-flex; align-items: center; gap: 3px; padding: 3px 4px 3px 4px; border-radius: 999px;
+  background: var(--hover); font-size: 13px; font-weight: 600;
+}
+.wd-sec-chip button { border: none; background: none; padding: 2px; color: var(--muted); cursor: pointer; display: grid; place-items: center; border-radius: 50%; }
+.wd-sec-chip button:hover { color: var(--ink); }
+.wd-sec-order {
+  width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; margin-right: 3px;
+  font-size: 11px; color: var(--paper); background: var(--ink-2);
+}
+.wd-sec-add { width: auto; padding: 4px 8px; font-size: 13px; }
+
+/* ---- staff + leave sheets ---- */
+.wd-person { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 12px; }
+.wd-person-name { font-size: 16px; font-weight: 600; }
+.wd-block { margin: 16px 0 10px; display: flex; flex-direction: column; gap: 4px; }
+.wd-block-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wd-gap { margin-top: 10px; }
+.wd-hold { font-size: 14px; padding: 3px 0; border-bottom: 1px solid var(--rule); }
+.wd-hand { display: flex; gap: 8px; align-items: center; }
+.wd-hand .input { flex: 1; }
+.wd-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+
+.wd-cover { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 12px; }
+.wd-cover-row {
+  display: flex; gap: 10px; align-items: center;
+  padding: 9px 10px; border: 1px solid var(--rule); border-radius: var(--r);
+}
+.wd-cover-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.wd-cover-row > .btn { flex: none; }
+.wd-cover-task { font-size: 14px; font-weight: 600; }
+.wd-cover-run { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 13.5px; }
+.wd-cover-run.is-open strong { color: var(--out); }
+.wd-cover-run.is-secondary strong, .wd-cover-run.is-picked strong { color: var(--in); }
+.wd-cover-days { font-size: 12px; color: var(--muted); min-width: 92px; }
+.wd-cover-how { font-size: 12.5px; color: var(--muted); }
+
+@media (max-width: 420px) {
+  .wd-line-edit-row { grid-template-columns: 1fr; gap: 4px; }
+}

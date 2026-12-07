@@ -1,0 +1,369 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  ClipboardList, Users, Plane, AlertCircle, ArrowRight, Crown, Plus, SlidersHorizontal, FileSpreadsheet,
+} from 'lucide-react';
+import { Button, Card, EmptyState, Input } from '../../core/ui/components';
+import { Tiles, Section, Cards, ItemCard, AddBar, Avatar, Pill, ChipFilter } from '../../core/ui/kit';
+import { allPeople, PERSON_TYPE, personFields } from '../../core/people';
+import {
+  STAFF_TYPE, TASK_TYPE, allocate, toPick, leaveStatus, rangeLabel, longDay, dayOf, addDays, daysBetween,
+  holdings, newLineId,
+} from './lib/allocation';
+import { seedRecords } from './lib/seed';
+import { useWorkDist, initial, setPick } from './data';
+import {
+  PickSheet, TaskSheet, StaffSheet, AddStaffSheet, RelinkSheet, LeaveSheet,
+} from './sheets';
+import './workdist.css';
+
+const PATH = '/work-distribution';
+
+/* --------------------------------- load --------------------------------- */
+
+/** Directory person for a sheet name: the one non-personal match by first-name word, else new. */
+function loadSheet(repo) {
+  const people = allPeople(repo).filter((p) => !p.data.personal);
+  const extra = [];
+  const personFor = (s) => {
+    const hits = people.filter((p) => p.title.toLowerCase().split(/\s+/).includes(s.name.toLowerCase()));
+    if (hits.length === 1) return hits[0];
+    const p = repo.draft(PERSON_TYPE, { title: s.name, data: personFields({ designation: s.designation || '' }) });
+    extra.push(p);
+    return p;
+  };
+  const list = seedRecords({ draft: repo.draft, personFor, newLineId });
+  return repo.bulkWrite([...extra, ...list]);
+}
+
+/* ------------------------------- task cards ------------------------------ */
+
+function Who({ id, short, tone, struck, onClick, label }) {
+  return (
+    <button type="button" className={`wd-who ${tone ? `is-${tone}` : ''} ${struck ? 'is-struck' : ''}`} onClick={onClick}
+      title={label}>
+      {short(id)}
+    </button>
+  );
+}
+
+function LineRow({ row, wd, onChangePrimary, onCover }) {
+  const { line, how, who, primary, suggest } = row;
+  const backups = (line.secondary || []).filter((id) => wd.byId.has(id));
+  return (
+    <div className="wd-line">
+      {line.everyone ? <span className="wd-sec is-all">Everyone · lead</span> : line.section && <span className="wd-sec">{line.section}</span>}
+      {primary
+        ? <Who id={primary} short={wd.short} struck={how !== 'primary'} onClick={onChangePrimary} label="Change who does this" />
+        : <button type="button" className="wd-who is-empty" onClick={onChangePrimary}>Assign</button>}
+      {how === 'primary' && backups.length > 0 && (
+        <span className="wd-backup">then {backups.map((id) => wd.short(id)).join(', ')}</span>
+      )}
+      {primary && how !== 'primary' && (
+        <>
+          <ArrowRight size={14} className="wd-arrow" />
+          {who
+            ? <Who id={who} short={wd.short} tone={how} onClick={onCover} label="Change who covers" />
+            : (
+              <button type="button" className="wd-who is-open" onClick={onCover}>
+                Pick{suggest ? ` · ${wd.short(suggest)}?` : ''}
+              </button>
+            )}
+          <span className="wd-backup">{how === 'secondary' ? 'secondary' : how === 'picked' ? 'covering' : 'on leave'}</span>
+        </>
+      )}
+    </div>
+  );
+}
+
+function TaskCard({ task, rows, wd, onEdit, onChangePrimary, onCover }) {
+  return (
+    <div className="kit-card wd-task">
+      <span className="wd-no">{task.data.no}</span>
+      <div className="wd-task-body">
+        <button type="button" className="wd-task-title" onClick={onEdit}>{task.title}</button>
+        {task.notes && <span className="kit-card-meta">{task.notes}</span>}
+        {rows.map((r) => (
+          <LineRow key={r.key} row={r} wd={wd} onChangePrimary={() => onChangePrimary(r)} onCover={() => onCover(r)} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* --------------------------------- screen -------------------------------- */
+
+const VIEWS = [
+  { id: 'tasks', label: 'Tasks', icon: ClipboardList, color: 'var(--accent-workdist)' },
+  { id: 'staff', label: 'Staff in', icon: Users, color: 'var(--accent-lists)' },
+  { id: 'leave', label: 'Leave', icon: Plane, color: 'var(--accent-stock)' },
+  { id: 'pick', label: 'To pick', icon: AlertCircle, color: 'var(--out)' },
+];
+
+export function WorkDistScreen() {
+  const wd = useWorkDist();
+  const { repo, staff, tasks, leaves } = wd;
+  const today = dayOf();
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') || 'tasks';
+  const setView = (id) => setParams(id && id !== 'tasks' ? { view: id } : {}, { replace: true });
+
+  const [day, setDay] = useState(today);
+  const [who, setWho] = useState(null);
+  const [text, setText] = useState('');
+  const [sheet, setSheet] = useState(null); // { kind, ...props }
+  const [loading, setLoading] = useState(false);
+  const close = () => setSheet(null);
+
+  // ?new=1 (quick action) opens Add leave.
+  useEffect(() => {
+    if (params.get('new') !== '1') return;
+    setSheet({ kind: 'leave' });
+    const next = new URLSearchParams(params);
+    next.delete('new');
+    setParams(next, { replace: true });
+  }, [params, setParams]);
+
+  const alloc = allocate({ staff, tasks, leaves, day });
+  const awayToday = allocate({ staff, tasks, leaves, day: today }).away;
+  const pick = toPick({ staff, tasks, leaves, today });
+  const pickCount = pick.reduce((n, p) => n + p.lines.length, 0);
+  const activeLeave = leaves.filter((l) => leaveStatus(l, today) !== 'past');
+
+  const tiles = VIEWS.map((v) => ({
+    ...v,
+    sticky: true,
+    count: v.id === 'tasks' ? tasks.length
+      : v.id === 'staff' ? `${staff.length - awayToday.size}/${staff.length}`
+        : v.id === 'leave' ? activeLeave.length : pickCount,
+  }));
+
+  /* ---- actions ---- */
+  const changePrimary = (r) => {
+    if (r.line.everyone) { setSheet({ kind: 'task', existing: r.task }); return; }
+    setSheet({
+      kind: 'pick',
+      title: `${r.task.title}${r.line.section ? ` · ${r.line.section}` : ''}`,
+      hint: 'Who does this normally? This changes the standing allocation — for leave, use Add leave.',
+      current: r.primary,
+      onPick: (id) => repo.update(r.task.id, {
+        data: {
+          ...r.task.data,
+          lines: r.task.data.lines.map((l) => (l.id === r.line.id ? { ...l, primary: id, secondary: (l.secondary || []).filter((x) => x !== id) } : l)),
+        },
+      }),
+    });
+  };
+  const cover = (r, leave = r.leave) => {
+    if (!leave) return;
+    setSheet({
+      kind: 'pick',
+      title: `${r.task.title}${r.line.section ? ` · ${r.line.section}` : ''}`,
+      hint: `Who does it while ${wd.short(leave.data.staff)} is away (${rangeLabel(leave.data.from, leave.data.to)})? Only for this leave.`,
+      from: leave.data.from < today ? today : leave.data.from,
+      to: leave.data.to,
+      current: leave.data.picks?.[r.key],
+      suggest: r.suggest,
+      exclude: [leave.data.staff],
+      clearLabel: 'Back to the secondary',
+      onPick: (id) => setPick(repo, leave, r.key, id),
+    });
+  };
+  const quickAdd = () => {
+    const title = text.trim();
+    if (view === 'staff') { setSheet({ kind: 'addStaff', initialQuery: title }); setText(''); return; }
+    if (!title) { setSheet({ kind: 'task' }); return; }
+    repo.create(TASK_TYPE, {
+      title,
+      data: { no: Math.max(0, ...tasks.map((t) => t.data.no || 0)) + 1, everyone: false, lines: [{ id: newLineId(), section: '', primary: null, secondary: [] }] },
+    });
+    setText('');
+  };
+  const load = async () => {
+    setLoading(true);
+    try { await loadSheet(repo); } finally { setLoading(false); }
+  };
+
+  /* ---- views ---- */
+  let body;
+  if (!tasks.length && !staff.length) {
+    body = (
+      <Card className="wd-empty">
+        <EmptyState icon={ClipboardList} title="No admin work set up yet"
+          body="Load the Admin Works Distribution sheet (4 staff, 23 tasks), or add staff and tasks yourself."
+          action={<Button variant="primary" onClick={load} disabled={loading}><FileSpreadsheet size={16} /> {loading ? 'Loading…' : 'Load the sheet'}</Button>} />
+      </Card>
+    );
+  } else if (view === 'staff') {
+    body = (
+      <Section label="Admin staff" count={staff.length}>
+        <Cards>
+          {staff.map((s) => {
+            const h = holdings(tasks, s.id, wd.lead);
+            const lv = leaves.find((l) => l.data.staff === s.id && leaveStatus(l, today) === 'now');
+            return (
+              <ItemCard key={s.id}
+                lead={<Avatar color="var(--accent-workdist)">{initial(wd.short(s.id))}</Avatar>}
+                title={<span className="wd-staff-title">{wd.short(s.id)}{s.data.lead && <Crown size={14} className="wd-crown" />}</span>}
+                meta={`${wd.full(s.id)} · ${h.primary.length} primary · ${h.secondary.length} secondary · ${alloc.load.get(s.id) || 0} on ${day === today ? 'today' : longDay(day)}`}
+                onOpen={() => setSheet({ kind: 'staff', staffRec: s })}
+                actions={lv ? <Pill tone="gold">Leave to {rangeLabel(lv.data.to)}</Pill> : <Pill tone="in">In</Pill>} />
+            );
+          })}
+        </Cards>
+      </Section>
+    );
+  } else if (view === 'leave') {
+    const groups = ['now', 'upcoming', 'past'].map((st) => ({
+      st, list: leaves.filter((l) => leaveStatus(l, today) === st).sort((a, b) => (st === 'past' ? b.data.from.localeCompare(a.data.from) : a.data.from.localeCompare(b.data.from))),
+    }));
+    const label = { now: 'On leave now', upcoming: 'Coming up', past: 'Past' };
+    body = (
+      <>
+        <div className="wd-toolbar"><Button variant="primary" onClick={() => setSheet({ kind: 'leave' })}><Plus size={16} /> Add leave</Button></div>
+        {!leaves.length && <div className="kit-empty">No leave yet. Add one and the cover is worked out for you.</div>}
+        {groups.map(({ st, list }) => list.length > 0 && (
+          <Section key={st} label={label[st]} count={list.length}>
+            <Cards>
+              {list.slice(0, st === 'past' ? 30 : undefined).map((l) => {
+                const open = pick.find((p) => p.leave.id === l.id)?.lines.length || 0;
+                const n = daysBetween(l.data.from, l.data.to || l.data.from).length;
+                return (
+                  <ItemCard key={l.id} done={st === 'past'}
+                    lead={<Avatar color="var(--accent-stock)">{initial(wd.short(l.data.staff))}</Avatar>}
+                    title={`${wd.short(l.data.staff)} · ${l.data.kind || 'Leave'}`}
+                    meta={`${rangeLabel(l.data.from, l.data.to)} · ${n} day${n === 1 ? '' : 's'}${l.notes ? ` · ${l.notes}` : ''}`}
+                    onOpen={() => setSheet({ kind: 'leave', existing: l })}
+                    actions={open ? <Pill tone="out">{open} to pick</Pill> : st !== 'past' ? <Pill tone="in">Covered</Pill> : null} />
+                );
+              })}
+            </Cards>
+          </Section>
+        ))}
+      </>
+    );
+  } else if (view === 'pick') {
+    body = !pick.length ? <div className="kit-empty">Nothing to pick — every task is covered.</div> : pick.map(({ leave, lines }) => (
+      <Section key={leave.id} label={`${wd.short(leave.data.staff)} · ${rangeLabel(leave.data.from, leave.data.to)}`} count={lines.length}
+        right={<Button size="sm" onClick={() => setSheet({ kind: 'leave', existing: leave })}>Open</Button>}>
+        <Cards>
+          {lines.map((p) => {
+            const open = p.runs.find((r) => r.how === 'open');
+            const days = p.runs.filter((r) => r.how === 'open');
+            const whole = p.runs.length === 1;
+            const row = { task: p.task, line: p.line, key: p.key, suggest: open.suggest };
+            return (
+              <ItemCard key={p.key}
+                title={`${p.task.title}${p.line.section ? ` · ${p.line.section}` : ''}`}
+                meta={`${(p.line.secondary || []).length ? 'Secondary away too' : 'No secondary'}${whole ? '' : ` · ${days.map((r) => rangeLabel(r.from, r.to)).join(', ')}`}`}
+                actions={<span className="wd-pick-actions">
+                  {open.suggest && <Button size="sm" variant="primary" onClick={() => setPick(repo, leave, p.key, open.suggest)}>Give to {wd.short(open.suggest)}</Button>}
+                  <Button size="sm" onClick={() => cover(row, leave)}>Choose</Button>
+                </span>} />
+            );
+          })}
+        </Cards>
+      </Section>
+    ));
+  } else {
+    const away = [...alloc.away].map((id) => ({ id, leave: leaves.find((l) => l.data.staff === id && l.data.from <= day && day <= l.data.to) }));
+    const byTask = new Map();
+    for (const r of alloc.rows) {
+      if (who && r.who !== who && r.primary !== who && !(r.line.secondary || []).includes(who)) continue;
+      if (!byTask.has(r.task.id)) byTask.set(r.task.id, []);
+      byTask.get(r.task.id).push(r);
+    }
+    const shown = tasks.filter((t) => byTask.has(t.id));
+    body = (
+      <>
+        <div className="wd-daybar">
+          <button type="button" className={`kit-chip ${day === today ? 'is-on' : ''}`} onClick={() => setDay(today)}>Today</button>
+          <button type="button" className={`kit-chip ${day === addDays(today, 1) ? 'is-on' : ''}`} onClick={() => setDay(addDays(today, 1))}>Tomorrow</button>
+          <Input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label="Day" className="input wd-date" />
+          {day !== today && day !== addDays(today, 1) && <span className="wd-daylabel">{longDay(day)}</span>}
+        </div>
+        {away.length > 0 && (
+          <div className="wd-away">
+            <Plane size={15} />
+            <span>On leave {day === today ? 'today' : longDay(day)}: {away.map(({ id, leave }, i) => (
+              <span key={id}>{i > 0 && ', '}
+                <button type="button" className="wd-link" onClick={() => leave && setSheet({ kind: 'leave', existing: leave })}>
+                  {wd.short(id)}{leave ? ` (to ${rangeLabel(leave.data.to)})` : ''}
+                </button>
+              </span>
+            ))}</span>
+          </div>
+        )}
+        <ChipFilter items={staff.map((s) => s.id)} value={who} onChange={setWho} allLabel="Everyone" format={wd.short} />
+        {!shown.length ? <div className="kit-empty">Nothing for {wd.short(who)}.</div> : (
+          <Cards>
+            {shown.map((t) => (
+              <TaskCard key={t.id} task={t} rows={byTask.get(t.id)} wd={wd}
+                onEdit={() => setSheet({ kind: 'task', existing: t })}
+                onChangePrimary={changePrimary} onCover={(r) => cover(r)} />
+            ))}
+          </Cards>
+        )}
+      </>
+    );
+  }
+
+  const showAddBar = (tasks.length > 0 || staff.length > 0) && (view === 'tasks' || view === 'staff');
+
+  return (
+    <div className="page kit-page wd-page">
+      <div className="page-head">
+        <h1 className="page-title serif">Work Distribution</h1>
+      </div>
+
+      <Tiles tiles={tiles} value={view} onChange={(id) => setView(id || 'tasks')} cols={4} label="View" />
+
+      {body}
+
+      {showAddBar && (
+        <AddBar value={text} onChange={setText} onSubmit={quickAdd}
+          placeholder={view === 'staff' ? 'Add staff — find in Directory' : 'Add a task'}
+          onMore={() => (view === 'staff' ? setSheet({ kind: 'addStaff', initialQuery: text }) : setSheet({ kind: 'task', initialTitle: text }))}
+          moreIcon={view === 'staff' ? Plus : SlidersHorizontal} moreLabel={view === 'staff' ? 'Add staff' : 'Add with details'}
+          accent="var(--accent-workdist)" />
+      )}
+
+      {sheet?.kind === 'pick' && <PickSheet {...sheet} onClose={close} />}
+      {sheet?.kind === 'task' && <TaskSheet existing={sheet.existing} initialTitle={sheet.initialTitle} onClose={() => { close(); if (!sheet.existing) setText(''); }} />}
+      {sheet?.kind === 'addStaff' && <AddStaffSheet initialQuery={sheet.initialQuery} onClose={close} />}
+      {sheet?.kind === 'staff' && (
+        <StaffSheet staffRec={repo.get(sheet.staffRec.id) || sheet.staffRec} onClose={close}
+          onAddLeave={(id) => setSheet({ kind: 'leave', presetStaff: id })}
+          onRelink={() => setSheet({ kind: 'relink', staffRec: sheet.staffRec })} />
+      )}
+      {sheet?.kind === 'relink' && <RelinkSheet staffRec={sheet.staffRec} onClose={() => setSheet({ kind: 'staff', staffRec: sheet.staffRec })} />}
+      {sheet?.kind === 'leave' && <LeaveSheet existing={sheet.existing} presetStaff={sheet.presetStaff} onClose={close} />}
+    </div>
+  );
+}
+
+/* -------------------------------- manifest ------------------------------- */
+
+export default {
+  id: 'workdist',
+  title: 'Work Distribution',
+  icon: ClipboardList,
+  accent: 'var(--accent-workdist)',
+  tier: 'integrated',
+  routes: [{ path: PATH, element: <WorkDistScreen /> }],
+
+  renderRef: (record) => <span className="ref-chip">{record.title}</span>,
+
+  search: ({ repo }, q) => [
+    ...repo.query({ type: TASK_TYPE })
+      .filter((t) => t.title.toLowerCase().includes(q) || (t.notes || '').toLowerCase().includes(q))
+      .map((t) => ({ id: t.id, title: t.title, sub: 'Work Distribution · task', to: PATH })),
+    ...repo.query({ type: STAFF_TYPE })
+      .filter((s) => (s.data.short || '').toLowerCase().includes(q) || s.title.toLowerCase().includes(q))
+      .map((s) => ({ id: s.id, title: s.data.short || s.title, sub: 'Work Distribution · admin staff', to: `${PATH}?view=staff` })),
+  ],
+
+  quickActions: [
+    { id: 'workdist-leave', label: 'Admin staff leave', icon: Plane, to: `${PATH}?view=leave&new=1` },
+  ],
+};
