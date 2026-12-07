@@ -151,21 +151,31 @@
   text-decoration: line-through; cursor: pointer;
 }
 
-/* Phone: the task's name across the row, its lines under it. */
+/* Phone: the task's name across the row, its lines under it — tight, so a screen shows more tasks. */
 @media (max-width: 640px) {
-  .wd-trow { grid-template-columns: 28px minmax(0, 1fr); }
-  .wd-tc { padding: 7px 8px; }
-  .wd-tc-task { padding-bottom: 2px; }
-  .wd-trow > .wd-tc-no { align-items: flex-start; }
-  .wd-tlines { grid-column: 2; border-left: none; }
-  .wd-tline { grid-template-columns: 70px 96px minmax(0, 1fr); }
+  .wd-table { font-size: 13px; }
+  .wd-trow { grid-template-columns: 26px minmax(0, 1fr); }
+  .wd-tc { padding: 6px 8px; }
+  .wd-trow > .wd-tc-no { align-items: flex-start; padding-top: 9px; }
+  .wd-tc-task { padding: 8px 8px 1px; }
+  .wd-table .wd-task-title { font-size: 14.5px; }
+  .wd-task-note { font-size: 12px; }
+  .wd-tlines { grid-column: 2; border-left: none; padding-bottom: 5px; }
+  .wd-tline { grid-template-columns: 66px 92px minmax(0, 1fr); }
   .wd-tline + .wd-tline { border-top: none; }
   .wd-tline > .wd-tc + .wd-tc { border-left: none; }
-  .wd-tline .wd-tc { padding-top: 4px; padding-bottom: 6px; }
+  .wd-tline .wd-tc { padding: 2px 6px; }
   .wd-tline .wd-tc:first-child { padding-left: 0; }
+  .wd-tline.is-secondary, .wd-tline.is-picked, .wd-tline.is-open { border-radius: 8px; }
+  .wd-tc-sec .wd-dash { visibility: hidden; }
+  .wd-sec { font-size: 11px; padding: 2px 6px; }
+  .wd-sec-lead, .wd-suggest { display: none; }
+  .wd-tc-who .wd-who { padding: 2px 9px; font-size: 13px; }
+  .wd-tc-then { font-size: 12.5px; }
   .wd-thead .wd-tc-task { display: none; }
+  .wd-thead .wd-tlines { grid-column: 2; padding-bottom: 0; }
+  .wd-thead .wd-tline .wd-tc { padding-top: 8px; padding-bottom: 8px; }
+  .wd-thead .wd-tline .wd-tc + .wd-tc { padding-left: 6px; }
   .wd-share-text { display: none; }
   .wd-date { flex-basis: 140px; }
-  .wd-thead .wd-tlines { grid-column: 2; }
-  .wd-thead .wd-tline .wd-tc { padding-top: 8px; padding-bottom: 8px; }
 }

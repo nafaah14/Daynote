@@ -55,14 +55,16 @@ function LineCells({ row, wd, onChangePrimary, onCover }) {
   return (
     <div className={`wd-tline ${how !== 'primary' && primary ? `is-${how}` : ''}`}>
       <span className="wd-tc wd-tc-sec">
-        {line.everyone ? <span className="wd-sec is-all">Everyone · lead</span> : line.section ? <span className="wd-sec">{line.section}</span> : <span className="wd-dash">–</span>}
+        {line.everyone
+          ? <span className="wd-sec is-all" title="Everyone — the lead hands it out">Everyone<span className="wd-sec-lead"> · lead</span></span>
+          : line.section ? <span className="wd-sec">{line.section}</span> : <span className="wd-dash">–</span>}
       </span>
       <span className="wd-tc wd-tc-who">
         {!primary && <button type="button" className="wd-who is-empty" onClick={onChangePrimary}>Assign</button>}
         {primary && how === 'primary' && <Who id={primary} short={wd.short} onClick={onChangePrimary} label="Change who does this" />}
         {primary && how !== 'primary' && (who
           ? <Who id={who} short={wd.short} tone={how} onClick={onCover} label="Change who covers" />
-          : <button type="button" className="wd-who is-open" onClick={onCover}>Pick{suggest ? ` · ${wd.short(suggest)}?` : ''}</button>)}
+          : <button type="button" className="wd-who is-open" onClick={onCover}>Pick{suggest && <span className="wd-suggest">{` · ${wd.short(suggest)}?`}</span>}</button>)}
       </span>
       <span className="wd-tc wd-tc-then">
         {how === 'primary' || !primary
