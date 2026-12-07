@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  ClipboardList, Users, Plane, AlertCircle, ArrowRight, Crown, Plus, SlidersHorizontal, FileSpreadsheet,
+  ClipboardList, Users, Plane, AlertCircle, Crown, Share2, Plus, SlidersHorizontal, FileSpreadsheet,
 } from 'lucide-react';
 import { Button, Card, EmptyState, Input } from '../../core/ui/components';
 import { Tiles, Section, Cards, ItemCard, AddBar, Avatar, Pill, ChipFilter } from '../../core/ui/kit';
+import { PdfPreviewScreen } from '../../core/ui/PdfPreview';
 import { allPeople, PERSON_TYPE, personFields } from '../../core/people';
 import {
   STAFF_TYPE, TASK_TYPE, allocate, toPick, leaveStatus, rangeLabel, longDay, dayOf, addDays, daysBetween,
@@ -38,55 +39,73 @@ function loadSheet(repo) {
 
 /* ------------------------------- task cards ------------------------------ */
 
-function Who({ id, short, tone, struck, onClick, label }) {
+function Who({ id, short, tone, onClick, label }) {
   return (
-    <button type="button" className={`wd-who ${tone ? `is-${tone}` : ''} ${struck ? 'is-struck' : ''}`} onClick={onClick}
+    <button type="button" className={`wd-who ${tone ? `is-${tone}` : ''}`} onClick={onClick}
       title={label}>
       {short(id)}
     </button>
   );
 }
 
-function LineRow({ row, wd, onChangePrimary, onCover }) {
+/** One line of a task as table cells: section · who does it · then (backups, or why it moved). */
+function LineCells({ row, wd, onChangePrimary, onCover }) {
   const { line, how, who, primary, suggest } = row;
   const backups = (line.secondary || []).filter((id) => wd.byId.has(id));
   return (
-    <div className="wd-line">
-      {line.everyone ? <span className="wd-sec is-all">Everyone · lead</span> : line.section && <span className="wd-sec">{line.section}</span>}
-      {primary
-        ? <Who id={primary} short={wd.short} struck={how !== 'primary'} onClick={onChangePrimary} label="Change who does this" />
-        : <button type="button" className="wd-who is-empty" onClick={onChangePrimary}>Assign</button>}
-      {how === 'primary' && backups.length > 0 && (
-        <span className="wd-backup">then {backups.map((id) => wd.short(id)).join(', ')}</span>
-      )}
-      {primary && how !== 'primary' && (
-        <>
-          <ArrowRight size={14} className="wd-arrow" />
-          {who
-            ? <Who id={who} short={wd.short} tone={how} onClick={onCover} label="Change who covers" />
-            : (
-              <button type="button" className="wd-who is-open" onClick={onCover}>
-                Pick{suggest ? ` · ${wd.short(suggest)}?` : ''}
-              </button>
-            )}
-          <span className="wd-backup">{how === 'secondary' ? 'secondary' : how === 'picked' ? 'covering' : 'on leave'}</span>
-        </>
-      )}
+    <div className={`wd-tline ${how !== 'primary' && primary ? `is-${how}` : ''}`}>
+      <span className="wd-tc wd-tc-sec">
+        {line.everyone ? <span className="wd-sec is-all">Everyone · lead</span> : line.section ? <span className="wd-sec">{line.section}</span> : <span className="wd-dash">–</span>}
+      </span>
+      <span className="wd-tc wd-tc-who">
+        {!primary && <button type="button" className="wd-who is-empty" onClick={onChangePrimary}>Assign</button>}
+        {primary && how === 'primary' && <Who id={primary} short={wd.short} onClick={onChangePrimary} label="Change who does this" />}
+        {primary && how !== 'primary' && (who
+          ? <Who id={who} short={wd.short} tone={how} onClick={onCover} label="Change who covers" />
+          : <button type="button" className="wd-who is-open" onClick={onCover}>Pick{suggest ? ` · ${wd.short(suggest)}?` : ''}</button>)}
+      </span>
+      <span className="wd-tc wd-tc-then">
+        {how === 'primary' || !primary
+          ? (backups.length ? backups.map((id) => wd.short(id)).join(', ') : <span className="wd-dash">–</span>)
+          : (
+            <>
+              <button type="button" className="wd-away-name" onClick={onChangePrimary} title="Change who does this normally">{wd.short(primary)}</button>
+              {' on leave'}{who ? ` · ${how === 'secondary' ? 'secondary' : 'covering'}` : ''}
+            </>
+          )}
+      </span>
     </div>
   );
 }
 
-function TaskCard({ task, rows, wd, onEdit, onChangePrimary, onCover }) {
+function TaskTable({ tasks, byTask, wd, onEdit, onChangePrimary, onCover }) {
   return (
-    <div className="kit-card wd-task">
-      <span className="wd-no">{task.data.no}</span>
-      <div className="wd-task-body">
-        <button type="button" className="wd-task-title" onClick={onEdit}>{task.title}</button>
-        {task.notes && <span className="kit-card-meta">{task.notes}</span>}
-        {rows.map((r) => (
-          <LineRow key={r.key} row={r} wd={wd} onChangePrimary={() => onChangePrimary(r)} onCover={() => onCover(r)} />
-        ))}
+    <div className="wd-table" role="table" aria-label="Tasks">
+      <div className="wd-trow wd-thead" role="row">
+        <span className="wd-tc wd-tc-no">#</span>
+        <span className="wd-tc wd-tc-task">Task</span>
+        <div className="wd-tlines">
+          <div className="wd-tline">
+            <span className="wd-tc wd-tc-sec">Section</span>
+            <span className="wd-tc wd-tc-who">Does it</span>
+            <span className="wd-tc wd-tc-then">Then</span>
+          </div>
+        </div>
       </div>
+      {tasks.map((t) => (
+        <div key={t.id} className="wd-trow" role="row">
+          <span className="wd-tc wd-tc-no">{t.data.no}</span>
+          <span className="wd-tc wd-tc-task">
+            <button type="button" className="wd-task-title" onClick={() => onEdit(t)}>{t.title}</button>
+            {t.notes && <span className="wd-task-note">{t.notes}</span>}
+          </span>
+          <div className="wd-tlines">
+            {byTask.get(t.id).map((r) => (
+              <LineCells key={r.key} row={r} wd={wd} onChangePrimary={() => onChangePrimary(r)} onCover={() => onCover(r)} />
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -113,6 +132,7 @@ export function WorkDistScreen() {
   const [text, setText] = useState('');
   const [sheet, setSheet] = useState(null); // { kind, ...props }
   const [loading, setLoading] = useState(false);
+  const [pdf, setPdf] = useState(undefined); // undefined = closed, null = making it
   const close = () => setSheet(null);
 
   // ?new=1 (quick action) opens Add leave.
@@ -182,6 +202,24 @@ export function WorkDistScreen() {
   const load = async () => {
     setLoading(true);
     try { await loadSheet(repo); } finally { setLoading(false); }
+  };
+
+  const pdfName = `work-distribution-${day}${who ? `-${wd.short(who).toLowerCase()}` : ''}.pdf`;
+  const sharePdf = async (groups, away) => {
+    setPdf(null);
+    const { shareRows, distributionPdf } = await import('./lib/share');
+    setPdf(distributionPdf({
+      title: 'Admin Works Distribution',
+      dayText: new Date(`${day}T12:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+      filterText: who ? `${wd.short(who)}'s tasks` : '',
+      away: away.map(({ id, leave }) => `${wd.short(id)}${leave ? ` (to ${rangeLabel(leave.data.to)})` : ''}`),
+      groups: shareRows(groups, wd.short),
+    }));
+  };
+  const file = pdf ? new File([pdf], pdfName, { type: 'application/pdf' }) : null;
+  const canShare = !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+  const shareFile = async () => {
+    try { await navigator.share({ files: [file], title: 'Admin Works Distribution' }); } catch { /* cancelled */ }
   };
 
   /* ---- views ---- */
@@ -281,6 +319,12 @@ export function WorkDistScreen() {
           <button type="button" className={`kit-chip ${day === addDays(today, 1) ? 'is-on' : ''}`} onClick={() => setDay(addDays(today, 1))}>Tomorrow</button>
           <Input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label="Day" className="input wd-date" />
           {day !== today && day !== addDays(today, 1) && <span className="wd-daylabel">{longDay(day)}</span>}
+          <span className="wd-share">
+            <Button size="sm" disabled={!shown.length} aria-label="Share as PDF"
+              onClick={() => sharePdf(shown.map((t) => ({ task: t, rows: byTask.get(t.id) })), away)}>
+              <Share2 size={15} /><span className="wd-share-text">Share</span>
+            </Button>
+          </span>
         </div>
         {away.length > 0 && (
           <div className="wd-away">
@@ -296,13 +340,9 @@ export function WorkDistScreen() {
         )}
         <ChipFilter items={staff.map((s) => s.id)} value={who} onChange={setWho} allLabel="Everyone" format={wd.short} />
         {!shown.length ? <div className="kit-empty">Nothing for {wd.short(who)}.</div> : (
-          <Cards>
-            {shown.map((t) => (
-              <TaskCard key={t.id} task={t} rows={byTask.get(t.id)} wd={wd}
-                onEdit={() => setSheet({ kind: 'task', existing: t })}
-                onChangePrimary={changePrimary} onCover={(r) => cover(r)} />
-            ))}
-          </Cards>
+          <TaskTable tasks={shown} byTask={byTask} wd={wd}
+            onEdit={(t) => setSheet({ kind: 'task', existing: t })}
+            onChangePrimary={changePrimary} onCover={(r) => cover(r)} />
         )}
       </>
     );
@@ -328,6 +368,10 @@ export function WorkDistScreen() {
           accent="var(--accent-workdist)" />
       )}
 
+      {pdf !== undefined && (
+        <PdfPreviewScreen title="Work Distribution" blob={pdf} fileName={pdfName} onClose={() => setPdf(undefined)}
+          extraHeader={canShare && <Button size="sm" onClick={shareFile}><Share2 size={14} /> Share</Button>} />
+      )}
       {sheet?.kind === 'pick' && <PickSheet {...sheet} onClose={close} />}
       {sheet?.kind === 'task' && <TaskSheet existing={sheet.existing} initialTitle={sheet.initialTitle} onClose={() => { close(); if (!sheet.existing) setText(''); }} />}
       {sheet?.kind === 'addStaff' && <AddStaffSheet initialQuery={sheet.initialQuery} onClose={close} />}
