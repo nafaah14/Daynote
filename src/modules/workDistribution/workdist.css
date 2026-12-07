@@ -218,3 +218,8 @@
   .wd-date { flex-basis: 140px; }
   .wd-mode { flex: 1; }
 }
+
+/* ---- PDF preview: what to include ---- */
+.wd-pdf-parts { flex: none; padding: 8px var(--sp-4); border-bottom: 1px solid var(--rule); background: var(--paper); }
+.wd-pdf-parts .segmented { max-width: 520px; margin: 0 auto; }
+.wd-pdf-parts .segment { white-space: normal; line-height: 1.2; }

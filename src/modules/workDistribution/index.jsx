@@ -291,9 +291,12 @@ export function WorkDistScreen() {
     try { await loadSheet(repo); } finally { setLoading(false); }
   };
 
-  const pdfName = `work-distribution-${day}${who ? `-${wd.short(who).toLowerCase()}` : ''}.pdf`;
-  const sharePdf = async (groups, away) => {
+  const [pdfParts, setPdfParts] = useState('both');
+  const [pdfArgs, setPdfArgs] = useState(null); // what the open preview was made from
+  const pdfName = `${pdfParts === 'people' ? 'work-summary' : 'work-distribution'}-${day}${who && pdfParts !== 'people' ? `-${wd.short(who).toLowerCase()}` : ''}.pdf`;
+  const sharePdf = async (groups, away, parts = pdfParts) => {
     setPdf(null);
+    setPdfArgs({ groups, away });
     const { shareRows, summaryRows, distributionPdf } = await import('./lib/share');
     setPdf(distributionPdf({
       title: 'Admin Works Distribution',
@@ -302,6 +305,7 @@ export function WorkDistScreen() {
       away: away.map(({ id, leave }) => `${wd.short(id)}${leave ? ` (to ${rangeLabel(leave.data.to)})` : ''}`),
       groups: shareRows(groups, wd.short),
       people: summaryRows(summarize({ staff, rows: alloc.rows, away: alloc.away }), wd, leaves, day),
+      parts,
     }));
   };
   const file = pdf ? new File([pdf], pdfName, { type: 'application/pdf' }) : null;
@@ -478,7 +482,20 @@ export function WorkDistScreen() {
 
       {pdf !== undefined && (
         <PdfPreviewScreen title="Work Distribution" blob={pdf} fileName={pdfName} onClose={() => setPdf(undefined)}
-          extraHeader={canShare && <Button size="sm" onClick={shareFile}><Share2 size={14} /> Share</Button>} />
+          extraHeader={canShare && <Button size="sm" onClick={shareFile}><Share2 size={14} /> Share</Button>}
+          subHeader={(
+            <div className="wd-pdf-parts">
+              <div className="segmented" role="radiogroup" aria-label="What to include">
+                {[['both', 'Both'], ['tasks', 'Work distribution'], ['people', 'Summary by person']].map(([id, label]) => (
+                  <button key={id} type="button" role="radio" aria-checked={pdfParts === id}
+                    className={`segment ${pdfParts === id ? 'is-on' : ''}`} disabled={!pdf && pdfParts !== id}
+                    onClick={() => { if (id === pdfParts || !pdfArgs) return; setPdfParts(id); sharePdf(pdfArgs.groups, pdfArgs.away, id); }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )} />
       )}
       {sheet?.kind === 'arrange' && <ArrangeSheet onClose={close} />}
       {sheet?.kind === 'pick' && <PickSheet {...sheet} onClose={close} />}

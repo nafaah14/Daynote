@@ -192,22 +192,12 @@ function drawCount(doc, c) {
 }
 
 /** The PDF as a Blob, for PdfPreviewScreen. */
-export function distributionPdf({ title, dayText, filterText, away, groups, people }) {
+/** `parts`: 'both' (tasks, then the summary), 'tasks' or 'people'. */
+export function distributionPdf({ title, dayText, filterText, away, groups, people, parts = 'both' }) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   fonts(doc);
   const pw = doc.internal.pageSize.getWidth();
   const inCount = people.filter((p) => !p.away).length;
-
-  band(doc, title, [dayText, filterText].filter(Boolean).join('  ·  '), `${groups.length} tasks  ·  ${inCount}/${people.length} staff in`);
-  let y = 31;
-  if (away.length) {
-    doc.setFont(F, 'bold').setFontSize(9.2);
-    const t = doc.splitTextToSize(`On leave: ${away.join(', ')}`, pw - M * 2 - 8);
-    doc.setFillColor(...AMBER).roundedRect(M, y, pw - M * 2, t.length * 4.3 + 3.6, 1.5, 1.5, 'F');
-    doc.setTextColor(...AMBER_INK);
-    doc.text(t, M + 4, y + 5);
-    y += t.length * 4.3 + 6;
-  }
 
   const table = (opts) => doc.autoTable({
     margin: { left: M, right: M, top: 12, bottom: 22 },
@@ -220,59 +210,77 @@ export function distributionPdf({ title, dayText, filterText, away, groups, peop
     ...opts,
   });
 
-  const body = [];
-  groups.forEach((g, gi) => {
-    const zebra = gi % 2 ? ZEBRA : WHITE;
-    g.lines.forEach((l, li) => {
-      const row = [];
-      const span = { rowSpan: g.lines.length };
-      if (li === 0) {
-        row.push({ ...span, content: String(g.no ?? ''), styles: { fillColor: zebra, halign: 'center', textColor: NUM, fontStyle: 'bold' } });
-        row.push({ ...span, content: g.title, styles: { fillColor: zebra, fontStyle: 'bold' } });
-      }
-      const [secFill, secInk] = SECTION[l.section] || [zebra, GREY];
-      const tone = l.how === 'open' ? [OPEN, OPEN_INK] : l.how !== 'primary' ? [COVER, COVER_INK] : null;
-      row.push({ content: l.section || '', styles: { fillColor: secFill, textColor: secInk, fontStyle: 'bold', fontSize: 8, halign: 'center' } });
-      row.push({ content: l.doer, styles: { fillColor: tone ? tone[0] : zebra, textColor: tone ? tone[1] : INK, fontStyle: 'bold' } });
-      row.push({ content: l.then || '', styles: { fillColor: tone ? tone[0] : zebra, textColor: tone ? tone[1] : GREY, fontSize: 8.2 } });
-      if (li === 0) row.push({ ...span, content: g.remarks || '', styles: { fillColor: zebra, textColor: GREY, fontSize: 8 } });
-      body.push(row);
-    });
-  });
+  if (parts !== 'people') {
+    band(doc, title, [dayText, filterText].filter(Boolean).join('  ·  '), `${groups.length} tasks  ·  ${inCount}/${people.length} staff in`);
+    let y = 31;
+    if (away.length) {
+      doc.setFont(F, 'bold').setFontSize(9.2);
+      const t = doc.splitTextToSize(`On leave: ${away.join(', ')}`, pw - M * 2 - 8);
+      doc.setFillColor(...AMBER).roundedRect(M, y, pw - M * 2, t.length * 4.3 + 3.6, 1.5, 1.5, 'F');
+      doc.setTextColor(...AMBER_INK);
+      doc.text(t, M + 4, y + 5);
+      y += t.length * 4.3 + 6;
+    }
 
-  table({
-    startY: y,
-    head: [['#', 'Task', 'Section', 'Does it', 'Then', 'Remarks']],
-    body,
-    columnStyles: { 0: { cellWidth: 8 }, 1: { cellWidth: 48 }, 2: { cellWidth: 17 }, 3: { cellWidth: 20 }, 4: { cellWidth: 38 }, 5: { cellWidth: 'auto' } },
-  });
+
+    const body = [];
+    groups.forEach((g, gi) => {
+      const zebra = gi % 2 ? ZEBRA : WHITE;
+      g.lines.forEach((l, li) => {
+        const row = [];
+        const span = { rowSpan: g.lines.length };
+        if (li === 0) {
+          row.push({ ...span, content: String(g.no ?? ''), styles: { fillColor: zebra, halign: 'center', textColor: NUM, fontStyle: 'bold' } });
+          row.push({ ...span, content: g.title, styles: { fillColor: zebra, fontStyle: 'bold' } });
+        }
+        const [secFill, secInk] = SECTION[l.section] || [zebra, GREY];
+        const tone = l.how === 'open' ? [OPEN, OPEN_INK] : l.how !== 'primary' ? [COVER, COVER_INK] : null;
+        row.push({ content: l.section || '', styles: { fillColor: secFill, textColor: secInk, fontStyle: 'bold', fontSize: 8, halign: 'center' } });
+        row.push({ content: l.doer, styles: { fillColor: tone ? tone[0] : zebra, textColor: tone ? tone[1] : INK, fontStyle: 'bold' } });
+        row.push({ content: l.then || '', styles: { fillColor: tone ? tone[0] : zebra, textColor: tone ? tone[1] : GREY, fontSize: 8.2 } });
+        if (li === 0) row.push({ ...span, content: g.remarks || '', styles: { fillColor: zebra, textColor: GREY, fontSize: 8 } });
+        body.push(row);
+      });
+    });
+
+    table({
+      startY: y,
+      head: [['#', 'Task', 'Section', 'Does it', 'Then', 'Remarks']],
+      body,
+      columnStyles: { 0: { cellWidth: 8 }, 1: { cellWidth: 48 }, 2: { cellWidth: 17 }, 3: { cellWidth: 20 }, 4: { cellWidth: 38 }, 5: { cellWidth: 'auto' } },
+    });
+
+  }
 
   /* ---- summary by person ---- */
-  doc.addPage();
-  band(doc, 'Summary by person', dayText, `${people.length} staff`);
-  const W = { person: 27, n: 18, sec: 20, what: 69 };
-  const onW = pw - M * 2 - W.person - W.n - W.sec - W.what;
-  const pad = 4.4;
-  table({
-    startY: 31,
-    head: [['Person', 'Primary', 'Secondary', 'What they do', 'Secondary on']],
-    body: people.map((p, i) => {
-      const fill = p.away ? AMBER : i % 2 ? ZEBRA : WHITE;
-      const what = p.away
-        ? [{ no: '', text: p.tasks.length ? 'Handed over:' : 'Nothing to hand over' }, ...p.tasks]
-        : p.tasks.length ? p.tasks : [{ no: '', text: 'No primary tasks' }];
-      return [
-        { content: 'x\nx', person: p, styles: { fillColor: fill, valign: 'top', textColor: fill, fontSize: 9.5 } },
-        { content: 'x\nx', count: { n: p.own, sub: p.covering ? `+${p.covering} covering` : '', ink: NUM }, styles: { fillColor: fill, valign: 'top', fontSize: 9.5 } },
-        { content: 'x\nx', count: { n: p.secondary, sub: '', ink: GREY }, styles: { fillColor: fill, valign: 'top', fontSize: 9.5 } },
-        listCell(doc, what, W.what - pad, 8.4, { fillColor: fill, textColor: INK }),
-        listCell(doc, p.secondaryOn, onW - pad, 8, { fillColor: fill, textColor: GREY }),
-      ];
-    }),
-    columnStyles: { 0: { cellWidth: W.person }, 1: { cellWidth: W.n }, 2: { cellWidth: W.sec }, 3: { cellWidth: W.what }, 4: { cellWidth: onW } },
-    willDrawCell: (c) => { if (c.section === 'body' && (c.cell.raw?.list || c.cell.raw?.person || c.cell.raw?.count)) c.cell.text = []; },
-    didDrawCell: (c) => { if (c.section === 'body') { drawList(doc, c); drawPerson(doc, c); drawCount(doc, c); } },
-  });
+  if (parts !== 'tasks') {
+    if (parts === 'both') doc.addPage();
+    band(doc, 'Summary by person', dayText, `${people.length} staff`);
+    const W = { person: 27, n: 18, sec: 20, what: 69 };
+    const onW = pw - M * 2 - W.person - W.n - W.sec - W.what;
+    const pad = 4.4;
+    table({
+      startY: 31,
+      head: [['Person', 'Primary', 'Secondary', 'What they do', 'Secondary on']],
+      body: people.map((p, i) => {
+        const fill = p.away ? AMBER : i % 2 ? ZEBRA : WHITE;
+        const what = p.away
+          ? [{ no: '', text: p.tasks.length ? 'Handed over:' : 'Nothing to hand over' }, ...p.tasks]
+          : p.tasks.length ? p.tasks : [{ no: '', text: 'No primary tasks' }];
+        return [
+          { content: 'x\nx', person: p, styles: { fillColor: fill, valign: 'top', textColor: fill, fontSize: 9.5 } },
+          { content: 'x\nx', count: { n: p.own, sub: p.covering ? `+${p.covering} covering` : '', ink: NUM }, styles: { fillColor: fill, valign: 'top', fontSize: 9.5 } },
+          { content: 'x\nx', count: { n: p.secondary, sub: '', ink: GREY }, styles: { fillColor: fill, valign: 'top', fontSize: 9.5 } },
+          listCell(doc, what, W.what - pad, 8.4, { fillColor: fill, textColor: INK }),
+          listCell(doc, p.secondaryOn, onW - pad, 8, { fillColor: fill, textColor: GREY }),
+        ];
+      }),
+      columnStyles: { 0: { cellWidth: W.person }, 1: { cellWidth: W.n }, 2: { cellWidth: W.sec }, 3: { cellWidth: W.what }, 4: { cellWidth: onW } },
+      willDrawCell: (c) => { if (c.section === 'body' && (c.cell.raw?.list || c.cell.raw?.person || c.cell.raw?.count)) c.cell.text = []; },
+      didDrawCell: (c) => { if (c.section === 'body') { drawList(doc, c); drawPerson(doc, c); drawCount(doc, c); } },
+    });
+
+  }
 
   footer(doc);
   return doc.output('blob');
