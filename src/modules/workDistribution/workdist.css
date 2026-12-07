@@ -121,7 +121,7 @@
   background: var(--card); box-shadow: var(--shadow); font-size: 13.5px;
 }
 .wd-trow {
-  display: grid; grid-template-columns: 34px minmax(0, 1.25fr) minmax(0, 2fr);
+  display: grid; grid-template-columns: 34px minmax(0, 1.1fr) minmax(0, 2fr) minmax(0, .85fr);
   border-top: 1px solid var(--rule);
 }
 .wd-trow:nth-child(odd):not(.wd-thead) { background: color-mix(in srgb, var(--ink) 2.5%, transparent); }
@@ -146,6 +146,48 @@
 .wd-tc-who .wd-who { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wd-tc-then { color: var(--muted); font-size: 12.5px; line-height: 1.35; display: block; align-self: center; }
 .wd-dash { color: var(--muted); opacity: .6; }
+.wd-tc-rem { border-left: 1px solid var(--rule); font-size: 12.5px; color: var(--muted); font-style: italic; line-height: 1.35; }
+.wd-thead .wd-tc-rem { font-style: normal; border-left-color: transparent; color: inherit; }
+.wd-tc-task .wd-task-note { display: none; }
+.wd-mode { margin: var(--sp-3) 0 2px; max-width: 320px; }
+.wd-page.kit-page { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
+@media (min-width: 900px) { .page.wd-page { max-width: 1040px; } }
+
+/* ---- by person ---- */
+.wd-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: var(--sp-3); }
+.wd-person-card {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px 14px;
+  border-radius: 16px; background: var(--card); box-shadow: var(--shadow);
+}
+.wd-person-card.is-away { background: color-mix(in srgb, var(--gold) 9%, var(--card)); }
+.wd-pc-head {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; border: none; background: none;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.wd-pc-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.wd-pc-name strong { font-size: 15.5px; display: inline-flex; align-items: center; }
+.wd-pc-name small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wd-pc-stats { display: flex; gap: 6px; flex-wrap: wrap; }
+.wd-pc-stats span {
+  padding: 3px 10px; border-radius: 999px; font-size: 12.5px; color: var(--ink-2); background: var(--hover);
+}
+.wd-pc-stats span:first-child { color: var(--accent-workdist); background: color-mix(in srgb, var(--accent-workdist) 13%, transparent); }
+.wd-pc-stats span.is-cover { color: var(--in); background: var(--in-soft); }
+.wd-pc-stats b { font-size: 14px; margin-right: 2px; }
+.wd-pc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.wd-pc-list li {
+  display: flex; align-items: baseline; gap: 8px; padding: 5px 0; font-size: 13.5px;
+  border-top: 1px solid var(--rule);
+}
+.wd-pc-no { flex: none; width: 20px; text-align: right; font-size: 12px; font-weight: 700; color: var(--accent-workdist); font-variant-numeric: tabular-nums; }
+.wd-pc-task { flex: 1; min-width: 0; }
+.wd-pc-tag { flex: none; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 6px; }
+.wd-pc-tag.is-cover { color: var(--in); background: var(--in-soft); }
+.wd-pc-tag.is-open { color: var(--out); background: var(--out-soft); }
+.wd-pc-tag.is-all { color: var(--accent-workdist); background: color-mix(in srgb, var(--accent-workdist) 12%, transparent); }
+.wd-pc-none { color: var(--muted); }
+.wd-pc-sec { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.wd-pc-sec span { font-weight: 600; color: var(--ink-2); }
 .wd-away-name {
   border: none; background: none; padding: 0; font: inherit; color: var(--ink-2); font-weight: 600;
   text-decoration: line-through; cursor: pointer;
@@ -155,6 +197,10 @@
 @media (max-width: 640px) {
   .wd-table { font-size: 13px; }
   .wd-trow { grid-template-columns: 26px minmax(0, 1fr); }
+  .wd-tc-rem { display: none; }
+  .wd-tc-task .wd-task-note { display: block; }
+  .wd-mode { max-width: none; }
+  .wd-people { grid-template-columns: 1fr; }
   .wd-tc { padding: 6px 8px; }
   .wd-trow > .wd-tc-no { align-items: flex-start; padding-top: 9px; }
   .wd-tc-task { padding: 8px 8px 1px; }

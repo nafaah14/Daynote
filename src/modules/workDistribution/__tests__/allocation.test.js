@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  allocate, coverPlan, toPick, handOver, holdings, addDays, daysBetween, leaveStatus,
+  allocate, summarize, coverPlan, toPick, handOver, holdings, addDays, daysBetween, leaveStatus,
 } from '../lib/allocation';
 import { seedRecords, SEED_TASKS } from '../lib/seed';
 
@@ -109,5 +109,39 @@ describe('days', () => {
   it('walks ranges and months', () => {
     expect(daysBetween('2026-12-30', '2027-01-02')).toEqual(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02']);
     expect(leaveStatus({ data: { from: '2026-12-01', to: '2026-12-03' } }, '2026-12-03')).toBe('now');
+  });
+});
+
+describe('everyone tasks', () => {
+  it('lead by default, or the primary picked for the task', () => {
+    expect(rowsFor('Absent clear', [])[0].who).toBe(id.shifra);
+    const t = { ...task('Absent clear'), data: { ...task('Absent clear').data, primary: id.siththi } };
+    const { rows } = allocate({ staff, tasks: tasks.map((x) => (x.id === t.id ? t : x)), leaves: [], day: DAY });
+    expect(rows.find((r) => r.task.id === t.id)).toMatchObject({ who: id.siththi, how: 'primary' });
+  });
+
+  it("a hand-over moves an everyone task's own primary too", () => {
+    const t = { ...task('Absent clear'), data: { ...task('Absent clear').data, primary: id.siththi } };
+    expect(handOver([t], id.siththi, id.mustho)).toEqual([{ id: t.id, data: { ...t.data, primary: id.mustho } }]);
+  });
+});
+
+describe('summarize', () => {
+  it('counts primary / secondary per person, and follows leave', () => {
+    const day = (leaves) => {
+      const { rows, away } = allocate({ staff, tasks, leaves, day: DAY });
+      return Object.fromEntries(summarize({ staff, rows, away }).map((p) => [p.id, p]));
+    };
+    const all = day([]);
+    const lines = allocate({ staff, tasks, leaves: [], day: DAY }).rows.length;
+    expect(Object.values(all).reduce((n, p) => n + p.own.length, 0)).toBe(lines);
+    expect(all[id.reesha].covering).toHaveLength(0);
+
+    const off = day([leave('reesha', DAY, DAY)]);
+    expect(off[id.reesha].away).toBe(true);
+    expect(off[id.reesha].own).toHaveLength(0);
+    expect(off[id.reesha].handedOver).toHaveLength(all[id.reesha].own.length);
+    expect(off[id.siththi].covering.map((r) => r.task.title)).toContain('ERP journaling');
+    expect(off[id.siththi].secondary.some((r) => r.task.title === 'ERP journaling')).toBe(false);
   });
 });

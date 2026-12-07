@@ -1,8 +1,8 @@
 /**
  * Work Distribution — who does which admin task on a given day.
  *
- * The standing allocation lives on the tasks: each task is either "everyone" (the lead —
- * the manager — owns it and hands the work out) or a list of lines, one per section
+ * The standing allocation lives on the tasks: each task is either "everyone" (every staff
+ * member should know it; its primary — `data.primary`, else the lead — leads it) or a list of lines, one per section
  * (M & GM, E & IC…, or a single line with no section), each with a primary and ordered
  * secondaries. Leave never edits that: on any day, a line whose primary is away goes to the
  * pick made on that leave, else the first secondary who is in, else it is open — waiting for
@@ -63,9 +63,12 @@ export const leadOf = (staff) => staff.find((s) => s.data.lead)?.id || null;
 
 export const lineKey = (taskId, lineId) => `${taskId}:${lineId}`;
 
-/** The task's lines; an everyone task is one line led by the lead. */
+/**
+ * The task's lines. An everyone task (every staff member should know it) is one line whose
+ * primary leads it — its own `data.primary`, else the lead (manager).
+ */
 export function linesOf(task, leadId) {
-  if (task.data.everyone) return [{ id: 'all', section: '', primary: leadId, secondary: [], everyone: true }];
+  if (task.data.everyone) return [{ id: 'all', section: '', primary: task.data.primary || leadId, secondary: [], everyone: true }];
   return task.data.lines || [];
 }
 
@@ -151,13 +154,35 @@ export function toPick({ staff, tasks, leaves, today }) {
   return out.sort((a, b) => a.leave.data.from.localeCompare(b.leave.data.from));
 }
 
+/**
+ * Person by person for one day (from `allocate`'s rows): what each one does (their own lines,
+ * and any they cover for someone on leave), what they back up, and — when they're away —
+ * who has their lines instead.
+ */
+export function summarize({ staff, rows, away }) {
+  return staff.map((s) => {
+    const does = rows.filter((r) => r.who === s.id);
+    return {
+      id: s.id,
+      away: away.has(s.id),
+      own: does.filter((r) => r.how === 'primary'),
+      covering: does.filter((r) => r.how !== 'primary'),
+      secondary: rows.filter((r) => r.who !== s.id && (r.line.secondary || []).includes(s.id)),
+      handedOver: rows.filter((r) => r.primary === s.id && r.how !== 'primary'),
+    };
+  });
+}
+
 /* ------------------------------ editing ------------------------------ */
 
 /** Patches that give everything `fromId` holds to `toId` (primary; secondary too if asked). */
 export function handOver(tasks, fromId, toId, { secondary = false } = {}) {
   const patches = [];
   for (const task of tasks) {
-    if (task.data.everyone) continue;
+    if (task.data.everyone) {
+      if (task.data.primary === fromId) patches.push({ id: task.id, data: { ...task.data, primary: toId } });
+      continue;
+    }
     let changed = false;
     const lines = (task.data.lines || []).map((line) => {
       let next = line;

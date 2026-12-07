@@ -148,7 +148,7 @@ export function TaskSheet({ existing, initialTitle, onClose }) {
         <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Petty cash" autoFocus={!existing} />
       </Field>
       <OptionRow title="Everyone's task"
-        hint={`${wd.lead ? wd.short(wd.lead) : 'The lead'} takes main responsibility and hands the work out.`}
+        hint={`Every staff member should know it; one person leads it — ${wd.lead ? wd.short(wd.lead) : 'the lead'} unless you pick someone (tap the name on the table).`}
         control={<Toggle checked={everyone} onChange={setEveryone} label="Everyone's task" />} />
       {!everyone && (
         <>
@@ -276,7 +276,7 @@ export function StaffSheet({ staffRec, onClose, onAddLeave, onRelink }) {
       <Field label="Short name" hint="Shown on the task chips.">
         <Input value={short} onChange={(e) => setShort(e.target.value)} onBlur={saveShort} />
       </Field>
-      <OptionRow title="Lead (manager)" hint="Owns everyone's tasks and is suggested first when cover is needed."
+      <OptionRow title="Lead (manager)" hint="Leads everyone's tasks unless another person is picked for one, and is suggested first when cover is needed."
         control={<Toggle checked={!!staffRec.data.lead} onChange={makeLead} label="Lead" />} />
 
       {leave.length > 0 && (

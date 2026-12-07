@@ -8,7 +8,7 @@ import { Tiles, Section, Cards, ItemCard, AddBar, Avatar, Pill, ChipFilter } fro
 import { PdfPreviewScreen } from '../../core/ui/PdfPreview';
 import { allPeople, PERSON_TYPE, personFields } from '../../core/people';
 import {
-  STAFF_TYPE, TASK_TYPE, allocate, toPick, leaveStatus, rangeLabel, longDay, dayOf, addDays, daysBetween,
+  STAFF_TYPE, TASK_TYPE, allocate, summarize, toPick, leaveStatus, rangeLabel, longDay, dayOf, addDays, daysBetween,
   holdings, newLineId,
 } from './lib/allocation';
 import { seedRecords } from './lib/seed';
@@ -56,7 +56,7 @@ function LineCells({ row, wd, onChangePrimary, onCover }) {
     <div className={`wd-tline ${how !== 'primary' && primary ? `is-${how}` : ''}`}>
       <span className="wd-tc wd-tc-sec">
         {line.everyone
-          ? <span className="wd-sec is-all" title="Everyone — the lead hands it out">Everyone<span className="wd-sec-lead"> · lead</span></span>
+          ? <span className="wd-sec is-all" title="Every staff member should know it; the primary leads">Everyone</span>
           : line.section ? <span className="wd-sec">{line.section}</span> : <span className="wd-dash">–</span>}
       </span>
       <span className="wd-tc wd-tc-who">
@@ -67,7 +67,9 @@ function LineCells({ row, wd, onChangePrimary, onCover }) {
           : <button type="button" className="wd-who is-open" onClick={onCover}>Pick{suggest && <span className="wd-suggest">{` · ${wd.short(suggest)}?`}</span>}</button>)}
       </span>
       <span className="wd-tc wd-tc-then">
-        {how === 'primary' || !primary
+        {line.everyone && how === 'primary'
+          ? 'All should know · leads'
+          : how === 'primary' || !primary
           ? (backups.length ? backups.map((id) => wd.short(id)).join(', ') : <span className="wd-dash">–</span>)
           : (
             <>
@@ -93,6 +95,7 @@ function TaskTable({ tasks, byTask, wd, onEdit, onChangePrimary, onCover }) {
             <span className="wd-tc wd-tc-then">Then</span>
           </div>
         </div>
+        <span className="wd-tc wd-tc-rem">Remarks</span>
       </div>
       {tasks.map((t) => (
         <div key={t.id} className="wd-trow" role="row">
@@ -106,8 +109,72 @@ function TaskTable({ tasks, byTask, wd, onEdit, onChangePrimary, onCover }) {
               <LineCells key={r.key} row={r} wd={wd} onChangePrimary={() => onChangePrimary(r)} onCover={() => onCover(r)} />
             ))}
           </div>
+          <span className="wd-tc wd-tc-rem">{t.notes || <span className="wd-dash">–</span>}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+/* ------------------------------ by person ------------------------------- */
+
+const lineLabel = (r) => `${r.task.title}${r.line.section ? ` · ${r.line.section}` : ''}`;
+
+function PersonSummary({ people, wd, leaves, day, onOpen }) {
+  return (
+    <div className="wd-people">
+      {people.map((p) => {
+        const rec = wd.byId.get(p.id);
+        const leave = p.away ? leaves.find((l) => l.data.staff === p.id && l.data.from <= day && day <= (l.data.to || l.data.from)) : null;
+        const doing = [...p.own, ...p.covering].sort((a, b) => (a.task.data.no || 0) - (b.task.data.no || 0));
+        return (
+          <div key={p.id} className={`wd-person-card ${p.away ? 'is-away' : ''}`}>
+            <button type="button" className="wd-pc-head" onClick={() => onOpen(rec)}>
+              <Avatar color={p.away ? 'var(--accent-stock)' : 'var(--accent-workdist)'}>{initial(wd.short(p.id))}</Avatar>
+              <span className="wd-pc-name">
+                <strong>{wd.short(p.id)}{rec?.data.lead && <Crown size={13} className="wd-crown" />}</strong>
+                {wd.full(p.id) && wd.full(p.id) !== wd.short(p.id) && <small>{wd.full(p.id)}</small>}
+              </span>
+              {p.away
+                ? <Pill tone="gold">Leave{leave ? ` to ${rangeLabel(leave.data.to)}` : ''}</Pill>
+                : <Pill tone="in">In</Pill>}
+            </button>
+            <div className="wd-pc-stats">
+              <span><b>{p.own.length}</b> primary</span>
+              {p.covering.length > 0 && <span className="is-cover"><b>{p.covering.length}</b> covering</span>}
+              <span><b>{p.secondary.length}</b> secondary</span>
+            </div>
+            {p.away ? (
+              p.handedOver.length > 0 && (
+                <ul className="wd-pc-list">
+                  {p.handedOver.map((r) => (
+                    <li key={r.key}>
+                      <span className="wd-pc-no">{r.task.data.no}</span>
+                      <span className="wd-pc-task">{lineLabel(r)}</span>
+                      <span className={`wd-pc-tag ${r.who ? 'is-cover' : 'is-open'}`}>{r.who ? `→ ${wd.short(r.who)}` : 'to pick'}</span>
+                    </li>
+                  ))}
+                </ul>
+              )
+            ) : (
+              <ul className="wd-pc-list">
+                {!doing.length && <li className="wd-pc-none">No primary tasks</li>}
+                {doing.map((r) => (
+                  <li key={r.key}>
+                    <span className="wd-pc-no">{r.task.data.no}</span>
+                    <span className="wd-pc-task">{lineLabel(r)}</span>
+                    {r.how !== 'primary' && <span className="wd-pc-tag is-cover">for {wd.short(r.primary)}</span>}
+                    {r.line.everyone && <span className="wd-pc-tag is-all">Everyone</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!p.away && p.secondary.length > 0 && (
+              <p className="wd-pc-sec"><span>Secondary:</span> {p.secondary.map(lineLabel).join(', ')}</p>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -131,6 +198,12 @@ export function WorkDistScreen() {
 
   const [day, setDay] = useState(today);
   const [who, setWho] = useState(null);
+  const mode = params.get('by') === 'person' ? 'person' : 'task';
+  const setMode = (m) => {
+    const next = new URLSearchParams(params);
+    if (m === 'person') next.set('by', 'person'); else next.delete('by');
+    setParams(next, { replace: true });
+  };
   const [text, setText] = useState('');
   const [sheet, setSheet] = useState(null); // { kind, ...props }
   const [loading, setLoading] = useState(false);
@@ -162,7 +235,16 @@ export function WorkDistScreen() {
 
   /* ---- actions ---- */
   const changePrimary = (r) => {
-    if (r.line.everyone) { setSheet({ kind: 'task', existing: r.task }); return; }
+    if (r.line.everyone) {
+      setSheet({
+        kind: 'pick',
+        title: r.task.title,
+        hint: 'Every staff member should know this task. Who leads it? This changes the standing allocation — for leave, use Add leave.',
+        current: r.primary,
+        onPick: (id) => repo.update(r.task.id, { data: { ...r.task.data, primary: id || null } }),
+      });
+      return;
+    }
     setSheet({
       kind: 'pick',
       title: `${r.task.title}${r.line.section ? ` · ${r.line.section}` : ''}`,
@@ -209,13 +291,14 @@ export function WorkDistScreen() {
   const pdfName = `work-distribution-${day}${who ? `-${wd.short(who).toLowerCase()}` : ''}.pdf`;
   const sharePdf = async (groups, away) => {
     setPdf(null);
-    const { shareRows, distributionPdf } = await import('./lib/share');
+    const { shareRows, summaryRows, distributionPdf } = await import('./lib/share');
     setPdf(distributionPdf({
       title: 'Admin Works Distribution',
       dayText: new Date(`${day}T12:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
       filterText: who ? `${wd.short(who)}'s tasks` : '',
       away: away.map(({ id, leave }) => `${wd.short(id)}${leave ? ` (to ${rangeLabel(leave.data.to)})` : ''}`),
       groups: shareRows(groups, wd.short),
+      people: summaryRows(summarize({ staff, rows: alloc.rows, away: alloc.away }), wd, leaves, day),
     }));
   };
   const file = pdf ? new File([pdf], pdfName, { type: 'application/pdf' }) : null;
@@ -309,7 +392,7 @@ export function WorkDistScreen() {
     const away = [...alloc.away].map((id) => ({ id, leave: leaves.find((l) => l.data.staff === id && l.data.from <= day && day <= l.data.to) }));
     const byTask = new Map();
     for (const r of alloc.rows) {
-      if (who && r.who !== who && r.primary !== who && !(r.line.secondary || []).includes(who)) continue;
+      if (who && r.who !== who && r.primary !== who) continue;
       if (!byTask.has(r.task.id)) byTask.set(r.task.id, []);
       byTask.get(r.task.id).push(r);
     }
@@ -340,11 +423,24 @@ export function WorkDistScreen() {
             ))}</span>
           </div>
         )}
-        <ChipFilter items={staff.map((s) => s.id)} value={who} onChange={setWho} allLabel="Everyone" format={wd.short} />
-        {!shown.length ? <div className="kit-empty">Nothing for {wd.short(who)}.</div> : (
-          <TaskTable tasks={shown} byTask={byTask} wd={wd}
-            onEdit={(t) => setSheet({ kind: 'task', existing: t })}
-            onChangePrimary={changePrimary} onCover={(r) => cover(r)} />
+        <div className="segmented wd-mode" role="radiogroup" aria-label="Show">
+          {[['task', 'By task'], ['person', 'By person']].map(([id, label]) => (
+            <button key={id} type="button" role="radio" aria-checked={mode === id} className={`segment ${mode === id ? 'is-on' : ''}`}
+              onClick={() => setMode(id)}>{label}</button>
+          ))}
+        </div>
+        {mode === 'person' ? (
+          <PersonSummary people={summarize({ staff, rows: alloc.rows, away: alloc.away })} wd={wd} leaves={leaves} day={day}
+            onOpen={(s) => setSheet({ kind: 'staff', staffRec: s })} />
+        ) : (
+          <>
+            <ChipFilter items={staff.map((s) => s.id)} value={who} onChange={setWho} allLabel="Everyone" format={wd.short} />
+            {!shown.length ? <div className="kit-empty">Nothing for {wd.short(who)}.</div> : (
+              <TaskTable tasks={shown} byTask={byTask} wd={wd}
+                onEdit={(t) => setSheet({ kind: 'task', existing: t })}
+                onChangePrimary={changePrimary} onCover={(r) => cover(r)} />
+            )}
+          </>
         )}
       </>
     );
