@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  ClipboardList, Users, Plane, AlertCircle, Crown, Share2, Plus, SlidersHorizontal, FileSpreadsheet,
+  ClipboardList, Users, Plane, AlertCircle, ArrowUpDown, Crown, Share2, Plus, SlidersHorizontal, FileSpreadsheet,
 } from 'lucide-react';
 import { Button, Card, EmptyState, Input } from '../../core/ui/components';
 import { Tiles, Section, Cards, ItemCard, AddBar, Avatar, Pill, ChipFilter } from '../../core/ui/kit';
@@ -14,7 +14,7 @@ import {
 import { seedRecords } from './lib/seed';
 import { useWorkDist, initial, setPick } from './data';
 import {
-  PickSheet, TaskSheet, StaffSheet, AddStaffSheet, RelinkSheet, LeaveSheet,
+  ArrangeSheet, PickSheet, TaskSheet, StaffSheet, AddStaffSheet, RelinkSheet, LeaveSheet,
 } from './sheets';
 import './workdist.css';
 
@@ -56,7 +56,7 @@ function LineCells({ row, wd, onChangePrimary, onCover }) {
     <div className={`wd-tline ${how !== 'primary' && primary ? `is-${how}` : ''}`}>
       <span className="wd-tc wd-tc-sec">
         {line.everyone
-          ? <span className="wd-sec is-all" title="Every staff member should know it; the primary leads">Everyone</span>
+          ? null
           : line.section ? <span className="wd-sec">{line.section}</span> : <span className="wd-dash">–</span>}
       </span>
       <span className="wd-tc wd-tc-who">
@@ -68,7 +68,7 @@ function LineCells({ row, wd, onChangePrimary, onCover }) {
       </span>
       <span className="wd-tc wd-tc-then">
         {line.everyone && how === 'primary'
-          ? 'All should know · leads'
+          ? null
           : how === 'primary' || !primary
           ? (backups.length ? backups.map((id) => wd.short(id)).join(', ') : <span className="wd-dash">–</span>)
           : (
@@ -84,6 +84,7 @@ function LineCells({ row, wd, onChangePrimary, onCover }) {
 
 function TaskTable({ tasks, byTask, wd, onEdit, onChangePrimary, onCover }) {
   return (
+    <div className="wd-table-scroll">
     <div className="wd-table" role="table" aria-label="Tasks">
       <div className="wd-trow wd-thead" role="row">
         <span className="wd-tc wd-tc-no">#</span>
@@ -102,16 +103,18 @@ function TaskTable({ tasks, byTask, wd, onEdit, onChangePrimary, onCover }) {
           <span className="wd-tc wd-tc-no">{t.data.no}</span>
           <span className="wd-tc wd-tc-task">
             <button type="button" className="wd-task-title" onClick={() => onEdit(t)}>{t.title}</button>
-            {t.notes && <span className="wd-task-note">{t.notes}</span>}
           </span>
           <div className="wd-tlines">
             {byTask.get(t.id).map((r) => (
               <LineCells key={r.key} row={r} wd={wd} onChangePrimary={() => onChangePrimary(r)} onCover={() => onCover(r)} />
             ))}
           </div>
-          <span className="wd-tc wd-tc-rem">{t.notes || <span className="wd-dash">–</span>}</span>
+          <span className="wd-tc wd-tc-rem">
+            {[t.data.everyone && `All should know · ${wd.short(byTask.get(t.id)[0]?.primary)} leads`, t.notes].filter(Boolean).join('. ')}
+          </span>
         </div>
       ))}
+    </div>
     </div>
   );
 }
@@ -423,11 +426,18 @@ export function WorkDistScreen() {
             ))}</span>
           </div>
         )}
-        <div className="segmented wd-mode" role="radiogroup" aria-label="Show">
-          {[['task', 'By task'], ['person', 'By person']].map(([id, label]) => (
-            <button key={id} type="button" role="radio" aria-checked={mode === id} className={`segment ${mode === id ? 'is-on' : ''}`}
-              onClick={() => setMode(id)}>{label}</button>
-          ))}
+        <div className="wd-modebar">
+          <div className="segmented wd-mode" role="radiogroup" aria-label="Show">
+            {[['task', 'By task'], ['person', 'By person']].map(([id, label]) => (
+              <button key={id} type="button" role="radio" aria-checked={mode === id} className={`segment ${mode === id ? 'is-on' : ''}`}
+                onClick={() => setMode(id)}>{label}</button>
+            ))}
+          </div>
+          {mode === 'task' && (
+            <Button size="sm" onClick={() => setSheet({ kind: 'arrange' })} aria-label="Arrange tasks">
+              <ArrowUpDown size={15} /><span className="wd-share-text">Arrange</span>
+            </Button>
+          )}
         </div>
         {mode === 'person' ? (
           <PersonSummary people={summarize({ staff, rows: alloc.rows, away: alloc.away })} wd={wd} leaves={leaves} day={day}
@@ -470,6 +480,7 @@ export function WorkDistScreen() {
         <PdfPreviewScreen title="Work Distribution" blob={pdf} fileName={pdfName} onClose={() => setPdf(undefined)}
           extraHeader={canShare && <Button size="sm" onClick={shareFile}><Share2 size={14} /> Share</Button>} />
       )}
+      {sheet?.kind === 'arrange' && <ArrangeSheet onClose={close} />}
       {sheet?.kind === 'pick' && <PickSheet {...sheet} onClose={close} />}
       {sheet?.kind === 'task' && <TaskSheet existing={sheet.existing} initialTitle={sheet.initialTitle} onClose={() => { close(); if (!sheet.existing) setText(''); }} />}
       {sheet?.kind === 'addStaff' && <AddStaffSheet initialQuery={sheet.initialQuery} onClose={close} />}

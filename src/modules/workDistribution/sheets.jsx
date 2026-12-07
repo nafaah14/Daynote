@@ -4,10 +4,11 @@ import {
   Button, Sheet, Field, Input, Select, Textarea, Toggle, OptionRow,
 } from '../../core/ui/components';
 import { Avatar, Pill } from '../../core/ui/kit';
+import { ReorderList } from '../../core/ui/extras';
 import { allPeople, matchesPerson, PERSON_TYPE, personFields, linkToPerson, personOf } from '../../core/people';
 import {
   STAFF_TYPE, TASK_TYPE, LEAVE_TYPE, LEAVE_KINDS, allocate, coverPlan, handOver, holdings, onLeaveThatDay,
-  newLineId, rangeLabel, daysBetween, dayOf, leaveStatus,
+  newLineId, rangeLabel, daysBetween, dayOf, leaveStatus, groupBySections,
 } from './lib/allocation';
 import { useWorkDist, initial, setPick } from './data';
 
@@ -457,6 +458,53 @@ export function LeaveSheet({ existing, presetStaff, onClose }) {
           onPick={(id) => setPick(repo, leave, picking.key, id)}
           onClose={() => setPicking(null)} />
       )}
+    </Sheet>
+  );
+}
+
+/* ------------------------------ arrange tasks ----------------------------- */
+
+/** Drag tasks into the order you want (numbers follow), or group them by their sections first. */
+export function ArrangeSheet({ onClose }) {
+  const wd = useWorkDist();
+  const [order, setOrder] = useState(() => wd.tasks.map((t) => t.id));
+  const byId = new Map(wd.tasks.map((t) => [t.id, t]));
+  const items = order.map((id) => byId.get(id)).filter(Boolean).map((t) => ({ id: t.id, label: t.title, t }));
+  const changed = order.some((id, i) => byId.get(id)?.data.no !== i + 1);
+
+  const save = () => {
+    order.forEach((id, i) => {
+      const t = byId.get(id);
+      if (t && t.data.no !== i + 1) wd.repo.update(id, { data: { ...t.data, no: i + 1 } });
+    });
+    onClose();
+  };
+  const sections = (t) => (t.data.everyone ? 'Everyone should know' : (t.data.lines || []).map((l) => l.section).filter(Boolean).join(' / '));
+
+  return (
+    <Sheet open onClose={onClose} title="Arrange tasks"
+      footer={<>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="primary" onClick={save} disabled={!changed}>Save order</Button>
+      </>}>
+      <p className="wd-hint">Drag a task by its handle. The numbers follow the new order everywhere, the PDF too.</p>
+      <div className="wd-arrange-tools">
+        <Button size="sm" onClick={() => setOrder(groupBySections(order.map((id) => byId.get(id)).filter(Boolean)).map((t) => t.id))}>
+          Group by sections
+        </Button>
+        <Button size="sm" onClick={() => setOrder(wd.tasks.map((t) => t.id))} disabled={!order.some((id, i) => id !== wd.tasks[i]?.id)}>Undo changes</Button>
+      </div>
+      <ReorderList items={items} onReorder={setOrder}
+        renderItem={({ t }) => {
+          const i = order.indexOf(t.id) + 1;
+          return (
+            <div className="wd-arrange-row">
+              <span className={`wd-arrange-no ${i !== t.data.no ? 'is-moved' : ''}`}>{i}</span>
+              <span className="wd-arrange-title">{t.title}</span>
+              {sections(t) && <span className="wd-arrange-sec">{sections(t)}</span>}
+            </div>
+          );
+        }} />
     </Sheet>
   );
 }

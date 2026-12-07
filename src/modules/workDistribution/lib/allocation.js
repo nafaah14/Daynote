@@ -173,6 +173,23 @@ export function summarize({ staff, rows, away }) {
   });
 }
 
+/**
+ * Tasks grouped by how they're split, keeping their order within each group: those with two or
+ * more sections first (the same sections together), then one section, then no section, then
+ * everyone's tasks.
+ */
+export function groupBySections(tasks) {
+  const secs = (t) => (t.data.lines || []).map((l) => l.section).filter(Boolean);
+  const rank = (t) => (t.data.everyone ? 3 : secs(t).length > 1 ? 0 : secs(t).length === 1 ? 1 : 2);
+  const firstAt = new Map();
+  tasks.forEach((t, i) => { const k = `${rank(t)}|${secs(t).join('/')}`; if (!firstAt.has(k)) firstAt.set(k, i); });
+  const key = (t) => `${rank(t)}|${secs(t).join('/')}`;
+  return tasks
+    .map((t, i) => ({ t, i }))
+    .sort((a, b) => rank(a.t) - rank(b.t) || firstAt.get(key(a.t)) - firstAt.get(key(b.t)) || a.i - b.i)
+    .map((x) => x.t);
+}
+
 /* ------------------------------ editing ------------------------------ */
 
 /** Patches that give everything `fromId` holds to `toId` (primary; secondary too if asked). */

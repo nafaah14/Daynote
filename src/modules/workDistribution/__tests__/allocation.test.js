@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  allocate, summarize, coverPlan, toPick, handOver, holdings, addDays, daysBetween, leaveStatus,
+  allocate, summarize, groupBySections, coverPlan, toPick, handOver, holdings, addDays, daysBetween, leaveStatus,
 } from '../lib/allocation';
 import { seedRecords, SEED_TASKS } from '../lib/seed';
 
@@ -143,5 +143,15 @@ describe('summarize', () => {
     expect(off[id.reesha].handedOver).toHaveLength(all[id.reesha].own.length);
     expect(off[id.siththi].covering.map((r) => r.task.title)).toContain('ERP journaling');
     expect(off[id.siththi].secondary.some((r) => r.task.title === 'ERP journaling')).toBe(false);
+  });
+});
+
+describe('groupBySections', () => {
+  it('two-section tasks first (same sections together), then one, none, everyone', () => {
+    const out = groupBySections(tasks);
+    const kinds = out.map((t) => (t.data.everyone ? 3 : Math.min(2, (t.data.lines || []).filter((l) => l.section).length) === 0 ? 2 : (t.data.lines || []).filter((l) => l.section).length > 1 ? 0 : 1));
+    expect([...kinds].sort()).toEqual(kinds);
+    expect(out).toHaveLength(tasks.length);
+    expect(out.slice(0, 4).map((t) => t.title)).toEqual(['Food Allowance', 'Staff related admin works', 'Tender / Signature', 'Comment sheets']);
   });
 });
