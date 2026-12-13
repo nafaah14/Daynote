@@ -18,6 +18,9 @@ export const REPORT_TYPE = 'unitreport.month';
  * they're offered back from a dropdown.
  */
 export const CHECKS_TYPE = 'unitreport.checks';
+/** A Powerlog import being reviewed — one per report, kept until added or discarded. */
+export const IMPORT_TYPE = 'unitreport.import';
+export const importOf = (repo, reportId) => repo.query({ type: IMPORT_TYPE }).find((r) => r.data?.reportId === reportId) || null;
 
 export const keyOf = (text) => (text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 

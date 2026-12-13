@@ -1,27 +1,87 @@
-import { useState } from 'react';
-import { X } from 'lucide-react';
-import { Sheet, Button, Checkbox, Input, Select, Chip } from '../../core/ui/components';
-import { monthName, dmy } from './lib/report';
-import { checkTarget } from './lib/powerlog';
+import { useEffect, useRef, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { X, ArrowLeft, ClipboardList } from 'lucide-react';
+import { useRepo } from '../../core/db/repo';
+import { Card, EmptyState, Button, Checkbox, Input, Select, Chip } from '../../core/ui/components';
+import { monthName, dmy, REPORT_TYPE, importOf } from './lib/report';
+import { checkTarget, applyImport } from './lib/powerlog';
 
 /**
- * Review a Powerlog import before it touches the report. Each routine check
- * shows the work matched to it and a dropdown of every job in the Powerlog
- * report, so a check the matcher missed can be filled by hand. Everything
- * else is a proposed task you can untick, rename, re-date, give a %, or
- * send to Routine instead.
+ * Review a Powerlog import before it touches the report — a page of its own,
+ * saved as you go (one `unitreport.import` record per report), so leaving,
+ * a mis-tap or a reload never loses the review. It goes only when added to
+ * the report or discarded. Each routine check shows the work matched to it
+ * and a dropdown of every job in the Powerlog report, so a check the matcher
+ * missed can be filled by hand. Everything else is a proposed task you can
+ * untick, rename, re-date, give a %, or send to Routine instead.
  */
+
+const BASE = '/unit-report';
+const SAVE_MS = 700;
 
 const span = (a, b) => (!a && !b ? 'No dates' : a === b || !b ? dmy(a || b) : `${dmy(a)} → ${dmy(b)}`);
 const short = (t, n = 90) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
 const STATUS = { COMPLETED: 'Completed', ONGOING: 'Ongoing', CANCELLED: 'Cancelled' };
 
-export default function ImportSheet({ month, source, plan, onApply, onClose }) {
+export function ImportPage() {
+  const { id } = useParams();
+  const nav = useNavigate();
+  const repo = useRepo();
+  const report = repo.get(id);
+  const draft = importOf(repo, id);
+  const back = () => nav(`${BASE}/${id}`);
+
+  if (repo.loading) return null;
+  if (!report || report.deletedAt || report.type !== REPORT_TYPE || !draft) {
+    return (
+      <div className="page">
+        <button className="back" onClick={back}><ArrowLeft size={15} /> Back to the report</button>
+        <Card>
+          <EmptyState icon={ClipboardList} title="No import in progress"
+            body="It was added to the report or discarded. Pick a Powerlog PDF on the report to start one." />
+        </Card>
+      </div>
+    );
+  }
+  return <Review key={draft.id} report={report} draft={draft} onDone={() => nav(`${BASE}/${id}`, { replace: true })} onBack={back} />;
+}
+
+function Review({ report, draft, onDone, onBack }) {
+  const repo = useRepo();
+  const month = report.data.month;
+  const plan = draft.data;
+  const source = { period: plan.period, count: plan.taskCount };
   const [items, setItems] = useState(plan.items);
+  const [saved, setSaved] = useState(true);
+
+  // Save ~0.7 s after the last change, and at once when leaving the page.
+  const pending = useRef(null);
+  const flush = () => {
+    if (!pending.current) return;
+    const next = pending.current;
+    pending.current = null;
+    const cur = repo.get(draft.id);
+    if (cur && !cur.deletedAt) repo.update(draft.id, { data: { ...cur.data, items: next } });
+    setSaved(true);
+  };
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  useEffect(() => {
+    if (!pending.current) return undefined;
+    const t = setTimeout(() => flushRef.current(), SAVE_MS);
+    return () => clearTimeout(t);
+  }, [items]);
+  useEffect(() => {
+    const out = () => flushRef.current();
+    window.addEventListener('pagehide', out);
+    return () => { window.removeEventListener('pagehide', out); out(); };
+  }, []);
+
+  const change = (next) => { pending.current = next; setSaved(false); setItems(next); };
   const dropped = new Set(plan.dropped);
 
-  const setItem = (key, patch) => setItems(items.map((it) => (it.key === key ? { ...it, ...patch } : it)));
+  const setItem = (key, patch) => change(items.map((it) => (it.key === key ? { ...it, ...patch } : it)));
   const assign = (key, check) => setItem(key, { to: `check:${check}`, include: true });
   const unassign = (it) => setItem(it.key, { to: 'tasks', include: it.status !== 'CANCELLED' });
 
@@ -35,20 +95,34 @@ export default function ImportSheet({ month, source, plan, onApply, onClose }) {
   const blanks = tasks.filter((it) => it.include && it.to === 'tasks' && it.pct === '').length;
   const wrongMonth = source.period && source.period !== month;
 
+  const add = () => {
+    pending.current = null;
+    const cur = repo.get(report.id);
+    repo.update(report.id, { data: { ...cur.data, ...applyImport(cur.data, { ...plan, items }) } });
+    repo.softDelete(draft.id);
+    onDone();
+  };
+  const discard = () => {
+    if (!window.confirm('Discard this import? Everything you picked and changed here goes; the report stays as it is.')) return;
+    pending.current = null;
+    repo.softDelete(draft.id);
+    onDone();
+  };
+
   return (
-    <Sheet
-      open wide onClose={onClose} title="Import from Powerlog"
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!chosen && !filled} onClick={() => { onApply({ ...plan, items }); onClose(); }}>
-            Add to report
-          </Button>
-        </>
-      }
-    >
+    <div className="page ur-imp-page">
+      <button className="back" onClick={() => { flush(); onBack(); }}><ArrowLeft size={15} /> {monthName(month)}</button>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title serif">Import from Powerlog</h1>
+          <p className="page-sub">
+            Saved as you go{saved ? '' : '…'} — leave and come back any time. It stays until you add it to the report or discard it.
+          </p>
+        </div>
+      </div>
+
       <p className="ur-hint">
-        {source.period ? monthName(source.period) : 'Unknown period'} · {source.tasks.length} Powerlog tasks →{' '}
+        {source.period ? monthName(source.period) : 'Unknown period'} · {source.count} Powerlog tasks →{' '}
         {filled} of {plan.checks.length} routine checks filled, {chosen} tasks.
         {wrongMonth && <strong className="ur-warn"> This PDF is for {monthName(source.period)}, not {monthName(month)}.</strong>}
       </p>
@@ -97,12 +171,12 @@ export default function ImportSheet({ month, source, plan, onApply, onClose }) {
         Tasks / projects
         <span className="ur-imp-tools">
           {blanks > 0 && (
-            <Chip onClick={() => setItems(items.map((it) => (!checkTarget(it.to) && it.include && it.to === 'tasks' && it.pct === '' ? { ...it, pct: '100' } : it)))}>
+            <Chip onClick={() => change(items.map((it) => (!checkTarget(it.to) && it.include && it.to === 'tasks' && it.pct === '' ? { ...it, pct: '100' } : it)))}>
               Blank % → 100 ({blanks})
             </Chip>
           )}
-          <Chip onClick={() => setItems(items.map((it) => (checkTarget(it.to) ? it : { ...it, include: it.status !== 'CANCELLED' })))}>All</Chip>
-          <Chip onClick={() => setItems(items.map((it) => (checkTarget(it.to) ? it : { ...it, include: false })))}>None</Chip>
+          <Chip onClick={() => change(items.map((it) => (checkTarget(it.to) ? it : { ...it, include: it.status !== 'CANCELLED' })))}>All</Chip>
+          <Chip onClick={() => change(items.map((it) => (checkTarget(it.to) ? it : { ...it, include: false })))}>None</Chip>
         </span>
       </div>
       {tasks.map((it) => (
@@ -138,6 +212,12 @@ export default function ImportSheet({ month, source, plan, onApply, onClose }) {
           </div>
         </div>
       ))}
-    </Sheet>
+
+      <div className="ur-imp-bar">
+        <Button variant="danger" onClick={discard}>Discard import</Button>
+        <span className="ur-imp-count">{filled} checks · {chosen} tasks</span>
+        <Button variant="primary" disabled={!chosen && !filled} onClick={add}>Add to report</Button>
+      </div>
+    </div>
   );
 }

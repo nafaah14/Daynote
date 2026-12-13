@@ -11,10 +11,10 @@ import { Fab, ReorderList } from '../../core/ui/extras';
 import { PdfPreviewScreen } from '../../core/ui/PdfPreview';
 import {
   REPORT_TYPE, SECTIONS, blankRow, monthName, addMonths, thisMonth, dmy, pctOf, sectionTitle,
-  fileBase, nextMonthData, byStart, rowsFromText, CHECKS_TYPE, missingChecks,
+  fileBase, nextMonthData, byStart, rowsFromText, CHECKS_TYPE, missingChecks, IMPORT_TYPE, importOf,
 } from './lib/report';
-import { planImport, applyImport } from './lib/powerlog';
-import ImportSheet from './ImportSheet';
+import { planImport } from './lib/powerlog';
+import { ImportPage } from './ImportPage';
 import './unitReport.css';
 
 /**
@@ -316,7 +316,6 @@ export function ReportScreen() {
   const [pasting, setPasting] = useState(null); // section key
   const [pdf, setPdf] = useState(undefined); // undefined = closed, null = generating
   const [busy, setBusy] = useState('');
-  const [importing, setImporting] = useState(null); // { source, plan }
   const [managing, setManaging] = useState(false);
   const fileRef = useRef(null);
 
@@ -353,6 +352,8 @@ export function ReportScreen() {
 
   const removeReport = () => {
     if (!window.confirm(`Delete the ${report.title} report?`)) return;
+    const draft = importOf(repo, report.id);
+    if (draft) repo.softDelete(draft.id);
     repo.softDelete(report.id);
     nav(BASE);
   };
@@ -384,7 +385,15 @@ export function ReportScreen() {
     try {
       const { readPowerlog } = await import('./lib/powerlogPdf');
       const source = await readPowerlog(file);
-      setImporting({ source, plan: planImport(d, source.tasks, standardChecks(repo)) });
+      const old = importOf(repo, report.id);
+      if (old && !window.confirm('An import is already in progress for this report. Start again with this PDF? What you picked there goes.')) return;
+      if (old) repo.softDelete(old.id);
+      const plan = planImport(d, source.tasks, standardChecks(repo));
+      repo.create(IMPORT_TYPE, {
+        title: `Powerlog import — ${monthName(d.month)}`,
+        data: { reportId: report.id, period: source.period || '', taskCount: source.tasks.length, file: file.name, ...plan },
+      });
+      nav(`${BASE}/${report.id}/import`);
     } catch (err) {
       console.error('Powerlog import failed:', err);
       window.alert(err.message || 'Could not read that PDF.');
@@ -394,6 +403,7 @@ export function ReportScreen() {
   };
 
   const missing = missingChecks(standardChecks(repo), d.routine);
+  const inProgress = importOf(repo, report.id);
 
   const done = (d.tasks || []).filter((r) => pctOf(r) === 100).length;
 
@@ -418,10 +428,19 @@ export function ReportScreen() {
           <FileSpreadsheet size={14} /> {busy === 'xlsx' ? 'Making…' : 'Excel'}
         </Button>
         <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={busy === 'import'}>
-          <Upload size={14} /> {busy === 'import' ? 'Reading…' : 'Import Powerlog'}
+          <Upload size={14} /> {busy === 'import' ? 'Reading…' : inProgress ? 'New import' : 'Import Powerlog'}
         </Button>
         <input ref={fileRef} type="file" accept="application/pdf,.pdf" hidden onChange={pickPowerlog} />
       </div>
+      {inProgress && (
+        <button type="button" className="ur-imp-resume" onClick={() => nav(`${BASE}/${report.id}/import`)}>
+          <ListChecks size={16} />
+          <span>
+            <strong>Powerlog import in progress</strong>
+            <span className="ur-meta">{inProgress.data.file || 'Powerlog PDF'} · saved — tap to carry on</span>
+          </span>
+        </button>
+      )}
 
       <Card className="ur-head" onClick={() => setEditHead(true)}>
         <div className="ur-head-dept">{d.department || 'Department name'}</div>
@@ -505,13 +524,6 @@ export function ReportScreen() {
         <PasteSheet onAdd={(rows) => save({ [pasting]: [...(d[pasting] || []), ...rows] })} onClose={() => setPasting(null)} />
       )}
       {managing && <ChecksSheet current={d.routine || []} onClose={() => setManaging(false)} />}
-      {importing && (
-        <ImportSheet
-          month={d.month} source={importing.source} plan={importing.plan}
-          onApply={(plan) => save(applyImport(d, plan))}
-          onClose={() => setImporting(null)}
-        />
-      )}
       {pdf !== undefined && (
         <PdfPreviewScreen title={report.title} blob={pdf} fileName={`${fileBase(d)}.pdf`} onClose={() => setPdf(undefined)} />
       )}
@@ -582,6 +594,7 @@ export default {
   routes: [
     { path: BASE, element: <ReportsScreen /> },
     { path: `${BASE}/:id`, element: <ReportScreen /> },
+    { path: `${BASE}/:id/import`, element: <ImportPage /> },
   ],
 
   renderRef: (record) => <span className="ref-chip">{record.title}</span>,
