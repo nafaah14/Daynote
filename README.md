@@ -115,6 +115,23 @@ v1.0.0 without a module change — the adapter seam did its job.
 - A device the server signs out (password changed, ended elsewhere) keeps its
   data on screen with a "sign in again" banner; nothing is lost.
 - `workers/send-reminders` reads the same D1 (binding `DB`).
+- `functions/_lib/files.js` — `/api/files/*`: files too big for a record, in R2
+  (binding `FILES`, bucket `daybook-files`, table `user_files`). Each belongs to
+  a record (`<user>/<record>/<file>`); pictures and PDFs only (type read from the
+  bytes), 30 MB a file, 5 GB an account. Deleting the record is enough:
+  `POST /api/files/sweep` (Canvas calls it, twice a day at most) removes the
+  files of records still in the trash after its 5 days. Client: `src/core/files.js`.
+  Before the first deploy that uses it: `npx wrangler r2 bucket create daybook-files`.
+
+**Canvas** (`src/modules/canvas`, v1.12.0) is the first user: boards drawn with
+Excalidraw (loaded only when a board opens; its fonts are copied to
+`/excalidraw/fonts` at build, see vite.config.js). The board record holds the
+title, page setup and a small thumbnail; the drawing is the file `scene` (plus a
+copy in IndexedDB for offline), never the record — every record is kept whole in
+local storage, and one busy drawing could fill it. Pictures are files named by
+their SHA-1. Page outlines tile the printable area of the chosen paper; a PDF is
+made in the browser (one SVG export, one viewBox per page → JPEG → jsPDF) and
+kept as its own `canvas.pdf` record + file, so it outlives the board.
 
 Moving the data: `scripts/firestore-export.cjs` (read-only export with the
 service account in `workers/send-reminders/.dev.vars`) then

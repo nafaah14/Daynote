@@ -1,0 +1,209 @@
+/* Canvas: the board list, the full-screen editor and the PDF preview. */
+
+/* ------------------------------ board list ------------------------------ */
+
+.cv-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--sp-3);
+}
+@media (max-width: 560px) {
+  .cv-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+}
+.cv-card {
+  position: relative;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.cv-card-open {
+  display: flex; flex-direction: column; width: 100%;
+  border: 0; background: none; padding: 0; text-align: left; color: inherit; cursor: pointer;
+}
+.cv-card-thumb {
+  position: relative; overflow: hidden;
+  display: grid; place-items: center;
+  aspect-ratio: 4 / 3;
+  background: #fff;
+  color: var(--muted);
+  border-bottom: 1px solid var(--rule);
+}
+[data-tone="dark"] .cv-card-thumb:not(:has(img)) { background: var(--paper); }
+.cv-card-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 6px; box-sizing: border-box; }
+.cv-card-body { display: flex; flex-direction: column; gap: 2px; padding: 10px 40px 12px 12px; min-width: 0; }
+.cv-card-body strong { font-weight: 600; font-size: 14px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-card-body span { font-size: 12px; color: var(--muted); }
+.cv-card-del { position: absolute; right: 6px; bottom: 8px; color: var(--muted); }
+.cv-card-open:hover .cv-card-thumb { filter: brightness(.98); }
+
+.cv-usage { margin: var(--sp-4) 2px 96px; font-size: 12px; color: var(--muted); }
+.cv-error { margin: var(--sp-2) 0; padding: 8px 12px; border-radius: var(--r); background: var(--out-soft); color: var(--out); font-size: 13px; }
+
+/* -------------------------------- editor -------------------------------- */
+
+/* Phones get html { zoom: .85 } (tokens.css). Excalidraw measures its canvas and the pointer
+   in unzoomed pixels, so under that zoom the canvas came out 85 % of its box and taps landed
+   off. While a board is open the page isn't zoomed. */
+html.cv-open { zoom: 1 !important; }
+
+.cv-layer {
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; flex-direction: column;
+  background: var(--paper);
+}
+.cv-loading { margin: auto; color: var(--muted); font-size: 14px; }
+
+.cv-bar {
+  flex: none;
+  display: flex; align-items: center; gap: var(--sp-2);
+  padding: calc(6px + env(safe-area-inset-top)) var(--sp-3) 6px;
+  min-height: 52px;
+  background: var(--card);
+  border-bottom: 1px solid var(--rule);
+}
+.cv-title {
+  flex: 0 1 280px; min-width: 60px;
+  font: 600 16px var(--sans); color: var(--ink);
+  background: transparent; border: 1px solid transparent; border-radius: var(--r-sm);
+  padding: 5px 8px;
+}
+.cv-title:hover { border-color: var(--rule); }
+.cv-title:focus { outline: none; border-color: var(--accent-canvas); background: var(--paper); }
+.cv-status {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 12px; color: var(--muted); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.cv-status.is-ok { color: var(--in); }
+.cv-status.is-wait { color: var(--gold); }
+.cv-status.is-error { color: var(--out); max-width: 260px; }
+.cv-spin { animation: cv-spin 1s linear infinite; }
+@keyframes cv-spin { to { transform: rotate(360deg); } }
+
+.cv-bar-actions { margin-left: auto; display: flex; gap: 6px; flex: none; }
+.cv-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 36px; padding: 0 12px;
+  border: 1px solid var(--rule-strong); border-radius: var(--r);
+  background: var(--card); color: var(--ink);
+  font: 500 13px var(--sans); cursor: pointer; white-space: nowrap;
+}
+.cv-btn:hover { background: var(--hover); }
+.cv-btn.is-on { border-color: var(--accent-canvas); color: var(--accent-canvas); background: color-mix(in srgb, var(--accent-canvas) 10%, var(--card)); }
+.cv-btn.is-primary { background: var(--accent-canvas); border-color: var(--accent-canvas); color: #fff; }
+[data-tone="dark"] .cv-btn.is-primary { color: #1a0c12; }
+.cv-btn.is-primary:hover { filter: brightness(1.06); }
+.cv-btn:disabled { opacity: .6; cursor: default; }
+
+@media (max-width: 640px) {
+  .cv-bar { gap: 4px; padding-left: 6px; padding-right: 8px; }
+  .cv-btn { padding: 0 9px; }
+  .cv-btn span { display: none; }
+  .cv-btn.is-primary span { display: inline; }
+  .cv-bar .cv-status:has(svg) { font-size: 0; gap: 0; }   /* the save state is its icon only on a phone */
+  .cv-status svg { width: 15px; height: 15px; }
+  .cv-status.is-error { font-size: 11px; }
+  .cv-title { font-size: 15px; flex-basis: 140px; }
+}
+
+.cv-stage { position: relative; flex: 1; min-height: 0; }
+.cv-stage .excalidraw { --color-primary: var(--accent-canvas); }
+
+/* Page outlines, drawn over the board in its own layer (under Excalidraw's menus). */
+.cv-grid {
+  position: absolute; left: 0; top: 0;
+  z-index: 3; pointer-events: none;
+}
+.cv-grid line { stroke: #6b7cff; stroke-opacity: .55; stroke-width: 1; stroke-dasharray: 6 5; }
+.cv-grid-label { fill: #6b7cff; fill-opacity: .8; font: 600 11px var(--sans); }
+.excalidraw.theme--dark .cv-grid line { stroke: #9aa6ff; }
+.excalidraw.theme--dark .cv-grid-label { fill: #9aa6ff; }
+
+/* ------------------------------ PDF preview ----------------------------- */
+
+.cv-print {
+  position: fixed; inset: 0; z-index: 70;
+  display: flex; flex-direction: column;
+  background: var(--paper);
+}
+.cv-print-title { margin: 0; font: 600 16px var(--sans); color: var(--ink); white-space: nowrap; }
+.cv-print-body {
+  flex: 1; min-height: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) 340px;
+}
+.cv-print-main { overflow: auto; padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-4); }
+.cv-print-side {
+  overflow: auto; padding: var(--sp-4);
+  background: var(--card); border-left: 1px solid var(--rule);
+  display: flex; flex-direction: column; gap: var(--sp-4);
+}
+.cv-print-empty { margin: auto; color: var(--muted); }
+
+@media (max-width: 900px) {
+  .cv-print-body { display: block; overflow: auto; }
+  .cv-print-main { overflow: visible; padding: var(--sp-3); }
+  .cv-print-side { overflow: visible; border-left: 0; border-top: 1px solid var(--rule); padding: var(--sp-3) var(--sp-3) calc(var(--sp-5) + env(safe-area-inset-bottom)); }
+}
+
+.cv-ov-wrap { display: flex; flex-direction: column; gap: 6px; }
+.cv-ov {
+  width: 100%; max-height: 52vh;
+  background: var(--card);
+  border: 1px solid var(--rule); border-radius: var(--r-lg);
+  touch-action: none; cursor: grab; user-select: none;
+}
+.cv-ov:active { cursor: grabbing; }
+.cv-ov rect { fill: none; }
+.cv-ov .is-page rect { stroke: var(--accent-canvas); stroke-width: 2; fill: color-mix(in srgb, var(--accent-canvas) 5%, transparent); }
+.cv-ov .is-blank rect { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 5 4; }
+.cv-ov text { fill: var(--accent-canvas); font-family: var(--sans); font-weight: 700; }
+.cv-hint { margin: 0; font-size: 12px; color: var(--muted); }
+
+.cv-thumbs {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: var(--sp-3); align-items: start;
+}
+@media (max-width: 560px) { .cv-thumbs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); } }
+.cv-thumb { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.cv-sheet {
+  width: 100%; box-sizing: border-box;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.05);
+  display: flex;
+}
+.cv-sheet canvas { width: 100%; height: 100%; display: block; outline: 1px dashed rgba(0,0,0,.08); }
+.cv-thumb figcaption { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.cv-field { display: flex; flex-direction: column; gap: 6px; }
+.cv-label { font-size: 12px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+.cv-sub { font-size: 12px; color: var(--muted); }
+.cv-row { display: flex; align-items: center; gap: var(--sp-2); }
+.cv-row.is-between { flex-direction: row; justify-content: space-between; }
+.cv-row .input { flex: 1; }
+.cv-range { flex: 1; accent-color: var(--accent-canvas); }
+
+.cv-seg {
+  display: inline-flex; flex: none;
+  border: 1px solid var(--rule-strong); border-radius: var(--r); overflow: hidden;
+}
+.cv-seg.is-wide { display: flex; }
+.cv-seg button {
+  flex: 1; min-height: 34px; padding: 4px 10px;
+  border: 0; border-right: 1px solid var(--rule-strong);
+  background: var(--card); color: var(--ink-2);
+  font: 500 13px var(--sans); cursor: pointer; line-height: 1.2;
+}
+.cv-seg button:last-child { border-right: 0; }
+.cv-seg button.is-on { background: var(--accent-canvas); color: #fff; }
+[data-tone="dark"] .cv-seg button.is-on { color: #1a0c12; }
+
+.cv-result {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 12px; border-radius: var(--r);
+  font-size: 13px; color: var(--ink-2);
+}
+.cv-result strong { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.cv-result.is-ok { background: var(--in-soft); }
+.cv-result.is-wait { background: var(--gold-soft); }
+.cv-result-actions { display: flex; gap: 6px; margin-top: 6px; }

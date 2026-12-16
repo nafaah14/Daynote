@@ -4,6 +4,7 @@
  *   /api/auth/*     sign in / out, who am I, change password, signed-in devices
  *   /api/records    the records collection: delta pull (updatedAt, id) and whole-record writes
  *   /api/docs/*     small per-user documents (PIN check, MV Network backup, File Organizer)
+ *   /api/files/*    Canvas images and PDFs in R2 (functions/_lib/files.js)
  *
  * Every route but sign-in needs the session cookie, and every query is scoped to that
  * account's id — the server decides, never the browser.
@@ -14,6 +15,7 @@ import {
   COOKIE, clearCookie, currentUser, hashPassword, nowIso, readCookie, sessionCookie, sha256,
   startSession, verifyPassword,
 } from '../_lib/session.js';
+import { registerFiles } from '../_lib/files.js';
 
 const app = new Hono().basePath('/api');
 
@@ -292,6 +294,10 @@ app.post('/docs/batch', needUser, async (c) => {
   for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
   return c.json({ saved: ops.length });
 });
+
+/* ------------------------------ files ---------------------------------- */
+
+registerFiles(app, needUser);
 
 /* ----------------------------- widgets --------------------------------- */
 

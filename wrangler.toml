@@ -21,3 +21,9 @@ GOOGLE_REDIRECT_URI = "https://daynote-bvc.pages.dev/drive-oauth-callback"
 # someone signs in after the move (checkWithFirebase in functions/api). Not a secret.
 FIREBASE_API_KEY = "AIzaSyD0itRlqDKDhhz2hZmubIlRA0dXl68CQM8"
 
+
+# Canvas images and the PDFs made from boards (functions/_lib/files.js). Create the bucket once:
+#   npx wrangler r2 bucket create daybook-files
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "daybook-files"

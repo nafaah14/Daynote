@@ -19,6 +19,7 @@ import ideas from './modules/ideas';
 import fileOrganizer from './modules/fileOrganizer';
 import roomscan from './modules/roomscan';
 import workdist from './modules/workDistribution';
+import canvas from './modules/canvas';
 import trash from './modules/trash';
 import hosted from './hosted';
 
@@ -33,7 +34,7 @@ import hosted from './hosted';
  * isn't. Person identity lives in core/people.js, and both modules talk to
  * that. Neither imports the other, so either could be deleted tomorrow.
  */
-export const modules = [dashboard, reminders, tasks, lists, notes, links, payments, expenses, stock, roster, orgstructure, workdist, overtime, sizes, personalInfo, ideas, fileOrganizer, converter, timecalc, unitreport, roomscan, trash, ...hosted];
+export const modules = [dashboard, reminders, tasks, lists, notes, links, payments, expenses, stock, roster, orgstructure, workdist, overtime, sizes, personalInfo, ideas, fileOrganizer, converter, timecalc, unitreport, roomscan, canvas, trash, ...hosted];
 
 export const integrated = modules.filter((m) => m.tier === 'integrated');
 export const hostedApps = modules.filter((m) => m.tier === 'hosted');
@@ -58,7 +59,7 @@ export const defaultNav = integrated.slice(0, NAV_CAP).map((m) => m.id);
  */
 export const NAV_GROUPS = [
   { id: 'today', label: 'Today', ids: ['dashboard', 'reminders', 'tasks'] },
-  { id: 'capture', label: 'Notes & lists', ids: ['notes', 'lists', 'ideas', 'links'] },
+  { id: 'capture', label: 'Notes & lists', ids: ['notes', 'lists', 'ideas', 'links', 'canvas'] },
   { id: 'money', label: 'Money', ids: ['payments', 'expenses', 'stock'] },
   { id: 'work', label: 'Work', ids: ['roster', 'workdist', 'overtime', 'orgstructure', 'unitreport'] },
   { id: 'tools', label: 'Tools', ids: ['converter', 'timecalc', 'sizes', 'roomscan'] },

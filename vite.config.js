@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readFileSync, writeFileSync, cpSync, existsSync, createReadStream } from 'node:fs'
+import { resolve, join, normalize } from 'node:path'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 
@@ -29,6 +29,32 @@ function stampServiceWorker(buildId) {
 }
 
 /**
+ * Excalidraw (Canvas) loads its fonts at run time from window.EXCALIDRAW_ASSET_PATH, else a
+ * CDN. Serve them from this site instead: copied into dist/excalidraw/fonts at build, read
+ * straight from node_modules in dev. Xiaolai (Chinese, 13 MB) is left out — the CDN covers it.
+ */
+const EXCALIDRAW_FONTS = resolve('node_modules/@excalidraw/excalidraw/dist/prod/fonts')
+function excalidrawFonts() {
+  return {
+    name: 'excalidraw-fonts',
+    configureServer(server) {
+      server.middlewares.use('/excalidraw/fonts', (req, res, next) => {
+        const file = normalize(join(EXCALIDRAW_FONTS, decodeURIComponent((req.url || '').split('?')[0])))
+        if (!file.startsWith(EXCALIDRAW_FONTS) || !existsSync(file) || !file.endsWith('.woff2')) return next()
+        res.setHeader('content-type', 'font/woff2')
+        createReadStream(file).pipe(res)
+      })
+    },
+    writeBundle(options) {
+      cpSync(EXCALIDRAW_FONTS, resolve(options.dir ?? 'dist', 'excalidraw/fonts'), {
+        recursive: true,
+        filter: (src) => !src.includes('Xiaolai'),
+      })
+    },
+  }
+}
+
+/**
  * A compact, sortable build id: YYYYMMDD-HHMM in UTC.
  *
  * The semantic version says what the code IS; the build id says which
@@ -43,7 +69,7 @@ const buildId =
   `-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}`
 
 export default defineConfig({
-  plugins: [react(), stampServiceWorker(buildId)],
+  plugins: [react(), stampServiceWorker(buildId), excalidrawFonts()],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __BUILD_ID__: JSON.stringify(buildId),
