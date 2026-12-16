@@ -150,3 +150,10 @@ export function pagePixels(page, quality) {
   const { w, h } = printableMm(page);
   return { w: Math.max(1, Math.round((w / 25.4) * q.dpi)), h: Math.max(1, Math.round((h / 25.4) * q.dpi)) };
 }
+
+/* Pen width slider (Pen.jsx): position 0–100 ↔ Excalidraw strokeWidth, exponential so the
+   thin end has room (Excalidraw itself offers only 1, 2 and 4). */
+export const MIN_WIDTH = 0.25;
+export const MAX_WIDTH = 24;
+export const widthAt = (t) => Math.round(MIN_WIDTH * (MAX_WIDTH / MIN_WIDTH) ** (Math.max(0, Math.min(100, t)) / 100) * 100) / 100;
+export const sliderOf = (w) => Math.round((100 * Math.log(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Number(w) || 1)) / MIN_WIDTH)) / Math.log(MAX_WIDTH / MIN_WIDTH));

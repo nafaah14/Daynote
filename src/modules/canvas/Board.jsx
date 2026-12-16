@@ -14,6 +14,7 @@ import { elementBoxes, liveElements, thumbnailOf } from './render';
 import { loadScene, saveScene, pushLocal, keepPicture, loadPicture } from './store';
 import { readPicture, placePictures, blobToDataUrl } from './pictures';
 import PrintPreview from './PrintPreview';
+import { PenButton, PenPanel, savedPen } from './Pen';
 import './canvas.css';
 
 const SAVE_AFTER_MS = 1200;
@@ -63,6 +64,7 @@ function Editor({ boardId, initialScene }) {
   const [error, setError] = useState('');
   const [waitingPics, setWaitingPics] = useState(0);
   const [printing, setPrinting] = useState(false);
+  const [penOpen, setPenOpen] = useState(false);
   const [title, setTitle] = useState(record?.title || '');
   const wrapRef = useRef(null);
   const fileInput = useRef(null);
@@ -259,6 +261,7 @@ function Editor({ boardId, initialScene }) {
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} aria-label="Board name" />
         {statusChip}
         <div className="cv-bar-actions">
+          <PenButton api={api} tick={tick} open={penOpen} onToggle={() => setPenOpen((o) => !o)} />
           <button type="button" className="cv-btn" onClick={() => fileInput.current?.click()} title="Add pictures — one per page">
             <ImagePlus size={17} /><span>Pictures</span>
           </button>
@@ -279,7 +282,7 @@ function Editor({ boardId, initialScene }) {
           excalidrawAPI={setApi}
           initialData={{
             elements: initialScene.elements || [],
-            appState: { viewBackgroundColor: initialScene.bg || '#ffffff', theme: isDark() ? 'dark' : 'light' },
+            appState: { viewBackgroundColor: initialScene.bg || '#ffffff', theme: isDark() ? 'dark' : 'light', ...savedPen() },
             scrollToContent: true,
           }}
           onChange={onChange}
@@ -307,6 +310,8 @@ function Editor({ boardId, initialScene }) {
         </Excalidraw>
         {api && host && page.grid && createPortal(<PageGrid api={api} page={page} tick={tick} />, host)}
       </div>
+
+      {penOpen && api && <PenPanel api={api} tick={tick} dark={isDark()} onClose={() => setPenOpen(false)} />}
 
       {printing && (
         <PrintPreview

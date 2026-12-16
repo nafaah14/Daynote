@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  pageOf, paperMm, printableMm, cellPx, pageCells, fitWidth, fitOnePage, gridLines, pagePixels, PX_PER_MM,
+  pageOf, widthAt, sliderOf, MIN_WIDTH, MAX_WIDTH, paperMm, printableMm, cellPx, pageCells, fitWidth, fitOnePage, gridLines, pagePixels, PX_PER_MM,
 } from '../pages';
 import { placePictures } from '../pictures';
 
@@ -82,5 +82,20 @@ describe('grid and pictures', () => {
     expect(spots[1].y).toBeCloseTo(cell.h * 2);
     expect(spots[1]).toMatchObject({ width: 200, height: 100 });
     expect(spots[1].x).toBeCloseTo((cell.w - 200) / 2);
+  });
+});
+
+describe('pen width slider', () => {
+  it('runs from the thinnest to the thickest', () => {
+    expect(widthAt(0)).toBe(MIN_WIDTH);
+    expect(widthAt(100)).toBe(MAX_WIDTH);
+  });
+  it('gives the thin end most of the slider', () => {
+    expect(widthAt(50)).toBeLessThan(3);
+  });
+  it('finds the slider spot for a width, both ways', () => {
+    for (const w of [0.25, 1, 2, 4, 12, 24]) expect(widthAt(sliderOf(w))).toBeCloseTo(w, 0);
+    expect(sliderOf(999)).toBe(100);
+    expect(sliderOf(undefined)).toBe(sliderOf(1));
   });
 });

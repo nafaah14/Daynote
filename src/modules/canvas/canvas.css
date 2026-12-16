@@ -100,7 +100,8 @@ html.cv-open { zoom: 1 !important; }
 @media (max-width: 640px) {
   .cv-bar { gap: 4px; padding-left: 6px; padding-right: 8px; }
   .cv-btn { padding: 0 9px; }
-  .cv-btn span { display: none; }
+  .cv-btn span:not(.cv-pen-dot) { display: none; }
+  .cv-pen-btn { min-width: 36px; justify-content: center; }
   .cv-btn.is-primary span { display: inline; }
   .cv-bar .cv-status:has(svg) { font-size: 0; gap: 0; }   /* the save state is its icon only on a phone */
   .cv-status svg { width: 15px; height: 15px; }
@@ -207,3 +208,53 @@ html.cv-open { zoom: 1 !important; }
 .cv-result.is-ok { background: var(--in-soft); }
 .cv-result.is-wait { background: var(--gold-soft); }
 .cv-result-actions { display: flex; gap: 6px; margin-top: 6px; }
+
+/* --------------------------------- pen ---------------------------------- */
+
+.cv-pen-btn { gap: 8px; }
+.cv-pen-dot { display: inline-block; border-radius: 50%; box-shadow: 0 0 0 1px var(--rule-strong); flex: none; }
+/* The board shows dark mode by inverting its colours; the pen's samples do the same so a
+   colour looks here as it will on the board. */
+.cv-pen.is-dark .cv-ink { filter: invert(93%) hue-rotate(180deg); }
+[data-tone="dark"] .cv-pen-btn .cv-ink { filter: invert(93%) hue-rotate(180deg); }
+
+.cv-pen-scrim { position: fixed; inset: 0; z-index: 64; }
+.cv-pen {
+  position: absolute; z-index: 65;
+  top: calc(58px + env(safe-area-inset-top)); right: 10px;
+  width: 340px; max-height: calc(100% - 80px); overflow: auto;
+  display: flex; flex-direction: column; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  background: var(--card); color: var(--ink);
+  border: 1px solid var(--rule); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg);
+}
+@media (max-width: 640px) {
+  .cv-pen { left: 8px; right: 8px; width: auto; }
+}
+.cv-pen-head { display: flex; align-items: center; gap: var(--sp-2); }
+.cv-pen-head strong { font-size: 15px; }
+.cv-pen-head .cv-sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.cv-pen-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.cv-pen-preset {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 6px 4px; border: 1px solid var(--rule-strong); border-radius: var(--r);
+  background: var(--card); color: var(--ink-2); font: 500 11px var(--sans); cursor: pointer;
+}
+.cv-pen-preset .cv-ink { width: 100%; background: #fff; border-radius: 6px; }
+.cv-pen-preset.is-on { border-color: var(--accent-canvas); color: var(--accent-canvas); }
+.cv-pen-sample { display: block; width: 100%; }
+.cv-pen-preview { background: #fff; border: 1px solid var(--rule); border-radius: var(--r); padding: 4px 8px; }
+
+.cv-pen-colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); gap: 6px; }
+.cv-swatch {
+  aspect-ratio: 1; min-width: 28px; border-radius: 8px; padding: 0; cursor: pointer;
+  border: 1px solid rgba(0,0,0,.18);
+}
+.cv-swatch.is-on { outline: 2px solid var(--accent-canvas); outline-offset: 2px; }
+.cv-swatch.is-custom {
+  position: relative; overflow: hidden;
+  background: conic-gradient(#e03131, #fab005, #40c057, #22b8cf, #1971c2, #7950f2, #e64980, #e03131);
+}
+.cv-swatch.is-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
