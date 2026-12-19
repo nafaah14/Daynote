@@ -1,45 +1,29 @@
 import { merchantKey } from './categories';
-import { mvrOf, passThroughs } from './money';
+import { mvrOf, counts } from './money';
 
 /**
- * To check: what an import leaves for you to look at, until you mark it.
- *  - transfers that may be between your own accounts — the ones marked (should they be left
- *    out?) and the ones only suggested (are they yours?);
- *  - big amounts, in or out (Settings → Ask me to check, MVR 5,000 by default), so money in
- *    gets the same look as spending;
- *  - money that passed through: in from one person and the same amount on to another within
- *    a few days (leave both out, or count them);
+ * To check: only what can't be worked out. Transfers between your own accounts and money that
+ * came in and went straight out are left out automatically (match.js, money.js passPairs) —
+ * never asked. What's left:
+ *  - big amounts still counted, in or out (Settings → Ask me to check, MVR 5,000 by default);
  *  - places that look like one place written two ways.
  * A transaction stops being asked about once it's `checked` (a button here, or saving it).
  */
 
-/** Why a transfer is (or may be) between your accounts, in words. */
+/** Why a transfer is between your accounts, in words. */
 export const OWN_WHY = {
   pair: 'Left one of your accounts and reached another at the same time, with your name on both',
   name: 'Your name, from Settings',
-  'pair-names': 'The same amount left one of your accounts and reached another at that time, but the names differ',
-  learned: 'A name seen on a transfer between your accounts',
+  learned: 'Your name, as seen on a transfer between your accounts',
 };
-
-export const isMaybeOwn = (d) => !d.ownAuto && !!d.ownWhy;
 
 export function toCheck(fin) {
   const over = fin.settings.reviewOver;
-  const own = [];
-  const big = [];
-  fin.txns.forEach((t) => {
-    const d = t.data;
-    if (d.checked) return;
-    // Marked or suggested, and not decided by hand (the switch on the transaction).
-    if (d.ownWhy && d.own == null) { own.push(t); return; }
-    if (over > 0 && !d.skip && !d.catSet && d.own !== true && mvrOf(d, fin.settings).value >= over) big.push(t);
-  });
-  const passing = passThroughs(fin.txns);
-  const inPass = new Set(passing.flatMap((p) => [p.in.id, p.out.id]));
-  // A pair is asked about once, as a pair — not again as a big amount.
-  const bigOnly = big.filter((t) => !inPass.has(t.id));
+  const big = over > 0
+    ? fin.txns.filter((t) => !t.data.checked && !t.data.catSet && counts(t.data) && mvrOf(t.data, fin.settings).value >= over)
+    : [];
   const places = placeSuggestions(fin.txns, fin.settings);
-  return { own, big: bigOnly, passing, places, total: own.length + bigOnly.length + passing.length + places.length };
+  return { big, places, total: big.length + places.length };
 }
 
 /** Is one place's key another's, cut short by the bank, or the same words run together? */

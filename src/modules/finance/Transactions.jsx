@@ -4,12 +4,12 @@ import { Card, EmptyState, Sheet, Button, Field, Input, Select, Toggle, OptionRo
 import { Section, Cards, ItemCard, AddBar } from '../../core/ui/kit';
 import { CAT, PICKABLE, autoCategory, displayName, words, merchantKey } from './categories';
 import {
-  catOf, isOwn, mvrOf, inPeriod, isYear, fmt, otherHalves, scopeOf, scopeLabel, rateFor,
+  catOf, isOwn, mvrOf, inPeriod, isYear, fmt, scopeOf, scopeLabel, rateFor, counts, isPassed, leftOutWhy,
 } from './money';
-import { TXN, setRule, refresh, restore, setSkip, saveSettings } from './store';
+import { TXN, setRule, refresh, restore, saveSettings, setPassOk } from './store';
 import { CatBadge, Amount } from './ui';
 import { dayLabel, shortDay } from './money';
-import { OWN_WHY, isMaybeOwn } from './review';
+import { OWN_WHY } from './review';
 
 /**
  * The month's (or year's) transactions, newest first, a section per day with the day's spending.
@@ -29,17 +29,10 @@ export default function Transactions({ fin, month, filters, setFilters }) {
   };
   const deleted = useMemo(() => fin.deleted.filter((t) => inPeriod(t.data?.date, month)), [fin, month]);
 
-  // Each left-out transaction's other half (money passed on, or paid back), both ways round.
+  // The other half of each amount that came in and went straight out (they cancel out).
   const pairs = useMemo(() => {
     const byId = new Map(fin.txns.map((t) => [t.id, t]));
-    const m = new Map();
-    fin.txns.forEach((t) => {
-      const o = t.data.pairWith && byId.get(t.data.pairWith);
-      if (!o) return;
-      m.set(t.id, o);
-      if (!m.has(o.id)) m.set(o.id, t);
-    });
-    return m;
+    return new Map(fin.txns.filter((t) => isPassed(t.data)).map((t) => [t.id, byId.get(t.data.passWith)]).filter(([, o]) => o));
   }, [fin]);
   const accounts = useMemo(() => [...new Set(fin.txns.map((t) => t.data.account).filter(Boolean))].sort(), [fin]);
   // The places in the period (or the day), by name; LTD / Limited and joined places are one.
@@ -58,8 +51,8 @@ export default function Transactions({ fin, month, filters, setFilters }) {
     return fin.txns.filter((t) => {
       const d = t.data;
       if (day ? d.date !== day : !inPeriod(d.date, month)) return false;
-      // 'skip' = Left out: everything not counted, whatever its category.
-      if (cat === 'skip' ? !d.skip : cat && catOf(d) !== cat) return false;
+      // 'skip' = Not counted: between your accounts, cancelled out, or left out by you.
+      if (cat === 'skip' ? counts(d) : cat && catOf(d) !== cat) return false;
       if (account && d.account !== account) return false;
       if (place && merchantKey(t.title) !== place) return false;
       if (want && !words(`${t.title} ${d.party} ${d.note} ${d.account} ${d.cur}`).includes(` ${want}`)) return false;
@@ -71,7 +64,7 @@ export default function Transactions({ fin, month, filters, setFilters }) {
   // section per category / place, the biggest spend first.
   const groups = useMemo(() => {
     const val = (t) => mvrOf(t.data, fin.settings).value;
-    const counted = (t) => !isOwn(t.data) && !t.data.skip;
+    const counted = (t) => counts(t.data);
     if (view === 'amount') {
       const items = [...rows].sort((a, b) => val(b) - val(a));
       return items.length ? [{ key: 'all', label: null, items, out: 0, in: 0 }] : [];
@@ -134,7 +127,7 @@ export default function Transactions({ fin, month, filters, setFilters }) {
         <Select value={cat} onChange={(e) => setFilters({ cat: e.target.value })} aria-label="Category">
           <option value="">All categories</option>
           {[...PICKABLE, CAT.own].map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-          <option value="skip">Left out</option>
+          <option value="skip">Not counted</option>
         </Select>
         {accounts.length > 1 && (
           <Select value={account} onChange={(e) => setFilters({ account: e.target.value })} aria-label="Account">
@@ -228,7 +221,7 @@ const VIEWS = [
 function TxnCard({ t, fin, pair, onOpen, showDate }) {
   const d = t.data;
   const { value, est } = mvrOf(d, fin.settings);
-  const own = isOwn(d);
+  const why = leftOutWhy(d);
   const meta = [
     showDate ? shortDay(d.date) : null,
     CAT[catOf(d)]?.label,
@@ -244,8 +237,8 @@ function TxnCard({ t, fin, pair, onOpen, showDate }) {
         <>
           {meta}
           {(d.sources || []).length > 1 && <span className="fin-tag">SMS + statement</span>}
-          {d.skip && <span className="fin-tag">left out</span>}
-          {d.skip && pair && (
+          {why && !isOwn(d) && <span className="fin-tag">{pair ? 'not counted' : why}</span>}
+          {pair && (
             <span className="fin-pair">
               {pair.data.dir === 'in' ? 'came in from' : 'went on to'} {pair.title} · {shortDay(pair.data.date)}
             </span>
@@ -253,7 +246,7 @@ function TxnCard({ t, fin, pair, onOpen, showDate }) {
         </>
       )}
       onOpen={onOpen}
-      actions={<Amount dir={d.dir} value={value} est={est} muted={own || d.skip} />}
+      actions={<Amount dir={d.dir} value={value} est={est} muted={!!why} />}
     />
   );
 }
@@ -274,8 +267,10 @@ export function TxnSheet({ fin, id, onClose }) {
   const [note, setNote] = useState(t?.data.note || '');
   const [mvr, setMvr] = useState(t?.data.mvr != null ? String(t.data.mvr) : '');
   const [keepRate, setKeepRate] = useState(true);
-  const halves = useMemo(() => (t ? otherHalves(t, fin.txns) : []), [t, fin.txns]);
-  const [also, setAlso] = useState(() => new Set(t?.data.pairWith && halves.some((h) => h.id === t.data.pairWith) ? [t.data.pairWith] : []));
+  // The amount it cancels out with (same amount the other way, close by), and whether both
+  // stay left out — or were counted (passOk keeps the other's id).
+  const partner = t && fin.txns.find((x) => x.id === (t.data.passWith || (typeof t.data.passOk === 'string' ? t.data.passOk : null)));
+  const [cancel, setCancel] = useState(() => !!t && isPassed(t.data));
   const [busy, setBusy] = useState(false);
   if (!t) return null;
   const d = t.data;
@@ -290,7 +285,10 @@ export function TxnSheet({ fin, id, onClose }) {
     setBusy(true);
     try {
       // Saving is looking at it: To check stops asking.
-      let data = { ...d, note: note.trim(), skip, own: own === !!d.ownAuto ? null : own, pairWith: skip && also.size ? [...also][0] : null, checked: true };
+      let data = { ...d, note: note.trim(), skip, own: own === !!d.ownAuto ? null : own, checked: true };
+      // Count both halves (each keeps the other's id), or leave both out again.
+      const pairChanged = partner && cancel !== isPassed(d);
+      if (pairChanged) data.passOk = cancel ? false : partner.id;
       if (mvrChanged) {
         data = { ...data, mvr: Math.round(typed * 100) / 100, mvrSet: true };
         if (keepRate && scope) {
@@ -307,9 +305,7 @@ export function TxnSheet({ fin, id, onClose }) {
       } else {
         fin.repo.update(t.id, { data: catChanged ? { ...data, cat, catSet: true } : data });
       }
-      // Both halves go out (or back in) together.
-      const others = halves.filter((h) => also.has(h.id) || h.data.pairWith === t.id).map((h) => h.id);
-      if (others.length) await setSkip(fin, others, skip, { pairWith: skip ? t.id : null });
+      if (pairChanged) await setPassOk(fin, partner, cancel ? false : t.id);
       onClose();
     } finally {
       setBusy(false);
@@ -376,23 +372,16 @@ export function TxnSheet({ fin, id, onClose }) {
           </Select>
         </Field>
       )}
-      <OptionRow title="Between my accounts" hint={`Money moved to or from yourself: left out of spending and money in.${d.ownWhy && d.own == null ? ` ${isMaybeOwn(d) ? 'Suggested' : 'Marked'}: ${OWN_WHY[d.ownWhy].toLowerCase()}.` : ''}`}
+      <OptionRow title="Between my accounts"
+        hint={`Money moved to or from yourself: not spending, not money in.${d.ownAuto && d.ownWhy && d.own == null ? ` Marked automatically: ${OWN_WHY[d.ownWhy]?.toLowerCase() || 'your name'}.` : ''}`}
         control={<Toggle checked={own} onChange={setOwn} label="Between my accounts" />} />
-      <OptionRow title="Leave out of the summary" hint="Money for someone else, or that only passed through: still listed, not counted."
-        control={<Toggle checked={skip} onChange={setSkipOn} label="Leave out of the summary" />} />
-      {skip && halves.length > 0 && (
-        <div className="fin-halves">
-          <span className="fin-help">The other half too? The same amount {d.dir === 'out' ? 'came back' : 'went out'}:</span>
-          {halves.slice(0, 4).map((h) => (
-            <label key={h.id} className="fin-half">
-              <input type="checkbox" checked={also.has(h.id)}
-                onChange={(e) => setAlso((x) => { const n = new Set(x); if (e.target.checked) n.add(h.id); else n.delete(h.id); return n; })} />
-              <span className="fin-half-name">{h.title}<small>{dayLabel(h.data.date)} · {h.data.account}</small></span>
-              <Amount dir={h.data.dir} value={h.data.mvr} />
-            </label>
-          ))}
-        </div>
+      {partner && !own && (
+        <OptionRow title="Cancels out"
+          hint={`The same amount ${d.dir === 'in' ? 'went out to' : 'came in from'} ${partner.title} (${dayLabel(partner.data.date)}${partner.data.account ? ` · ${partner.data.account}` : ''}), so neither is spending or money in. Turn off to count both.`}
+          control={<Toggle checked={cancel} onChange={setCancel} label="Cancels out" />} />
       )}
+      <OptionRow title="Leave out of the summary" hint="Money for someone else, or that you don't want counted: still listed, not counted."
+        control={<Toggle checked={skip} onChange={setSkipOn} label="Leave out of the summary" />} />
       <Field label="Note">
         <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything to remember — who it was for" />
       </Field>

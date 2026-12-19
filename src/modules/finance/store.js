@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useRepo } from '../../core/db/repo';
 import { planImport, rulesFrom, ownTransfers, ruleKeyOf } from './match';
-import { DEFAULT_RATES, learnedRates } from './money';
+import { DEFAULT_RATES, learnedRates, withPairs } from './money';
 import { merchantKey, amountKey } from './categories';
 
 /**
@@ -21,7 +21,8 @@ const byWhen = (a, b) => `${b.data.date}${b.data.time || ''}`.localeCompare(`${a
 export function useFinance() {
   const repo = useRepo();
   return useMemo(() => {
-    const txns = repo.query({ type: TXN }).sort(byWhen);
+    // Same amount in and out → both cancel out (passWith), worked out fresh every time.
+    const txns = withPairs(repo.query({ type: TXN }).sort(byWhen));
     const subs = repo.query({ type: SUB });
     const ruleRecs = repo.query({ type: RULE });
     const settingsRec = repo.query({ type: SETTINGS })[0] || null;
@@ -170,16 +171,28 @@ export function keepApart(fin, a, b) {
   return saveSettings(fin, { placeApart: [...fin.settings.placeApart, [a, b].sort().join('|')] });
 }
 
+/** One half of a cancelled-out pair: counted (`ok` = the other half's id) or not (false). */
+export function setPassOk(fin, t, ok) {
+  return fin.repo.update(t.id, { data: { ...t.data, passOk: ok } });
+}
+
 /**
- * Money that passed through (in from one person, on to another): both left out of the summary,
- * each pointing at the other so they're shown and put back together. `leave` false = count both,
- * and stop suggesting them.
+ * v1.17: own transfers and same-amount pairs are decided automatically, so what To check and the
+ * transaction screen decided about them before goes: own set by hand, "count both", pairs left
+ * out together, and checked marks. Categories, notes and anything you left out alone stay.
+ * Returns the transactions as written.
  */
-export function passPair(fin, a, b, leave) {
+export async function resetDecisions(fin) {
   const now = new Date().toISOString();
-  const set = (t, other) => ({
-    ...t, updatedAt: now,
-    data: { ...t.data, checked: true, ...(leave ? { skip: true, pairWith: other.id } : { skip: false, pairWith: null, passOk: true }) },
+  const changed = [];
+  const txns = fin.txns.map((t) => {
+    const d = t.data;
+    if (d.own == null && !d.passOk && !d.pairWith && !d.checked) return t;
+    const data = { ...d, own: null, passOk: false, checked: false, pairWith: null, skip: d.pairWith ? false : d.skip };
+    const next = { ...t, data, updatedAt: now };
+    changed.push(next);
+    return next;
   });
-  return fin.repo.bulkWrite([set(a, b), set(b, a)]);
+  if (changed.length) await fin.repo.bulkWrite(changed);
+  return txns;
 }

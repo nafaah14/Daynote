@@ -8,7 +8,7 @@ import Subscriptions from './Subscriptions';
 import ImportPage from './Import';
 import FinanceSettings from './Settings';
 import ToCheck from './ToCheck';
-import { useFinance, TXN, refresh, saveSettings } from './store';
+import { useFinance, TXN, refresh, saveSettings, resetDecisions } from './store';
 import { thisMonth } from './money';
 import { MonthBar } from './ui';
 import { shortDay } from './money';
@@ -20,10 +20,11 @@ import './finance.css';
  * Tab, month and filters live in the URL so Back and a reload keep them.
  */
 /**
- * Bumped when how transactions are worked out changes (v1.16: only your own account is marked
- * as between your accounts, the rest suggested): the stored ones are worked out again once.
+ * Bumped when how transactions are worked out changes: the stored ones are worked out again
+ * once. v1.16: own account marking. v1.17: own transfers marked without asking, same amount in
+ * and out left out — so the earlier To check answers about them are cleared first (calc < 3).
  */
-const CALC = 2;
+const CALC = 3;
 const OPENED = new Date().toISOString();
 
 const TABS = [
@@ -54,7 +55,10 @@ function FinanceScreen() {
     const { repo } = fin;
     if (repo.cloud && (repo.syncing || !(repo.lastSyncedAt > OPENED))) return;
     recalc.current = true;
-    refresh(fin).then(() => saveSettings(fin, { calc: CALC })).catch(() => { recalc.current = false; });
+    const from = fin.settingsRec?.data?.calc ?? 0;
+    (from < 3 ? resetDecisions(fin).then((txns) => refresh(fin, { txns })) : refresh(fin))
+      .then(() => saveSettings(fin, { calc: CALC }))
+      .catch(() => { recalc.current = false; });
   }, [fin]);
 
   // Filters, month and view replace the entry; only Summary → a tab adds one (see pickTab).

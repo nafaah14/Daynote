@@ -12,7 +12,7 @@ import { rateFor, scopeOf } from './money';
  *  3. Anything else → new.
  *
  * Then transfers between your own accounts are marked (both sides seen with your name on them,
- * or a name you gave in Settings) or suggested, and categories are worked out again for
+ * or a name you gave in Settings or seen that way), and categories are worked out again for
  * everything you haven't set by hand.
  */
 
@@ -132,18 +132,17 @@ function isPair(o, i) {
 }
 
 /**
- * Which transfers move money between your own accounts. Only your own account is marked:
+ * Which transfers move money between your own accounts — marked, never asked:
  *  - a pair (left one of your accounts, reached another at that moment) whose two sides carry
  *    the same name — yours, sending to yourself;
- *  - a transfer to or from a name you gave in Settings.
- * Anything else that may be yours is only suggested, with why: a pair whose names differ (it
- * could be a friend's 200 in and another's 200 out), or a name seen on one of your pairs.
- * `notOwn` names are never either. Returns id → reason for marked (`own`) and suggested
- * (`maybe`), and the names learned from pairs (`learned`).
+ *  - a transfer to or from a name you gave in Settings, or a name seen on such a pair (your
+ *    account at another bank, whose statement you didn't import).
+ * A pair whose names differ isn't marked here; it's the same amount in and out, so money.js's
+ * passPairs leaves it out anyway. `notOwn` names are never marked. Returns id → reason, and the
+ * names learned from pairs (`learned`).
  */
 export function ownTransfers(items, settings = {}) {
   const own = new Map();
-  const maybe = new Map();
   const transfers = items.filter((t) => t.data.kind === 'transfer');
   const outs = transfers.filter((t) => t.data.dir === 'out');
   const used = new Set();
@@ -154,20 +153,20 @@ export function ownTransfers(items, settings = {}) {
   transfers.filter((t) => t.data.dir === 'in').forEach((tin) => {
     const pair = outs.find((o) => !used.has(o.id) && isPair(o, tin));
     if (!pair) return;
-    used.add(pair.id);
     const names = [pair.data.party, tin.data.party];
     if (names.some((p) => p && isNever(p))) return;
-    const agree = sameName(names[0], names[1]) || names.some(mine);
-    [pair, tin].forEach((t) => (agree ? own : maybe).set(t.id, agree ? 'pair' : 'pair-names'));
-    if (agree) names.forEach((p) => p && learned.add(p));
+    if (!(sameName(names[0], names[1]) || names.some(mine))) return;
+    used.add(pair.id);
+    [pair, tin].forEach((t) => own.set(t.id, 'pair'));
+    names.forEach((p) => p && learned.add(p));
   });
   transfers.forEach((t) => {
     if (own.has(t.id)) return;
     const p = t.data.party;
-    if (mine(p)) { own.set(t.id, 'name'); maybe.delete(t.id); return; }
-    if (!maybe.has(t.id) && p && !isNever(p) && [...learned].some((n) => sameName(n, p))) maybe.set(t.id, 'learned');
+    if (!p || isNever(p)) return;
+    if (mine(p)) own.set(t.id, 'name');
+    else if ([...learned].some((n) => sameName(n, p))) own.set(t.id, 'learned');
   });
-  own.maybe = maybe;
   own.learned = [...learned];
   return own;
 }
@@ -223,7 +222,7 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
   pool.forEach((p, i) => {
     const id = p.id || `new${i}`;
     const ownAuto = own.has(id);
-    const ownWhy = own.get(id) || own.maybe.get(id) || null;
+    const ownWhy = own.get(id) || null;
     const title = p.stored && p.title ? p.title : placeName(p.data.party, settings);
     const cat = p.data.catSet ? p.data.cat : autoCategory({ ...p.data, title }, rules);
     if (ownAuto !== !!p.data.ownAuto || ownWhy !== (p.data.ownWhy ?? null) || cat !== p.data.cat) {

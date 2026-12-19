@@ -78,8 +78,15 @@ export function mvrOf(d, settings) {
 export const isOwn = (d) => (d.own ?? d.ownAuto) === true;
 /** The category to show and count under. */
 export const catOf = (d) => (isOwn(d) ? 'own' : d.cat || 'other');
-/** Counted in the month's figures: not between your own accounts, not left out by you. */
-export const counts = (d) => !isOwn(d) && !d.skip;
+/** Matched with the same amount the other way (withPairs), and you haven't said to count it. */
+export const isPassed = (d) => !!d.passWith && !d.passOk && !isOwn(d);
+/**
+ * Counted in the figures: money that really left (spending) or really came (money in). Not
+ * between your own accounts, not cancelled out by the same amount the other way, not left out by you.
+ */
+export const counts = (d) => !isOwn(d) && !d.skip && !isPassed(d);
+/** Why a transaction isn't counted, in a word or two (null when it is). */
+export const leftOutWhy = (d) => (isOwn(d) ? 'between your accounts' : d.skip ? 'left out' : isPassed(d) ? (d.dir === 'in' ? 'went straight out' : 'came straight back in') : null);
 
 export const monthOf = (iso) => (iso || '').slice(0, 7);
 export const thisMonth = () => {
@@ -128,9 +135,16 @@ export function monthSummary(txns, period, settings) {
   const byCat = new Map();
   const byMerchant = new Map();
   const buckets = Array.from({ length: year ? 12 : daysIn(period) }, () => 0);
+  // Not counted, for the summary's note: moved between your accounts, cancelled out in pairs.
+  const moved = { in: 0, out: 0 };
+  let passed = 0;
   inside.forEach((t) => {
     const d = t.data;
-    if (!counts(d)) return;
+    if (!counts(d)) {
+      if (isOwn(d)) moved[d.dir === 'in' ? 'in' : 'out'] += mvrOf(d, settings).value;
+      else if (isPassed(d) && d.dir === 'in') passed += d.mvr;
+      return;
+    }
     const { value, est } = mvrOf(d, settings);
     if (d.dir === 'in') { income += value; return; }
     spent += value;
@@ -150,47 +164,45 @@ export function monthSummary(txns, period, settings) {
   const current = year ? Number(period) === today.getFullYear() : period === thisMonth();
   const elapsed = current ? (year ? today.getMonth() + 1 : today.getDate()) : buckets.length;
   return {
-    period, year, spent, income, net: income - spent, estimated, count: inside.filter((t) => counts(t.data)).length,
+    period, year, spent, income, net: income - spent, estimated, moved: Math.max(moved.in, moved.out), passed, count: inside.filter((t) => counts(t.data)).length,
     cats, merchants, buckets, daily: buckets, perUnit: elapsed ? spent / elapsed : 0, perDay: elapsed ? spent / elapsed : 0, current,
   };
-}
-
-/**
- * The running balance: what came in less what went out, counted from your first transaction and
- * carried from month to month — not your bank balance (savings and what was there before you
- * started aren't in it). `brought` is from before the period, `change` the period's own,
- * `carried` what goes on to the next. Own transfers and left-out ones don't count.
- */
-export function runningBalance(txns, period, settings) {
-  const start = isYear(period) ? `${period}-01-01` : `${period}-01`;
-  const end = `${period}${isYear(period) ? '-12-31' : '-31'}`;
-  let brought = 0;
-  let change = 0;
-  txns.forEach((t) => {
-    const d = t.data;
-    if (!counts(d) || !d.date || d.date > end) return;
-    const v = mvrOf(d, settings).value * (d.dir === 'in' ? 1 : -1);
-    if (d.date < start) brought += v; else change += v;
-  });
-  return { brought, change, carried: brought + change };
 }
 
 /**
  * Latest known balance of each account. Statement rows carry the running balance in the bank's
  * own order (by the day it booked them, then the row), which isn't the order they were made.
  */
-export function balances(txns) {
+export function balances(txns, until = null) {
   const by = new Map();
   txns.forEach((t) => {
     const d = t.data;
     if (d.balance == null || !d.account || !(d.sources || []).includes('statement')) return;
     const day = d.book || d.statementDate || d.date;
+    if (until && day > until) return;
     const cur = by.get(d.account);
     if (!cur || day > cur.day || (day === cur.day && (d.seq ?? 0) > cur.seq)) {
       by.set(d.account, { account: d.account, bank: d.bank, balance: d.balance, day, seq: d.seq ?? 0 });
     }
   });
   return [...by.values()].sort((a, b) => a.account.localeCompare(b.account));
+}
+
+/** The last day of a period ('2026-12' → '2026-12-31', '2026' → '2026-12-31'). */
+export const periodEnd = (p) => (isYear(p) ? `${p}-12-31` : `${p}-${String(daysIn(p)).padStart(2, '0')}`);
+
+/**
+ * What your accounts held at the end of the period, from the statements' running balance (so
+ * it matches the bank), and at the end of the one before. Accounts with no statement row by
+ * then aren't in it. Null when no statement has a balance.
+ */
+export function bankBalance(txns, period) {
+  const end = balances(txns, periodEnd(period));
+  if (!end.length) return null;
+  const before = balances(txns, periodEnd(shiftMonth(period, -1)));
+  const sum = (l) => l.reduce((n, a) => n + a.balance, 0);
+  const asOf = end.reduce((m, a) => (a.day > m ? a.day : m), '');
+  return { total: sum(end), change: before.length ? sum(end) - sum(before) : null, accounts: end, asOf };
 }
 
 /* --------------------------- subscriptions ------------------------------ */
@@ -280,45 +292,54 @@ const DAY_MS = 86400000;
 const gapDays = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / DAY_MS;
 
 /**
- * The other half of a transaction: the same amount the other way within a month — what someone
- * paid you back, or what went on after it came in. Closest day first.
+ * Money in and the same amount out that cancel out: how far apart (days) they may be — the
+ * same or the next day for any amount, a few days for bigger ones.
  */
-export function otherHalves(t, txns) {
-  const d = t.data;
-  if (d.mvr == null) return [];
-  return txns
-    .filter((x) => x.id !== t.id && x.data.dir !== d.dir && !isOwn(x.data) && x.data.mvr != null
-      && Math.abs(x.data.mvr - d.mvr) <= 0.01 && gapDays(x.data.date, d.date) <= 31)
-    .sort((a, b) => gapDays(a.data.date, d.date) - gapDays(b.data.date, d.date));
-}
-
-/** How far apart (days) money in and the same amount out may be to look like it passed through. */
 export const PASS_DAYS = 3;
-export const PASS_MIN = 500;
+export const PASS_NEAR = 1;
+export const PASS_BIG = 1000;
 
 /**
- * Money that only passed through: the same amount came in (from one person) and went out (to
- * another, from any of your accounts) within a few days, both still counted and not marked as
- * fine. Closest pairs first, one pair per transaction. Without `period`, across everything.
+ * Pair money in with the same amount going out (from any of your accounts, to anyone), so
+ * neither counts: 50,000 in and 50,000 out is neither income nor spending. Not your own
+ * transfers (already left out), not ones you left out or said to count. Closest first (then
+ * across two accounts before within one), one pair per transaction.
+ * Returns id → the other half's id.
  */
-export function passThroughs(txns, period = null) {
-  const pool = txns.filter((t) => (!period || inPeriod(t.data.date, period)) && counts(t.data)
-    && !t.data.passOk && t.data.mvr != null && t.data.mvr >= PASS_MIN);
-  const outs = pool.filter((t) => t.data.dir === 'out');
+export function passPairs(txns) {
+  const ok = (t) => t.data.mvr != null && t.data.mvr > 0 && !isOwn(t.data) && !t.data.skip && !t.data.passOk;
+  const outs = new Map();
+  txns.forEach((t) => {
+    if (t.data.dir !== 'out' || !ok(t)) return;
+    const k = t.data.mvr.toFixed(2);
+    outs.set(k, [...(outs.get(k) || []), t]);
+  });
   const cands = [];
-  pool.filter((t) => t.data.dir === 'in').forEach((tin) => {
-    outs.forEach((o) => {
+  txns.forEach((tin) => {
+    if (tin.data.dir !== 'in' || !ok(tin)) return;
+    (outs.get(tin.data.mvr.toFixed(2)) || []).forEach((o) => {
       const gap = gapDays(o.data.date, tin.data.date);
-      if (Math.abs(o.data.mvr - tin.data.mvr) <= 0.01 && gap <= PASS_DAYS) cands.push({ in: tin, out: o, gap });
+      if (gap <= PASS_NEAR || (gap <= PASS_DAYS && tin.data.mvr >= PASS_BIG)) {
+        cands.push({ a: tin, b: o, gap, same: tin.data.account === o.data.account ? 1 : 0 });
+      }
     });
   });
-  const used = new Set();
-  return cands
-    .sort((a, b) => a.gap - b.gap || b.in.data.date.localeCompare(a.in.data.date))
-    .filter((c) => {
-      if (used.has(c.in.id) || used.has(c.out.id)) return false;
-      used.add(c.in.id); used.add(c.out.id);
-      return true;
-    })
-    .sort((a, b) => b.in.data.date.localeCompare(a.in.data.date));
+  const pairs = new Map();
+  cands
+    .sort((x, y) => x.gap - y.gap || x.same - y.same)
+    .forEach(({ a, b }) => {
+      if (pairs.has(a.id) || pairs.has(b.id)) return;
+      pairs.set(a.id, b.id);
+      pairs.set(b.id, a.id);
+    });
+  return pairs;
+}
+
+/** The transactions with `passWith` worked out (never trusted from storage). */
+export function withPairs(txns) {
+  const pairs = passPairs(txns);
+  return txns.map((t) => {
+    const w = pairs.get(t.id) || null;
+    return (t.data.passWith ?? null) === w ? t : { ...t, data: { ...t.data, passWith: w } };
+  });
 }

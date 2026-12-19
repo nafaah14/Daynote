@@ -4,8 +4,8 @@ import { ArrowDownLeft, ArrowUpRight, Landmark, Repeat, Upload, Info, ListChecks
 import { Card, EmptyState, Button } from '../../core/ui/components';
 import { CAT } from './categories';
 import {
-  monthSummary, shiftMonth, monthLabel, fmt, fmtShort, balances, nextRenewal, subMvr, subPerMonth,
-  shortDay, chargesFor, subScope, runningBalance,
+  monthSummary, shiftMonth, monthLabel, fmt, fmtShort, nextRenewal, subMvr, subPerMonth,
+  shortDay, chargesFor, subScope, bankBalance,
 } from './money';
 import { toCheck } from './review';
 import { CatBadge } from './ui';
@@ -20,8 +20,9 @@ export default function Overview({ fin, month, go }) {
   const nav = useNavigate();
   const s = useMemo(() => monthSummary(fin.txns, month, fin.settings), [fin, month]);
   const prev = useMemo(() => monthSummary(fin.txns, shiftMonth(month, -1), fin.settings), [fin, month]);
-  const accounts = useMemo(() => balances(fin.txns), [fin]);
-  const bal = useMemo(() => runningBalance(fin.txns, month, fin.settings), [fin, month]);
+  const bal = useMemo(() => bankBalance(fin.txns, month), [fin, month]);
+  // Each account as it stood at the end of the period (now, for this one).
+  const accounts = bal?.accounts || [];
   const check = useMemo(() => toCheck(fin), [fin]);
 
   if (!fin.txns.length) {
@@ -58,16 +59,31 @@ export default function Overview({ fin, month, go }) {
         <div className="fin-hero-stats">
           <Stat label="Money in" value={s.income} tone="in" />
           <Stat label={`${s.year ? 'A month' : 'A day'}${s.current ? ' so far' : ''}`} value={s.perUnit} />
-          <Stat label="Balance" value={bal.carried} tone={bal.carried >= 0 ? 'in' : 'out'} signed />
+          {bal && <Stat label="In your accounts" value={bal.total} />}
         </div>
-        <p className="fin-note fin-carry">
-          <Info size={13} />
-          <span>
-            Balance is money in less money out, carried from month to month since your first import
-            {bal.brought ? <>: <strong>{sign(bal.brought)}</strong> brought forward, <strong>{sign(bal.change)}</strong> this {s.year ? 'year' : 'month'}</> : ''}.
-            Not your bank balance — savings and what you had before aren't in it.
-          </span>
-        </p>
+        {bal && (
+          <p className="fin-note fin-carry">
+            <Info size={13} />
+            <span>
+              {s.current ? 'In your accounts now' : `At the end of ${s.year ? month : monthLabel(month, { month: 'long' })}`}, from your statements
+              {bal.asOf ? ` (to ${shortDay(bal.asOf)})` : ''}
+              {bal.change != null && bal.change !== 0 ? <>: <strong>{sign(bal.change)}</strong> on {prevName}</> : ''}.
+            </span>
+          </p>
+        )}
+        {(s.moved > 0 || s.passed > 0) && (
+          <p className="fin-note">
+            <Info size={13} />
+            <span>
+              Not counted:{' '}
+              {[
+                s.moved > 0 && `MVR ${fmtShort(s.moved)} moved between your accounts`,
+                s.passed > 0 && `MVR ${fmtShort(s.passed)} that came in and went straight out`,
+              ].filter(Boolean).join(' and ')}.{' '}
+              <button type="button" className="fin-link" onClick={() => go('transactions', { cat: 'skip' })}>See them</button>
+            </span>
+          </p>
+        )}
         {s.estimated > 0 && (
           <p className="fin-note"><Info size={13} /> Includes MVR {fmt(s.estimated)} worked out from SMS in other currencies, until the statement shows what was charged.</p>
         )}
@@ -78,8 +94,6 @@ export default function Overview({ fin, month, go }) {
           <p>
             <strong><ListChecks size={15} /> {check.total} to check:</strong>
             {[
-              check.own.length && `${check.own.length} transfer${check.own.length > 1 ? 's' : ''} that may be between your accounts`,
-              check.passing.length && `${check.passing.length} that may have passed through`,
               check.big.length && `${check.big.length} over MVR ${fin.settings.reviewOver.toLocaleString('en-US')}`,
               check.places.length && `${check.places.length} place${check.places.length > 1 ? 's' : ''} that look${check.places.length > 1 ? '' : 's'} the same`,
             ].filter(Boolean).join(' · ')}

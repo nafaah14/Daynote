@@ -111,10 +111,10 @@ export default function FinanceSettings({ fin, onClose }) {
       )}
 
       <h3 className="fin-set-h">Your own accounts</h3>
-      <p className="fin-help">Transfers to or from these names are money moved between your accounts — not spending, not money in. Other transfers that may be yours are only suggested, under To check.</p>
+      <p className="fin-help">Transfers to or from these names are money moved between your accounts — not spending, not money in. Found on their own too: the same amount leaving one of your accounts and reaching another, with your name on both. Any amount that came in and went straight out (or the other way) is left out as well.</p>
       {learnedNames.length > 0 && (
         <div className="fin-learned">
-          <span className="fin-help">Seen on transfers leaving one account and reaching another (transfers with them are suggested; add them below to mark them):</span>
+          <span className="fin-help">Seen on transfers between your accounts, so transfers with them are left out (× if one isn't you):</span>
           <span className="fin-chips">
             {learnedNames.map((n) => (
               <span key={n} className="fin-chip">

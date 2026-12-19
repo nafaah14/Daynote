@@ -3,7 +3,7 @@ import { readStatement, readSms, readSmsText, splitMessages, dayFirst } from '..
 import { planImport, ownTransfers, recategorise, rulesFrom, sameName } from '../match';
 import { placeSuggestions, toCheck } from '../review';
 import { displayName, autoCategory, merchantKey } from '../categories';
-import { monthSummary, learnedRates, nextRenewal, subMvr, chargesFor, suggestions, balances, rateFor, mvrOf, otherHalves, passThroughs, subScope, runningBalance } from '../money';
+import { monthSummary, learnedRates, nextRenewal, subMvr, chargesFor, suggestions, balances, rateFor, mvrOf, passPairs, withPairs, subScope, bankBalance, counts } from '../money';
 
 // Made-up rows in the banks' own layouts (never real statements).
 const MIB = `"POSTED DATE","VALUE DATE","TRANSACTION TYPE",REFERENCE,DESCRIPTION,AMOUNT,"RUNNING BALANCE"
@@ -137,7 +137,7 @@ describe('importing without doubles', () => {
     expect(ownTransfers([t('a', 'out', 'A', '15:17', 'Friend One'), t('b', 'in', 'B', '11:22', 'Friend Two')]).size).toBe(0);
   });
 
-  it('marks a pair with your name on both sides; only suggests one whose names differ or a learned name', () => {
+  it('marks a pair with your name on both sides and that name elsewhere; never a pair whose names differ', () => {
     const t = (id, dir, account, time, party, mvr = 3000) => ({ id, data: { kind: 'transfer', type: 'Favara', dir, account, party, mvr, date: '2026-12-10', time } });
     const own = ownTransfers([
       t('a', 'out', 'A', '17:41', 'TEST.OWNER'), t('b', 'in', 'B', '17:41', 'Test Owner'),
@@ -145,12 +145,11 @@ describe('importing without doubles', () => {
       t('e', 'out', 'A', '09:00', 'Friend One', 500), t('f', 'in', 'B', '09:02', 'Friend Two', 500),
       t('g', 'out', 'B', '21:00', 'Test Owner Moosa', 900),
     ]);
-    expect([...own.keys()].sort()).toEqual(['a', 'b']);
-    expect(Object.fromEntries(own.maybe)).toEqual({ c: 'learned', e: 'pair-names', f: 'pair-names' });
+    expect(Object.fromEntries(own)).toEqual({ a: 'pair', b: 'pair', c: 'learned' });
     expect(own.learned).toEqual(['TEST.OWNER', 'Test Owner']);
-    // Not yours: never marked or suggested.
+    // Not yours: never marked.
     const never = ownTransfers([t('a', 'out', 'A', '17:41', 'TEST.OWNER'), t('b', 'in', 'B', '17:41', 'Test Owner')], { notOwn: ['Test Owner'] });
-    expect(never.size + never.maybe.size).toBe(0);
+    expect(never.size).toBe(0);
   });
 
   it('marks transfers with a name from Settings, word for word', () => {
@@ -194,32 +193,33 @@ describe('places and checking', () => {
     expect(plan.create[0].title).toBe('Peoples Choice');
   });
 
-  it('asks about big amounts both ways and own transfers until checked', () => {
+  it('asks only about big amounts still counted, until checked', () => {
     const fin = {
       settings: { reviewOver: 5000, rates: {} },
       txns: [
         rec('a', 'Car Dealer', { mvr: 8000 }),
         rec('b', 'Salary', { mvr: 20000, dir: 'in' }),
         rec('c', 'Me', { mvr: 9000, kind: 'transfer', ownAuto: true, ownWhy: 'pair' }),
-        rec('d', 'Friend', { mvr: 300, kind: 'transfer', ownWhy: 'learned' }),
+        rec('d', 'Passed', { mvr: 50000, dir: 'in', passWith: 'x' }),
         rec('e', 'Big But Checked', { mvr: 9000, checked: true }),
         rec('f', 'Coffee', { mvr: 40 }),
       ],
     };
     const c = toCheck(fin);
     expect(c.big.map((t) => t.id)).toEqual(['a', 'b']);
-    expect(c.own.map((t) => t.id)).toEqual(['c', 'd']);
+    expect(c.total).toBe(2);
   });
 
-  it('carries the balance from month to month', () => {
+  it("gives what the accounts held at the end of a month, from the statements", () => {
+    const st = (id, account, date, balance, seq = 0) => rec(id, id, { account, date, balance, seq, sources: ['statement'] });
     const ts = [
-      rec('a', 'Pay', { dir: 'in', mvr: 1000, date: '2026-10-28' }),
-      rec('b', 'Shop', { mvr: 300, date: '2026-11-03' }),
-      rec('c', 'Me', { mvr: 500, date: '2026-11-04', ownAuto: true }),
-      rec('d', 'Shop', { mvr: 200, date: '2026-12-01' }),
+      st('a', 'MIB', '2026-11-10', 9000), st('b', 'MIB', '2026-11-28', 8000, 1), st('c', 'BML', '2026-11-20', 1000),
+      st('d', 'MIB', '2026-12-04', 7000), st('e', 'BML', '2026-12-20', 3000),
     ];
-    expect(runningBalance(ts, '2026-11', {})).toEqual({ brought: 1000, change: -300, carried: 700 });
-    expect(runningBalance(ts, '2026-12', {})).toEqual({ brought: 700, change: -200, carried: 500 });
+    expect(bankBalance(ts, '2026-11')).toMatchObject({ total: 9000, change: null, asOf: '2026-11-28' });
+    expect(bankBalance(ts, '2026-12')).toMatchObject({ total: 10000, change: 1000 });
+    expect(bankBalance(ts, '2026')).toMatchObject({ total: 10000 });
+    expect(bankBalance(ts, '2026-10')).toBe(null);
   });
 });
 
@@ -316,22 +316,34 @@ describe('a year, and money for others', () => {
     expect(s.buckets[0]).toBe(100);
     expect(s.buckets[11]).toBe(50);
   });
-  it('finds the other half of a payment made for someone', () => {
-    const paid = t('paid', 'out', 450, '2026-12-01');
-    const all = [paid, t('back', 'in', 450, '2026-12-09'), t('far', 'in', 450, '2027-02-01'), t('other', 'in', 451, '2026-12-02')];
-    expect(otherHalves(paid, all).map((x) => x.id)).toEqual(['back']);
+  it('cancels out money in and the same amount out, close by: neither is spending or money in', () => {
+    const all = [
+      t('in', 'in', 54050, '2026-12-09'), t('out', 'out', 54050, '2026-12-09', 'B'),
+      t('small', 'in', 200, '2026-12-09'), t('small2', 'out', 200, '2026-12-10'),
+      t('coffee', 'out', 80, '2026-12-09'), t('pay', 'in', 15000, '2026-12-01'),
+      t('own', 'out', 3000, '2026-12-05', 'A', { ownAuto: true }), t('own2', 'in', 3000, '2026-12-05', 'B'),
+    ];
+    const ps = passPairs(all);
+    expect(Object.fromEntries(ps)).toEqual({ in: 'out', out: 'in', small: 'small2', small2: 'small' });
+    const s = monthSummary(withPairs(all), '2026-12', {});
+    expect(s.spent).toBe(80);
+    expect(s.income).toBe(15000 + 3000);
+    expect(s.passed).toBe(54250);
+    expect(s.moved).toBe(3000);
+    // Counted by you: both halves count again.
+    all[0].data.passOk = 'out';
+    all[1].data.passOk = 'in';
+    expect(passPairs(all).has('in')).toBe(false);
+    expect(withPairs(all).filter((x) => counts(x.data)).map((x) => x.id)).toContain('out');
   });
-  it('spots money passing through: in from one person, on to another within a few days', () => {
-    const all = [t('in', 'in', 54050, '2026-12-09'), t('out', 'out', 54050, '2026-12-09'), t('small', 'in', 200, '2026-12-09'), t('small2', 'out', 200, '2026-12-09')];
-    expect(passThroughs(all, '2026-12').map((p) => [p.in.id, p.out.id])).toEqual([['in', 'out']]);
-    all[0].data.passOk = true;
-    expect(passThroughs(all, '2026-12')).toEqual([]);
-    // Another account, two days later, to someone else; the closest pair wins.
+  it('pairs a small amount only within a day, a big one within a few, the closest first', () => {
+    const small = [t('i', 'in', 300, '2026-11-12'), t('o', 'out', 300, '2026-11-14')];
+    expect(passPairs(small).size).toBe(0);
     const more = [
       t('in2', 'in', 23000, '2026-11-12', 'MIB'), t('far', 'out', 23000, '2026-11-20', 'BML'),
       t('out2', 'out', 23000, '2026-11-14', 'BML'), t('late', 'out', 23000, '2026-11-15', 'MIB'),
     ];
-    expect(passThroughs(more).map((p) => [p.in.id, p.out.id])).toEqual([['in2', 'out2']]);
+    expect(passPairs(more).get('in2')).toBe('out2');
   });
 });
 
