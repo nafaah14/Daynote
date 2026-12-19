@@ -117,8 +117,15 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-subs-total span { font-size: 13px; font-weight: 500; color: var(--muted); }
 
 /* Transactions */
-.fin-filters { display: grid; grid-template-columns: 1fr; gap: var(--sp-2); margin-bottom: var(--sp-3); }
-@media (min-width: 640px) { .fin-filters { grid-template-columns: 1fr 200px auto; } }
+/* Search across the top, the pickers two to a row (one left over takes the row); in one row on a wide screen. */
+.fin-filters { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.fin-filters > .fin-search { grid-column: 1 / -1; }
+.fin-filters > :last-child:nth-child(even) { grid-column: 1 / -1; }
+.fin-filters > * { min-width: 0; }
+@media (min-width: 900px) {
+  .fin-filters { grid-template-columns: minmax(220px, 1fr); grid-auto-flow: column; grid-auto-columns: minmax(150px, 200px); }
+  .fin-filters > .fin-search, .fin-filters > :last-child:nth-child(even) { grid-column: auto; }
+}
 .fin-search {
   display: flex; align-items: center; gap: 8px; padding: 0 10px; min-height: 40px;
   border: 1px solid var(--rule-strong); border-radius: var(--r); background: var(--card); color: var(--muted);
@@ -239,3 +246,32 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-view .segment { padding: 6px 8px; }
 @media (min-width: 640px) { .fin-view { display: inline-grid; } .fin-view .segment { padding: 6px 16px; } }
 .fin-flat { margin-bottom: var(--sp-4); }
+
+/* To check (Review.jsx) */
+.fin-check-top { display: grid; gap: 4px; margin-bottom: var(--sp-3); }
+.fin-check-top .fin-back { justify-self: start; }
+.fin-check-title-h { margin: 0; font-size: 20px; font-weight: 650; }
+.fin-check-help { margin: -2px 2px var(--sp-2); }
+.fin-checks { display: grid; gap: 8px; }
+.fin-check { display: grid; gap: 6px; padding: 6px 12px 10px; border-radius: 16px; background: var(--card); box-shadow: var(--shadow); }
+.fin-check-main {
+  display: flex; align-items: flex-start; gap: 10px; padding: 6px 0 0; border: none; background: none;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.fin-check-main .fin-cat-badge { margin-top: 2px; }
+.fin-check-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fin-check-name { font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+.fin-check-meta { font-size: 12.5px; color: var(--muted); }
+.fin-check-why { font-size: 12.5px; color: var(--ink-2); }
+.fin-check-acts { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 46px; }
+.fin-check-places { display: grid; gap: 2px; padding-top: 6px; font-size: 15px; font-weight: 500; }
+.fin-check-places small { font-weight: 500; color: var(--muted); font-size: 12px; }
+.fin-check-places + .fin-check-acts { padding-left: 0; }
+.fin-more { justify-self: start; padding: 4px 2px; }
+.fin-tocheck strong { display: inline-flex; align-items: center; gap: 5px; }
+.fin-carry { align-items: flex-start; }
+.fin-carry strong { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+@media (max-width: 480px) { .fin-check-acts { padding-left: 0; } }
+.fin-pair { flex-basis: 100%; font-size: 12px; color: var(--muted); }
+.fin-check-pair { gap: 2px; }
+.fin-check-pair .fin-check-acts { margin-top: 6px; }

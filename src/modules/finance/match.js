@@ -1,4 +1,4 @@
-import { amountKey, displayName, autoCategory, words, merchantKey } from './categories';
+import { amountKey, autoCategory, words, merchantKey, placeName } from './categories';
 import { rateFor, scopeOf } from './money';
 
 /**
@@ -11,8 +11,9 @@ import { rateFor, scopeOf } from './money';
  *     The SMS's day and time win (they're when you paid); the statement's MVR amount wins.
  *  3. Anything else → new.
  *
- * Then transfers between your own accounts are marked (both sides seen, or your own name),
- * and categories are worked out again for everything you haven't set by hand.
+ * Then transfers between your own accounts are marked (both sides seen with your name on them,
+ * or a name you gave in Settings) or suggested, and categories are worked out again for
+ * everything you haven't set by hand.
  */
 
 const DAY = 86400000;
@@ -30,8 +31,8 @@ const STOP = new Set(['VISA', 'MASTERCARD', 'PVT', 'LTD', 'PTE', 'INC', 'LLC', '
 export const merchantTokens = (s) => new Set(words(s).trim().split(' ').filter((w) => w.length >= 3 && !/^\d+[A-Z]?$/.test(w) && !STOP.has(w)));
 
 const sameMerchant = (a, b) => {
-  const ta = merchantTokens(`${a.party} ${displayName(a.party)}`);
-  const tb = merchantTokens(`${b.party} ${displayName(b.party)}`);
+  const ta = merchantTokens(`${a.party} ${placeName(a.party)}`);
+  const tb = merchantTokens(`${b.party} ${placeName(b.party)}`);
   for (const w of ta) if (tb.has(w)) return true;
   return false;
 };
@@ -92,6 +93,29 @@ const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
 const minutes = (t) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : null);
 const instant = (t) => /favara|ips/i.test(t.data.type || '');
 
+/** A person's name as words, without numbers: "A.NAFAAH 7712" → ['A', 'NAFAAH']. */
+const nameWords = (s) => words(s).trim().split(' ').filter((w) => w && !/\d/.test(w));
+
+/**
+ * Do two names written by banks belong to one person? Word for word, in any order: the same
+ * word, an initial for it (A. for Ahmed) or a cut-off end (MOHA for MOHAMED). "Ahmed Ali" and
+ * "Ahmed Ali Moosa" are not the same — a relative's account isn't yours.
+ */
+export function sameName(a, b) {
+  const x = nameWords(a);
+  const y = nameWords(b);
+  if (!x.length || x.length !== y.length || normName(a).length < 4) return false;
+  const left = [...y];
+  return x.every((w) => {
+    const i = left.findIndex((v) => v === w
+      || (w.length === 1 && v[0] === w) || (v.length === 1 && w[0] === v)
+      || (Math.min(v.length, w.length) >= 3 && (v.startsWith(w) || w.startsWith(v))));
+    if (i < 0) return false;
+    left.splice(i, 1);
+    return true;
+  });
+}
+
 /**
  * Two transfers are one move between your accounts when the same amount leaves one account
  * and reaches another at the same moment: within 30 minutes when both sides have a time, else
@@ -108,32 +132,43 @@ function isPair(o, i) {
 }
 
 /**
- * Which transactions move money between your own accounts: id → true. Pairs first; the names
- * on a pair's two sides are yours (money you sent yourself), so with your own names from
- * Settings they mark the transfers whose other side isn't imported. `notOwn` names are never.
- * Returns the map and the names it learned.
+ * Which transfers move money between your own accounts. Only your own account is marked:
+ *  - a pair (left one of your accounts, reached another at that moment) whose two sides carry
+ *    the same name — yours, sending to yourself;
+ *  - a transfer to or from a name you gave in Settings.
+ * Anything else that may be yours is only suggested, with why: a pair whose names differ (it
+ * could be a friend's 200 in and another's 200 out), or a name seen on one of your pairs.
+ * `notOwn` names are never either. Returns id → reason for marked (`own`) and suggested
+ * (`maybe`), and the names learned from pairs (`learned`).
  */
 export function ownTransfers(items, settings = {}) {
   const own = new Map();
+  const maybe = new Map();
   const transfers = items.filter((t) => t.data.kind === 'transfer');
   const outs = transfers.filter((t) => t.data.dir === 'out');
   const used = new Set();
   const learned = new Set();
+  const never = (settings.notOwn || []);
+  const isNever = (p) => never.some((n) => normName(n) === normName(p) || sameName(n, p));
+  const mine = (p) => p && !isNever(p) && (settings.ownNames || []).some((n) => sameName(n, p));
   transfers.filter((t) => t.data.dir === 'in').forEach((tin) => {
     const pair = outs.find((o) => !used.has(o.id) && isPair(o, tin));
     if (!pair) return;
     used.add(pair.id);
-    own.set(pair.id, true);
-    own.set(tin.id, true);
-    [pair.data.party, tin.data.party].forEach((p) => p && learned.add(p));
+    const names = [pair.data.party, tin.data.party];
+    if (names.some((p) => p && isNever(p))) return;
+    const agree = sameName(names[0], names[1]) || names.some(mine);
+    [pair, tin].forEach((t) => (agree ? own : maybe).set(t.id, agree ? 'pair' : 'pair-names'));
+    if (agree) names.forEach((p) => p && learned.add(p));
   });
-  const never = new Set((settings.notOwn || []).map(normName));
-  const names = [...(settings.ownNames || []), ...learned].map(normName).filter((n) => n.length >= 4 && !never.has(n));
   transfers.forEach((t) => {
-    const p = normName(t.data.party);
-    if (p && !never.has(p) && names.some((n) => p === n || p.includes(n) || n.includes(p))) own.set(t.id, true);
+    if (own.has(t.id)) return;
+    const p = t.data.party;
+    if (mine(p)) { own.set(t.id, 'name'); maybe.delete(t.id); return; }
+    if (!maybe.has(t.id) && p && !isNever(p) && [...learned].some((n) => sameName(n, p))) maybe.set(t.id, 'learned');
   });
-  own.learned = [...learned].filter((n) => !never.has(normName(n)));
+  own.maybe = maybe;
+  own.learned = [...learned];
   return own;
 }
 
@@ -141,9 +176,8 @@ export function ownTransfers(items, settings = {}) {
  * Rules you made from a transaction: merchant key → category, or for one amount only
  * ("key@12000" — rent and the electricity bill both paid to STELCO).
  */
-export const rulesFrom = (ruleRecords) => Object.fromEntries(ruleRecords.map((r) => [
-  r.data.amount != null ? amountKey(r.data.key, r.data.amount) : r.data.key, r.data.cat,
-]));
+export const ruleKeyOf = (r) => (r.data.amount != null ? amountKey(merchantKey(r.data.key), r.data.amount) : merchantKey(r.data.key));
+export const rulesFrom = (ruleRecords) => Object.fromEntries(ruleRecords.map((r) => [ruleKeyOf(r), r.data.cat]));
 
 /**
  * The plan for an import, without writing anything.
@@ -180,18 +214,20 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
         return;
       }
     }
-    pool.push({ id: null, title: displayName(r.party), data: fromRow(r), stored: false, changed: true });
+    pool.push({ id: null, title: placeName(r.party, settings), data: fromRow(r), stored: false, changed: true });
     fresh++;
   });
 
   // Own transfers and categories, across everything (a new row can pair with an old one).
   const own = ownTransfers(pool.map((p, i) => ({ id: p.id || `new${i}`, data: p.data })), settings);
   pool.forEach((p, i) => {
-    const ownAuto = own.has(p.id || `new${i}`);
-    const title = p.stored && p.title ? p.title : displayName(p.data.party);
+    const id = p.id || `new${i}`;
+    const ownAuto = own.has(id);
+    const ownWhy = own.get(id) || own.maybe.get(id) || null;
+    const title = p.stored && p.title ? p.title : placeName(p.data.party, settings);
     const cat = p.data.catSet ? p.data.cat : autoCategory({ ...p.data, title }, rules);
-    if (ownAuto !== !!p.data.ownAuto || cat !== p.data.cat) {
-      p.data = { ...p.data, ownAuto, cat };
+    if (ownAuto !== !!p.data.ownAuto || ownWhy !== (p.data.ownWhy ?? null) || cat !== p.data.cat) {
+      p.data = { ...p.data, ownAuto, ownWhy, cat };
       p.changed = true;
     }
     p.title = title;

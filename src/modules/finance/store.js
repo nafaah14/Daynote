@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useRepo } from '../../core/db/repo';
-import { planImport, rulesFrom, ownTransfers } from './match';
+import { planImport, rulesFrom, ownTransfers, ruleKeyOf } from './match';
 import { DEFAULT_RATES, learnedRates } from './money';
 import { merchantKey, amountKey } from './categories';
 
@@ -33,6 +33,11 @@ export function useFinance() {
       notOwn: s.notOwn || [],
       cards: s.cards || {},
       rateBy: s.rateBy || {},
+      // Ask to check anything this big (MVR) after an import; 0 = never.
+      reviewOver: s.reviewOver ?? 5000,
+      // Places you joined: key → the name they go under; pairs you said aren't one place.
+      placeAlias: s.placeAlias || {},
+      placeApart: s.placeApart || [],
       learned: learnedRates(txns),
     };
     // Deleted transactions are kept (soft delete): listed to restore, and a statement that has them
@@ -123,7 +128,7 @@ export function setRule(fin, title, cat, amount = null) {
   const key = merchantKey(title);
   const amt = amount != null ? Math.round(amount * 100) / 100 : null;
   const ruleKey = amt != null ? amountKey(key, amt) : key;
-  const existing = fin.ruleRecs.find((r) => r.data.key === key && (r.data.amount ?? null) === amt);
+  const existing = fin.ruleRecs.find((r) => ruleKeyOf(r) === ruleKey);
   if (!cat) {
     if (existing) fin.repo.softDelete(existing.id);
   } else if (existing) fin.repo.update(existing.id, { data: { ...existing.data, cat } });
@@ -132,4 +137,49 @@ export function setRule(fin, title, cat, amount = null) {
   if (cat) rules[ruleKey] = cat;
   else delete rules[ruleKey];
   return rules;
+}
+
+/**
+ * Checked: a transaction you've looked at, so To check stops asking. With `patch`, also what
+ * you decided (own: true / false for a transfer that may be between your accounts).
+ */
+export function markChecked(fin, ids, patch = {}) {
+  const now = new Date().toISOString();
+  const set = new Set(ids);
+  return fin.repo.bulkWrite(fin.txns.filter((t) => set.has(t.id)).map((t) => ({ ...t, data: { ...t.data, ...patch, checked: true }, updatedAt: now })));
+}
+
+/**
+ * Join two places: every transaction of `from` (a place key) takes the name `name`, and later
+ * imports put that place's new ones under it too. Categories follow the joined place's rules.
+ */
+export async function joinPlaces(fin, from, name) {
+  const now = new Date().toISOString();
+  const moved = fin.txns.filter((t) => merchantKey(t.title) === from).map((t) => ({ ...t, title: name, updatedAt: now }));
+  const placeAlias = { ...fin.settings.placeAlias, [from]: name };
+  // Anything joined into `from` earlier goes to the new name as well.
+  Object.keys(placeAlias).forEach((k) => { if (merchantKey(placeAlias[k]) === from) placeAlias[k] = name; });
+  saveSettings(fin, { placeAlias });
+  await fin.repo.bulkWrite(moved);
+  const byId = new Map(moved.map((t) => [t.id, t]));
+  return refresh(fin, { txns: fin.txns.map((t) => byId.get(t.id) || t), settings: { ...fin.settings, placeAlias } });
+}
+
+/** "These two aren't one place" — stops suggesting the pair. */
+export function keepApart(fin, a, b) {
+  return saveSettings(fin, { placeApart: [...fin.settings.placeApart, [a, b].sort().join('|')] });
+}
+
+/**
+ * Money that passed through (in from one person, on to another): both left out of the summary,
+ * each pointing at the other so they're shown and put back together. `leave` false = count both,
+ * and stop suggesting them.
+ */
+export function passPair(fin, a, b, leave) {
+  const now = new Date().toISOString();
+  const set = (t, other) => ({
+    ...t, updatedAt: now,
+    data: { ...t.data, checked: true, ...(leave ? { skip: true, pairWith: other.id } : { skip: false, pairWith: null, passOk: true }) },
+  });
+  return fin.repo.bulkWrite([set(a, b), set(b, a)]);
 }

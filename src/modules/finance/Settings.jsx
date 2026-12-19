@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { X, Plus } from 'lucide-react';
 import { Sheet, Button, Field, Input, Select, Textarea } from '../../core/ui/components';
-import { CAT, amountKey } from './categories';
+import { CAT } from './categories';
+import { ruleKeyOf } from './match';
 import { DEFAULT_RATES, scopeOf, cardName } from './money';
 import { saveSettings, refresh } from './store';
 
@@ -20,6 +21,8 @@ export default function FinanceSettings({ fin, onClose }) {
   const [names, setNames] = useState(s.ownNames.join('\n'));
   const [notOwn, setNotOwn] = useState(s.notOwn);
   const [cards, setCards] = useState(s.cards);
+  const [over, setOver] = useState(String(s.reviewOver));
+  const [aliases, setAliases] = useState(s.placeAlias);
   // Per card / bank: the currencies charged on it (USD always), and your rate for each.
   const scoped = useMemo(() => {
     const by = new Map();
@@ -46,6 +49,8 @@ export default function FinanceSettings({ fin, onClose }) {
         rates: Object.fromEntries(Object.entries(rates).map(([k, v]) => [k, Number(v)]).filter(([, v]) => v > 0)),
         ownNames: names.split('\n').map((n) => n.trim()).filter(Boolean),
         notOwn,
+        reviewOver: Math.max(0, Number(String(over).replace(/,/g, '')) || 0),
+        placeAlias: aliases,
         cards: Object.fromEntries(Object.entries(cards).filter(([, b]) => b)),
         rateBy: Object.fromEntries(Object.entries(rateBy)
           .map(([sc, r]) => [sc, Object.fromEntries(Object.entries(r).map(([c, v]) => [c, Number(v)]).filter(([, v]) => v > 0))])
@@ -55,7 +60,7 @@ export default function FinanceSettings({ fin, onClose }) {
       const rules = { ...fin.rules };
       fin.ruleRecs.filter((r) => dropRules.includes(r.id)).forEach((r) => {
         fin.repo.softDelete(r.id);
-        delete rules[r.data.amount != null ? amountKey(r.data.key, r.data.amount) : r.data.key];
+        delete rules[ruleKeyOf(r)];
       });
       const settings = { ...s, ...patch, rates: { ...DEFAULT_RATES, ...patch.rates } };
       await refresh(fin, { settings, rules });
@@ -106,10 +111,10 @@ export default function FinanceSettings({ fin, onClose }) {
       )}
 
       <h3 className="fin-set-h">Your own accounts</h3>
-      <p className="fin-help">Transfers to or from these names are money moved between your accounts — not spending, not income.</p>
+      <p className="fin-help">Transfers to or from these names are money moved between your accounts — not spending, not money in. Other transfers that may be yours are only suggested, under To check.</p>
       {learnedNames.length > 0 && (
         <div className="fin-learned">
-          <span className="fin-help">Found from transfers seen leaving one account and reaching another:</span>
+          <span className="fin-help">Seen on transfers leaving one account and reaching another (transfers with them are suggested; add them below to mark them):</span>
           <span className="fin-chips">
             {learnedNames.map((n) => (
               <span key={n} className="fin-chip">
@@ -134,6 +139,25 @@ export default function FinanceSettings({ fin, onClose }) {
               </span>
             ))}
           </span>
+        </div>
+      )}
+
+      <h3 className="fin-set-h">To check</h3>
+      <Field label="Ask me to check amounts over (MVR)" hint="Money in or out this big is listed under To check after an import. 0 = never.">
+        <Input inputMode="decimal" value={over} onChange={(e) => setOver(e.target.value)} placeholder="5000" />
+      </Field>
+      {Object.keys(aliases).length > 0 && (
+        <div className="fin-learned">
+          <span className="fin-help">Joined places (new transactions go under the second name; × stops that, already joined ones stay):</span>
+          <ul className="fin-rules">
+            {Object.entries(aliases).map(([k, name]) => (
+              <li key={k}>
+                <span>{k}</span>
+                <span className="fin-help">→ {name}</span>
+                <button type="button" aria-label={`Stop joining ${k}`} onClick={() => setAliases((a) => Object.fromEntries(Object.entries(a).filter(([x]) => x !== k)))}><X size={14} /></button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

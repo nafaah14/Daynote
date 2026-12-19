@@ -67,8 +67,25 @@ export function displayName(party) {
     .join(' ');
 }
 
-/** The key rules and "top merchants" group by. */
-export const merchantKey = (name) => words(name).trim().toLowerCase();
+/** Company endings that don't tell two places apart (State Electric Company LTD / Limited). */
+const ENDINGS = new Set(['LTD', 'LIMITED', 'PVT', 'PRIVATE', 'PTE', 'CO', 'COMPANY', 'INC', 'PLC', 'LLC', 'CORP', 'CORPORATION', 'THE']);
+
+/**
+ * The key a place (merchant or person) is grouped, filtered and ruled by: its words in small
+ * letters without company endings, so "STATE ELECTRIC COMPANY LTD" and "State Electric Company
+ * Limited" are one place. A rule's stored key goes through it again, so older rules still match.
+ */
+export const merchantKey = (name) => {
+  const all = words(name).trim().split(' ').filter(Boolean);
+  const kept = all.filter((w) => !ENDINGS.has(w));
+  return (kept.length ? kept : all).join(' ').toLowerCase();
+};
+
+/** The name a place is shown under: the one you joined it to, else the tidied name. */
+export const placeName = (party, settings = {}) => {
+  const n = displayName(party);
+  return settings.placeAlias?.[merchantKey(n)] || n;
+};
 
 /** The key of an amount rule: "this merchant, for exactly this MVR amount". */
 export const amountKey = (key, mvr) => `${key}@${(Math.round(mvr * 100) / 100).toFixed(2)}`;

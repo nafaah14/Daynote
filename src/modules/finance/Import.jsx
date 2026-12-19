@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, FileSpreadsheet, MessageSquareText, Upload, CheckCircle2, AlertTriangle, Link2, History, RotateCcw, Undo2 } from 'lucide-react';
 import { Card, Button, Textarea } from '../../core/ui/components';
 import { readStatement, readSmsText } from './parse';
@@ -8,6 +9,7 @@ import { fmt, dayLabel } from './money';
 import { CatBadge } from './ui';
 import { shortDay } from './money';
 import { useBackTo } from '../../core/backTo';
+import { toCheck } from './review';
 
 /**
  * A file's text, whatever the phone thinks it is: UTF-8 or UTF-16 (BOM), refusing what isn't
@@ -39,6 +41,8 @@ async function fileText(f) {
 export default function ImportPage() {
   const fin = useFinance();
   const backTo = useBackTo();
+  const nav = useNavigate();
+  const check = useMemo(() => toCheck(fin), [fin]);
   const fileRef = useRef(null);
   const smsFileRef = useRef(null);
   const [sms, setSms] = useState('');
@@ -151,7 +155,15 @@ export default function ImportPage() {
       {done && (
         <Card className="fin-card fin-done">
           <p><CheckCircle2 size={17} /> Added {done.added}{done.revived ? ` · brought back ${done.revived}` : ''} · joined {done.merged} SMS to their statement rows · skipped {done.dup} already there.</p>
-          <Button variant="primary" onClick={() => backTo('/finance')}>See the summary</Button>
+          {check.total > 0 && (
+            <p className="fin-help">
+              {check.total} to check: transfers that may be between your accounts, amounts over MVR {fin.settings.reviewOver.toLocaleString('en-US')} and places that look the same.
+            </p>
+          )}
+          <span className="fin-actions">
+            {check.total > 0 && <Button variant="primary" onClick={() => nav('/finance?tab=review')}>Check {check.total}</Button>}
+            <Button variant={check.total > 0 ? 'outline' : 'primary'} onClick={() => backTo('/finance')}>See the summary</Button>
+          </span>
         </Card>
       )}
 

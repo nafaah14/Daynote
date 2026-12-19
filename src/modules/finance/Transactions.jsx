@@ -9,17 +9,18 @@ import {
 import { TXN, setRule, refresh, restore, setSkip, saveSettings } from './store';
 import { CatBadge, Amount } from './ui';
 import { dayLabel, shortDay } from './money';
+import { OWN_WHY, isMaybeOwn } from './review';
 
 /**
  * The month's (or year's) transactions, newest first, a section per day with the day's spending.
- * Filters: words (merchant, person, note, account), category, account, one day. Deleted ones are
+ * Filters: words (merchant, person, note, account), category, account, place, one day. Deleted ones are
  * kept and listed at the foot to restore.
  */
 export default function Transactions({ fin, month, filters, setFilters }) {
   const [open, setOpen] = useState(null);
   const [draft, setDraft] = useState('');
   const [showDeleted, setShowDeleted] = useState(false);
-  const { q = '', cat = '', account = '', day = '' } = filters;
+  const { q = '', cat = '', account = '', day = '', place = '' } = filters;
   // The view is in the URL, and the last one picked is kept on this device as the default.
   const view = [filters.view, localStorage.getItem(VIEW_KEY)].find((v) => VIEWS.some((x) => x.id === v)) || 'date';
   const pickView = (id) => {
@@ -28,18 +29,43 @@ export default function Transactions({ fin, month, filters, setFilters }) {
   };
   const deleted = useMemo(() => fin.deleted.filter((t) => inPeriod(t.data?.date, month)), [fin, month]);
 
+  // Each left-out transaction's other half (money passed on, or paid back), both ways round.
+  const pairs = useMemo(() => {
+    const byId = new Map(fin.txns.map((t) => [t.id, t]));
+    const m = new Map();
+    fin.txns.forEach((t) => {
+      const o = t.data.pairWith && byId.get(t.data.pairWith);
+      if (!o) return;
+      m.set(t.id, o);
+      if (!m.has(o.id)) m.set(o.id, t);
+    });
+    return m;
+  }, [fin]);
   const accounts = useMemo(() => [...new Set(fin.txns.map((t) => t.data.account).filter(Boolean))].sort(), [fin]);
+  // The places in the period (or the day), by name; LTD / Limited and joined places are one.
+  const places = useMemo(() => {
+    const by = new Map();
+    fin.txns.forEach((t) => {
+      if (day ? t.data.date !== day : !inPeriod(t.data.date, month)) return;
+      const k = merchantKey(t.title);
+      if (k && !by.has(k)) by.set(k, t.title);
+    });
+    if (place && !by.has(place)) by.set(place, fin.txns.find((t) => merchantKey(t.title) === place)?.title || place);
+    return [...by.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [fin, month, day, place]);
   const rows = useMemo(() => {
     const want = words(q).trim();
     return fin.txns.filter((t) => {
       const d = t.data;
       if (day ? d.date !== day : !inPeriod(d.date, month)) return false;
-      if (cat && catOf(d) !== cat) return false;
+      // 'skip' = Left out: everything not counted, whatever its category.
+      if (cat === 'skip' ? !d.skip : cat && catOf(d) !== cat) return false;
       if (account && d.account !== account) return false;
+      if (place && merchantKey(t.title) !== place) return false;
       if (want && !words(`${t.title} ${d.party} ${d.note} ${d.account} ${d.cur}`).includes(` ${want}`)) return false;
       return true;
     });
-  }, [fin, month, q, cat, account, day]);
+  }, [fin, month, q, cat, account, day, place]);
 
   // By date (a section per day, newest first), by amount (one list, largest first), or a
   // section per category / place, the biggest spend first.
@@ -95,7 +121,7 @@ export default function Transactions({ fin, month, filters, setFilters }) {
     setDraft('');
   };
 
-  const filterOn = cat || account || day || q;
+  const filterOn = cat || account || day || q || place;
 
   return (
     <>
@@ -108,11 +134,18 @@ export default function Transactions({ fin, month, filters, setFilters }) {
         <Select value={cat} onChange={(e) => setFilters({ cat: e.target.value })} aria-label="Category">
           <option value="">All categories</option>
           {[...PICKABLE, CAT.own].map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          <option value="skip">Left out</option>
         </Select>
         {accounts.length > 1 && (
           <Select value={account} onChange={(e) => setFilters({ account: e.target.value })} aria-label="Account">
             <option value="">All accounts</option>
             {accounts.map((a) => <option key={a} value={a}>{a}</option>)}
+          </Select>
+        )}
+        {places.length > 1 && (
+          <Select value={place} onChange={(e) => setFilters({ place: e.target.value })} aria-label="Place">
+            <option value="">All places</option>
+            {places.map(([k, name]) => <option key={k} value={k}>{name}</option>)}
           </Select>
         )}
       </div>
@@ -139,7 +172,7 @@ export default function Transactions({ fin, month, filters, setFilters }) {
       ) : groups.map((g) => {
         const cards = (
           <Cards>
-            {g.items.map((t) => <TxnCard key={t.id} t={t} fin={fin} showDate={view !== 'date'} onOpen={() => setOpen(t.id)} />)}
+            {g.items.map((t) => <TxnCard key={t.id} t={t} fin={fin} pair={pairs.get(t.id)} showDate={view !== 'date'} onOpen={() => setOpen(t.id)} />)}
           </Cards>
         );
         if (!g.label) return <div key={g.key} className="fin-flat">{cards}</div>;
@@ -192,7 +225,7 @@ const VIEWS = [
   { id: 'place', label: 'Place' },
 ];
 
-function TxnCard({ t, fin, onOpen, showDate }) {
+function TxnCard({ t, fin, pair, onOpen, showDate }) {
   const d = t.data;
   const { value, est } = mvrOf(d, fin.settings);
   const own = isOwn(d);
@@ -212,6 +245,11 @@ function TxnCard({ t, fin, onOpen, showDate }) {
           {meta}
           {(d.sources || []).length > 1 && <span className="fin-tag">SMS + statement</span>}
           {d.skip && <span className="fin-tag">left out</span>}
+          {d.skip && pair && (
+            <span className="fin-pair">
+              {pair.data.dir === 'in' ? 'came in from' : 'went on to'} {pair.title} · {shortDay(pair.data.date)}
+            </span>
+          )}
         </>
       )}
       onOpen={onOpen}
@@ -225,7 +263,7 @@ function TxnCard({ t, fin, onOpen, showDate }) {
  * half — what was paid back, or went straight on), the MVR actually charged for a foreign one
  * (which becomes that card's rate), a note. Delete keeps it under Deleted.
  */
-function TxnSheet({ fin, id, onClose }) {
+export function TxnSheet({ fin, id, onClose }) {
   const t = fin.txns.find((x) => x.id === id);
   const [cat, setCat] = useState(t?.data.cat || 'other');
   // What a new category applies to: this one, every payment to here, or only its payments of
@@ -251,7 +289,8 @@ function TxnSheet({ fin, id, onClose }) {
   const save = async () => {
     setBusy(true);
     try {
-      let data = { ...d, note: note.trim(), skip, own: own === !!d.ownAuto ? null : own, pairWith: skip && also.size ? [...also][0] : null };
+      // Saving is looking at it: To check stops asking.
+      let data = { ...d, note: note.trim(), skip, own: own === !!d.ownAuto ? null : own, pairWith: skip && also.size ? [...also][0] : null, checked: true };
       if (mvrChanged) {
         data = { ...data, mvr: Math.round(typed * 100) / 100, mvrSet: true };
         if (keepRate && scope) {
@@ -337,7 +376,7 @@ function TxnSheet({ fin, id, onClose }) {
           </Select>
         </Field>
       )}
-      <OptionRow title="Between my accounts" hint="Money moved to or from yourself: left out of spending and income."
+      <OptionRow title="Between my accounts" hint={`Money moved to or from yourself: left out of spending and money in.${d.ownWhy && d.own == null ? ` ${isMaybeOwn(d) ? 'Suggested' : 'Marked'}: ${OWN_WHY[d.ownWhy].toLowerCase()}.` : ''}`}
         control={<Toggle checked={own} onChange={setOwn} label="Between my accounts" />} />
       <OptionRow title="Leave out of the summary" hint="Money for someone else, or that only passed through: still listed, not counted."
         control={<Toggle checked={skip} onChange={setSkipOn} label="Leave out of the summary" />} />

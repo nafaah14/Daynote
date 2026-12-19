@@ -182,7 +182,12 @@ export function Picker({ options, value, onChange, disabled, className = '', sty
     }
     if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
-    else if (e.key === 'Enter') { e.preventDefault(); const o = shown[active]; if (o && !o.heading && !o.disabled) close(o.value); }
+    else if (e.key === 'Enter') {
+      // Typed a search and pressed Enter: the first match.
+      e.preventDefault();
+      const o = shown[active] || shown.find((x) => !x.heading && !x.disabled);
+      if (o && !o.heading && !o.disabled) close(o.value);
+    }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(undefined); }
     else if (e.key === 'Tab') close(undefined);
     else if (!searchable && e.key.length === 1) {

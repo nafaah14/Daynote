@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { readStatement, readSms, readSmsText, splitMessages, dayFirst } from '../parse';
-import { planImport, ownTransfers, recategorise, rulesFrom } from '../match';
-import { displayName, autoCategory } from '../categories';
-import { monthSummary, learnedRates, nextRenewal, subMvr, chargesFor, suggestions, balances, rateFor, mvrOf, otherHalves, passThroughs, subScope } from '../money';
+import { planImport, ownTransfers, recategorise, rulesFrom, sameName } from '../match';
+import { placeSuggestions, toCheck } from '../review';
+import { displayName, autoCategory, merchantKey } from '../categories';
+import { monthSummary, learnedRates, nextRenewal, subMvr, chargesFor, suggestions, balances, rateFor, mvrOf, otherHalves, passThroughs, subScope, runningBalance } from '../money';
 
 // Made-up rows in the banks' own layouts (never real statements).
 const MIB = `"POSTED DATE","VALUE DATE","TRANSACTION TYPE",REFERENCE,DESCRIPTION,AMOUNT,"RUNNING BALANCE"
@@ -136,20 +137,89 @@ describe('importing without doubles', () => {
     expect(ownTransfers([t('a', 'out', 'A', '15:17', 'Friend One'), t('b', 'in', 'B', '11:22', 'Friend Two')]).size).toBe(0);
   });
 
-  it('learns your names from a pair and marks your other transfers with them', () => {
+  it('marks a pair with your name on both sides; only suggests one whose names differ or a learned name', () => {
     const t = (id, dir, account, time, party, mvr = 3000) => ({ id, data: { kind: 'transfer', type: 'Favara', dir, account, party, mvr, date: '2026-12-10', time } });
     const own = ownTransfers([
       t('a', 'out', 'A', '17:41', 'TEST.OWNER'), t('b', 'in', 'B', '17:41', 'Test Owner'),
       t('c', 'out', 'B', '20:00', 'TEST OWNER', 800), t('d', 'out', 'B', '20:05', 'Someone Else', 800),
+      t('e', 'out', 'A', '09:00', 'Friend One', 500), t('f', 'in', 'B', '09:02', 'Friend Two', 500),
+      t('g', 'out', 'B', '21:00', 'Test Owner Moosa', 900),
     ]);
-    expect([...own.keys()].sort()).toEqual(['a', 'b', 'c']);
+    expect([...own.keys()].sort()).toEqual(['a', 'b']);
+    expect(Object.fromEntries(own.maybe)).toEqual({ c: 'learned', e: 'pair-names', f: 'pair-names' });
     expect(own.learned).toEqual(['TEST.OWNER', 'Test Owner']);
-    expect(ownTransfers([t('c', 'out', 'B', '20:00', 'TEST OWNER', 800)], { ownNames: ['Test Owner'], notOwn: ['Test Owner'] }).size).toBe(0);
+    // Not yours: never marked or suggested.
+    const never = ownTransfers([t('a', 'out', 'A', '17:41', 'TEST.OWNER'), t('b', 'in', 'B', '17:41', 'Test Owner')], { notOwn: ['Test Owner'] });
+    expect(never.size + never.maybe.size).toBe(0);
   });
 
-  it('uses your own names for transfers it cannot pair', () => {
-    const own = ownTransfers([{ id: 'a', data: { kind: 'transfer', dir: 'in', party: 'TEST OWNER', mvr: 5, account: 'X', date: '2026-12-01' } }], { ownNames: ['Test Owner'] });
-    expect(own.get('a')).toBe(true);
+  it('marks transfers with a name from Settings, word for word', () => {
+    const t = (id, party) => ({ id, data: { kind: 'transfer', dir: 'in', party, mvr: 5, account: 'X', date: '2026-12-01' } });
+    const own = ownTransfers([t('a', 'TEST OWNER'), t('b', 'T. Owner'), t('c', 'Test Owner Ali'), t('d', 'Owner')], { ownNames: ['Test Owner'] });
+    expect([...own.keys()].sort()).toEqual(['a', 'b']);
+    expect(own.get('a')).toBe('name');
+  });
+
+  it('knows one person written two ways, and not a relative', () => {
+    expect(sameName('A.NAFAAH', 'Ahmed Nafaah')).toBe(true);
+    expect(sameName('AHMED NAFAAH MOHA', 'Ahmed Nafaah Mohamed')).toBe(true);
+    expect(sameName('Ahmed Ali', 'Ahmed Ali Moosa')).toBe(false);
+    expect(sameName('Ahmed Ali', 'Ahmed Hassan')).toBe(false);
+  });
+});
+
+describe('places and checking', () => {
+  const rec = (id, title, data) => ({ id, title, data: { dir: 'out', kind: 'card', mvr: 100, cur: 'MVR', date: '2026-12-05', ...data } });
+
+  it('treats LTD and Limited as one place, older rules included', () => {
+    expect(merchantKey('State Electric Company LTD')).toBe(merchantKey('State Electric Company Limited'));
+    expect(merchantKey('The Company')).toBe('the company');
+    const rules = rulesFrom([{ data: { key: 'state electric company ltd', cat: 'rent', amount: 12000 } }]);
+    expect(autoCategory({ title: 'State Electric Company Limited', dir: 'out', kind: 'transfer', mvr: 12000 }, rules)).toBe('rent');
+  });
+
+  it('suggests places that look like one, but not ones kept apart', () => {
+    const ts = [
+      rec('a', 'Peoples Choice'), rec('b', 'Peoples Choice'), rec('c', 'PEOPLESCHOICE'),
+      rec('d', 'Seagull Grocery'), rec('e', 'Seagull Grocery Hulhumale'), rec('f', 'Corner Cafe'),
+    ];
+    const got = placeSuggestions(ts).map((p) => [p.a.title, p.b.title]);
+    expect(got).toEqual([['Peoples Choice', 'PEOPLESCHOICE'], ['Seagull Grocery', 'Seagull Grocery Hulhumale']]);
+    expect(placeSuggestions(ts, { placeApart: ['peoples choice|peopleschoice'] })).toHaveLength(1);
+  });
+
+  it('puts a new import under the name a place was joined to', () => {
+    const rows = [{ key: 'k1', source: 'statement', date: '2026-12-02', dir: 'out', mvr: 50, cur: 'MVR', kind: 'card', party: 'PEOPLESCHOICE', account: 'X' }];
+    const plan = planImport([], rows, { settings: { placeAlias: { peopleschoice: 'Peoples Choice' } } });
+    expect(plan.create[0].title).toBe('Peoples Choice');
+  });
+
+  it('asks about big amounts both ways and own transfers until checked', () => {
+    const fin = {
+      settings: { reviewOver: 5000, rates: {} },
+      txns: [
+        rec('a', 'Car Dealer', { mvr: 8000 }),
+        rec('b', 'Salary', { mvr: 20000, dir: 'in' }),
+        rec('c', 'Me', { mvr: 9000, kind: 'transfer', ownAuto: true, ownWhy: 'pair' }),
+        rec('d', 'Friend', { mvr: 300, kind: 'transfer', ownWhy: 'learned' }),
+        rec('e', 'Big But Checked', { mvr: 9000, checked: true }),
+        rec('f', 'Coffee', { mvr: 40 }),
+      ],
+    };
+    const c = toCheck(fin);
+    expect(c.big.map((t) => t.id)).toEqual(['a', 'b']);
+    expect(c.own.map((t) => t.id)).toEqual(['c', 'd']);
+  });
+
+  it('carries the balance from month to month', () => {
+    const ts = [
+      rec('a', 'Pay', { dir: 'in', mvr: 1000, date: '2026-10-28' }),
+      rec('b', 'Shop', { mvr: 300, date: '2026-11-03' }),
+      rec('c', 'Me', { mvr: 500, date: '2026-11-04', ownAuto: true }),
+      rec('d', 'Shop', { mvr: 200, date: '2026-12-01' }),
+    ];
+    expect(runningBalance(ts, '2026-11', {})).toEqual({ brought: 1000, change: -300, carried: 700 });
+    expect(runningBalance(ts, '2026-12', {})).toEqual({ brought: 700, change: -200, carried: 500 });
   });
 });
 
@@ -251,11 +321,17 @@ describe('a year, and money for others', () => {
     const all = [paid, t('back', 'in', 450, '2026-12-09'), t('far', 'in', 450, '2027-02-01'), t('other', 'in', 451, '2026-12-02')];
     expect(otherHalves(paid, all).map((x) => x.id)).toEqual(['back']);
   });
-  it('spots money passing through one account', () => {
+  it('spots money passing through: in from one person, on to another within a few days', () => {
     const all = [t('in', 'in', 54050, '2026-12-09'), t('out', 'out', 54050, '2026-12-09'), t('small', 'in', 200, '2026-12-09'), t('small2', 'out', 200, '2026-12-09')];
     expect(passThroughs(all, '2026-12').map((p) => [p.in.id, p.out.id])).toEqual([['in', 'out']]);
     all[0].data.passOk = true;
     expect(passThroughs(all, '2026-12')).toEqual([]);
+    // Another account, two days later, to someone else; the closest pair wins.
+    const more = [
+      t('in2', 'in', 23000, '2026-11-12', 'MIB'), t('far', 'out', 23000, '2026-11-20', 'BML'),
+      t('out2', 'out', 23000, '2026-11-14', 'BML'), t('late', 'out', 23000, '2026-11-15', 'MIB'),
+    ];
+    expect(passThroughs(more).map((p) => [p.in.id, p.out.id])).toEqual([['in2', 'out2']]);
   });
 });
 

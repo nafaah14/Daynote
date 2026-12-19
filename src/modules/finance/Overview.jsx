@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDownLeft, ArrowUpRight, Landmark, Repeat, Upload, Info } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Landmark, Repeat, Upload, Info, ListChecks } from 'lucide-react';
 import { Card, EmptyState, Button } from '../../core/ui/components';
 import { CAT } from './categories';
 import {
   monthSummary, shiftMonth, monthLabel, fmt, fmtShort, balances, nextRenewal, subMvr, subPerMonth,
-  shortDay, passThroughs, chargesFor, subScope,
+  shortDay, chargesFor, subScope, runningBalance,
 } from './money';
-import { setSkip } from './store';
+import { toCheck } from './review';
 import { CatBadge } from './ui';
 
 /**
  * The month (or year) at a glance: what went out (the headline), what came in, where it went by
  * category, the days (months) it went on, the merchants, account balances and subscriptions due.
- * Money that only passed through (the same amount in and out) is offered to leave out.
+ * What's waiting under To check (review.js) is one card at the top.
  * One accent colour throughout — every bar is labelled, so nothing relies on telling hues apart.
  */
 export default function Overview({ fin, month, go }) {
@@ -21,7 +21,8 @@ export default function Overview({ fin, month, go }) {
   const s = useMemo(() => monthSummary(fin.txns, month, fin.settings), [fin, month]);
   const prev = useMemo(() => monthSummary(fin.txns, shiftMonth(month, -1), fin.settings), [fin, month]);
   const accounts = useMemo(() => balances(fin.txns), [fin]);
-  const passing = useMemo(() => passThroughs(fin.txns, month), [fin, month]);
+  const bal = useMemo(() => runningBalance(fin.txns, month, fin.settings), [fin, month]);
+  const check = useMemo(() => toCheck(fin), [fin]);
 
   if (!fin.txns.length) {
     return (
@@ -57,25 +58,38 @@ export default function Overview({ fin, month, go }) {
         <div className="fin-hero-stats">
           <Stat label="Money in" value={s.income} tone="in" />
           <Stat label={`${s.year ? 'A month' : 'A day'}${s.current ? ' so far' : ''}`} value={s.perUnit} />
-          <Stat label="Net" value={s.net} tone={s.net >= 0 ? 'in' : 'out'} signed />
+          <Stat label="Balance" value={bal.carried} tone={bal.carried >= 0 ? 'in' : 'out'} signed />
         </div>
+        <p className="fin-note fin-carry">
+          <Info size={13} />
+          <span>
+            Balance is money in less money out, carried from month to month since your first import
+            {bal.brought ? <>: <strong>{sign(bal.brought)}</strong> brought forward, <strong>{sign(bal.change)}</strong> this {s.year ? 'year' : 'month'}</> : ''}.
+            Not your bank balance — savings and what you had before aren't in it.
+          </span>
+        </p>
         {s.estimated > 0 && (
           <p className="fin-note"><Info size={13} /> Includes MVR {fmt(s.estimated)} worked out from SMS in other currencies, until the statement shows what was charged.</p>
         )}
       </Card>
 
-      {passing.map((p) => (
-        <Card key={p.in.id} className="fin-card fin-pass">
+      {check.total > 0 && (
+        <Card className="fin-card fin-pass fin-tocheck">
           <p>
-            <strong>Money passing through?</strong> MVR {fmt(p.in.data.mvr)} came in from {p.in.title} on {shortDay(p.in.data.date)} and
-            the same went out to {p.out.title}{p.out.data.date !== p.in.data.date ? ` on ${shortDay(p.out.data.date)}` : ''}.
+            <strong><ListChecks size={15} /> {check.total} to check:</strong>
+            {[
+              check.own.length && `${check.own.length} transfer${check.own.length > 1 ? 's' : ''} that may be between your accounts`,
+              check.passing.length && `${check.passing.length} that may have passed through`,
+              check.big.length && `${check.big.length} over MVR ${fin.settings.reviewOver.toLocaleString('en-US')}`,
+              check.places.length && `${check.places.length} place${check.places.length > 1 ? 's' : ''} that look${check.places.length > 1 ? '' : 's'} the same`,
+            ].filter(Boolean).join(' · ')}
           </p>
           <span className="fin-actions">
-            <Button variant="primary" size="sm" onClick={() => setSkip(fin, [p.in.id, p.out.id], true, { pairWith: null })}>Leave both out</Button>
-            <Button size="sm" onClick={() => setSkip(fin, [p.in.id, p.out.id], false, { passOk: true })}>Keep them</Button>
+            <Button variant="primary" size="sm" onClick={() => go('review')}>Check</Button>
           </span>
         </Card>
-      ))}
+      )}
+
 
       <div className="fin-grid">
         <div className="fin-col">
@@ -115,8 +129,8 @@ export default function Overview({ fin, month, go }) {
             {s.merchants.length === 0 ? <p className="fin-empty">Nothing yet.</p> : (
               <ol className="fin-list">
                 {s.merchants.slice(0, 7).map((m) => (
-                  <li key={m.name}>
-                    <button type="button" className="fin-list-row" onClick={() => go('transactions', { q: m.name })}>
+                  <li key={m.key}>
+                    <button type="button" className="fin-list-row" onClick={() => go('transactions', { place: m.key })}>
                       <CatBadge id={m.cat} size="sm" />
                       <span className="fin-list-name">{m.name}</span>
                       <span className="fin-list-count">{m.count}×</span>
@@ -148,6 +162,8 @@ export default function Overview({ fin, month, go }) {
     </div>
   );
 }
+
+const sign = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmtShort(Math.abs(n))}`;
 
 function Stat({ label, value, tone, signed }) {
   return (

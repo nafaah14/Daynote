@@ -1,4 +1,4 @@
-import { words } from './categories';
+import { words, merchantKey } from './categories';
 
 /**
  * Amounts, rates and the period's figures. Everything is summed in MVR. A charge in another
@@ -137,9 +137,10 @@ export function monthSummary(txns, period, settings) {
     if (est) estimated += value;
     const cat = catOf(d);
     byCat.set(cat, (byCat.get(cat) || 0) + value);
-    const m = byMerchant.get(t.title) || { name: t.title, total: 0, count: 0, cat };
+    const key = merchantKey(t.title);
+    const m = byMerchant.get(key) || { key, name: t.title, total: 0, count: 0, cat };
     m.total += value; m.count++;
-    byMerchant.set(t.title, m);
+    byMerchant.set(key, m);
     const at = Number(year ? d.date.slice(5, 7) : d.date.slice(8, 10));
     if (at >= 1 && at <= buckets.length) buckets[at - 1] += value;
   });
@@ -152,6 +153,26 @@ export function monthSummary(txns, period, settings) {
     period, year, spent, income, net: income - spent, estimated, count: inside.filter((t) => counts(t.data)).length,
     cats, merchants, buckets, daily: buckets, perUnit: elapsed ? spent / elapsed : 0, perDay: elapsed ? spent / elapsed : 0, current,
   };
+}
+
+/**
+ * The running balance: what came in less what went out, counted from your first transaction and
+ * carried from month to month — not your bank balance (savings and what was there before you
+ * started aren't in it). `brought` is from before the period, `change` the period's own,
+ * `carried` what goes on to the next. Own transfers and left-out ones don't count.
+ */
+export function runningBalance(txns, period, settings) {
+  const start = isYear(period) ? `${period}-01-01` : `${period}-01`;
+  const end = `${period}${isYear(period) ? '-12-31' : '-31'}`;
+  let brought = 0;
+  let change = 0;
+  txns.forEach((t) => {
+    const d = t.data;
+    if (!counts(d) || !d.date || d.date > end) return;
+    const v = mvrOf(d, settings).value * (d.dir === 'in' ? 1 : -1);
+    if (d.date < start) brought += v; else change += v;
+  });
+  return { brought, change, carried: brought + change };
 }
 
 /**
@@ -271,20 +292,33 @@ export function otherHalves(t, txns) {
     .sort((a, b) => gapDays(a.data.date, d.date) - gapDays(b.data.date, d.date));
 }
 
+/** How far apart (days) money in and the same amount out may be to look like it passed through. */
+export const PASS_DAYS = 3;
+export const PASS_MIN = 500;
+
 /**
- * Money that only passed through: the same amount in and out of one account within a day,
- * both still counted and not marked as fine. One pair per transaction, in the period.
+ * Money that only passed through: the same amount came in (from one person) and went out (to
+ * another, from any of your accounts) within a few days, both still counted and not marked as
+ * fine. Closest pairs first, one pair per transaction. Without `period`, across everything.
  */
-export function passThroughs(txns, period) {
-  const pool = txns.filter((t) => inPeriod(t.data.date, period) && counts(t.data) && !t.data.passOk && t.data.mvr >= 1000);
-  const used = new Set();
-  const pairs = [];
+export function passThroughs(txns, period = null) {
+  const pool = txns.filter((t) => (!period || inPeriod(t.data.date, period)) && counts(t.data)
+    && !t.data.passOk && t.data.mvr != null && t.data.mvr >= PASS_MIN);
+  const outs = pool.filter((t) => t.data.dir === 'out');
+  const cands = [];
   pool.filter((t) => t.data.dir === 'in').forEach((tin) => {
-    const out = pool.find((o) => o.data.dir === 'out' && !used.has(o.id) && o.data.account === tin.data.account
-      && Math.abs(o.data.mvr - tin.data.mvr) <= 0.01 && gapDays(o.data.date, tin.data.date) <= 1);
-    if (!out) return;
-    used.add(out.id);
-    pairs.push({ in: tin, out });
+    outs.forEach((o) => {
+      const gap = gapDays(o.data.date, tin.data.date);
+      if (Math.abs(o.data.mvr - tin.data.mvr) <= 0.01 && gap <= PASS_DAYS) cands.push({ in: tin, out: o, gap });
+    });
   });
-  return pairs;
+  const used = new Set();
+  return cands
+    .sort((a, b) => a.gap - b.gap || b.in.data.date.localeCompare(a.in.data.date))
+    .filter((c) => {
+      if (used.has(c.in.id) || used.has(c.out.id)) return false;
+      used.add(c.in.id); used.add(c.out.id);
+      return true;
+    })
+    .sort((a, b) => b.in.data.date.localeCompare(a.in.data.date));
 }

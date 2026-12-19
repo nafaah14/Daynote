@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { PieChart, Upload, Settings2 } from 'lucide-react';
 import { Button } from '../../core/ui/components';
@@ -7,7 +7,8 @@ import Transactions from './Transactions';
 import Subscriptions from './Subscriptions';
 import ImportPage from './Import';
 import FinanceSettings from './Settings';
-import { useFinance, TXN } from './store';
+import ToCheck from './ToCheck';
+import { useFinance, TXN, refresh, saveSettings } from './store';
 import { thisMonth } from './money';
 import { MonthBar } from './ui';
 import { shortDay } from './money';
@@ -18,6 +19,13 @@ import './finance.css';
  * subscriptions. Reading and de-duplicating is parse.js + match.js, the figures money.js.
  * Tab, month and filters live in the URL so Back and a reload keep them.
  */
+/**
+ * Bumped when how transactions are worked out changes (v1.16: only your own account is marked
+ * as between your accounts, the rest suggested): the stored ones are worked out again once.
+ */
+const CALC = 2;
+const OPENED = new Date().toISOString();
+
 const TABS = [
   { id: 'overview', label: 'Summary' },
   { id: 'transactions', label: 'Transactions' },
@@ -30,9 +38,24 @@ function FinanceScreen() {
   const [params, setParams] = useSearchParams();
   const loc = useLocation();
   const [settings, setSettings] = useState(false);
-  const tab = TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview';
+  // To check isn't one of the tabs: it opens from the Summary or after an import.
+  const tab = params.get('tab') === 'review' || TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview';
   const month = /^\d{4}(-\d{2})?$/.test(params.get('m') || '') ? params.get('m') : thisMonth();
-  const filters = { q: params.get('q') || '', cat: params.get('cat') || '', account: params.get('account') || '', day: params.get('day') || '', view: params.get('view') || '' };
+  const filters = {
+    q: params.get('q') || '', cat: params.get('cat') || '', account: params.get('account') || '',
+    place: params.get('place') || '', day: params.get('day') || '', view: params.get('view') || '',
+  };
+
+  // Work the stored transactions out again once after an update that changes how (CALC).
+  const recalc = useRef(false);
+  useEffect(() => {
+    if (recalc.current || !fin.txns.length || (fin.settingsRec?.data?.calc ?? 0) >= CALC) return;
+    // Only with everything here: after this session's first sync, never on a part-read copy.
+    const { repo } = fin;
+    if (repo.cloud && (repo.syncing || !(repo.lastSyncedAt > OPENED))) return;
+    recalc.current = true;
+    refresh(fin).then(() => saveSettings(fin, { calc: CALC })).catch(() => { recalc.current = false; });
+  }, [fin]);
 
   // Filters, month and view replace the entry; only Summary → a tab adds one (see pickTab).
   const set = (patch, replace = true, state = loc.state) => {
@@ -47,7 +70,7 @@ function FinanceScreen() {
    */
   const pickTab = (id) => {
     if (id === tab) return;
-    const clear = { q: '', cat: '', account: '', day: '', view: '' };
+    const clear = { q: '', cat: '', account: '', place: '', day: '', view: '' };
     if (id === 'overview' && loc.state?.fromSummary) return nav(-1);
     if (tab === 'overview') return set({ ...clear, tab: id }, false, { fromSummary: true });
     set({ ...clear, tab: id === 'overview' ? '' : id });
@@ -73,6 +96,7 @@ function FinanceScreen() {
         </div>
       </div>
 
+      {tab === 'review' ? <ToCheck fin={fin} onBack={() => pickTab('overview')} /> : (
       <div className="fin-toolbar">
         <div className="segmented fin-tabs" role="tablist" aria-label="Finance">
           {TABS.map((t) => (
@@ -85,6 +109,7 @@ function FinanceScreen() {
         </div>
         {tab !== 'subscriptions' && <MonthBar value={month} onChange={(m) => set({ m: m === thisMonth() ? '' : m, day: '' })} />}
       </div>
+      )}
 
       {tab === 'overview' && <Overview fin={fin} month={month} go={go} />}
       {tab === 'transactions' && <Transactions fin={fin} month={month} filters={filters} setFilters={(f) => set(f)} />}
