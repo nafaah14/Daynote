@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readStatement, readSms, readSmsText, splitMessages, dayFirst } from '../parse';
-import { planImport, ownTransfers, recategorise } from '../match';
+import { planImport, ownTransfers, recategorise, rulesFrom } from '../match';
 import { displayName, autoCategory } from '../categories';
 import { monthSummary, learnedRates, nextRenewal, subMvr, chargesFor, suggestions, balances, rateFor, mvrOf, otherHalves, passThroughs, subScope } from '../money';
 
@@ -267,5 +267,24 @@ describe('deleted transactions', () => {
     const plan = planImport(stored.slice(1), rows, { deleted: new Map(gone.data.keys.map((k) => [k, gone.id])) });
     expect(plan.create).toHaveLength(0);
     expect(plan.revive).toEqual([gone.id]);
+  });
+});
+
+describe('rent and an amount rule', () => {
+  const stelco = (mvr) => ({ party: 'STATE ELECTRIC COMPANY LTD', title: 'State Electric Company', dir: 'out', kind: 'transfer', mvr });
+  it('tells rent from the electricity bill paid to the same company by amount', () => {
+    const rules = rulesFrom([
+      { data: { key: 'state electric company', cat: 'bills' } },
+      { data: { key: 'state electric company', cat: 'rent', amount: 9000 } },
+    ]);
+    expect(autoCategory(stelco(9000), rules)).toBe('rent');
+    expect(autoCategory(stelco(9000.004), rules)).toBe('rent');
+    expect(autoCategory(stelco(9000.5), rules)).toBe('bills');
+    expect(autoCategory(stelco(1500), rules)).toBe('bills');
+    expect(autoCategory(stelco(1500))).toBe('bills');
+  });
+  it('a transfer that says rent is rent', () => {
+    expect(autoCategory({ party: 'Sample Landlord', title: 'HOUSE RENT DEC', dir: 'out', kind: 'transfer' })).toBe('rent');
+    expect(autoCategory({ party: 'CURRENT ACCOUNT', dir: 'out', kind: 'transfer' })).toBe('transfers');
   });
 });

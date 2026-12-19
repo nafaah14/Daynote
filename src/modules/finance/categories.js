@@ -1,6 +1,6 @@
 import {
   ShoppingBasket, Coffee, Fuel, Plane, Receipt, Repeat, HeartPulse, ShoppingBag, Hammer,
-  Send, ArrowDownLeft, ArrowLeftRight, CircleDashed,
+  Send, ArrowDownLeft, ArrowLeftRight, CircleDashed, KeyRound,
 } from 'lucide-react';
 
 /**
@@ -13,6 +13,9 @@ export const CATEGORIES = [
   { id: 'food', label: 'Food & drink', icon: Coffee, words: ['CAFE', 'COFFEE', 'BISTRO', 'BAKERY', 'RESTAURANT', 'SAIKOTARI', 'MARRY BROWN', 'BURGER', 'PIZZA', 'KFC', 'DOMINO', 'HOTAA', 'GRILL', 'KITCHEN', 'TEA', 'JUICE', 'DINER', 'EATS', 'FOOD'] },
   { id: 'subscriptions', label: 'Subscriptions', icon: Repeat, words: ['NETFLIX', 'SPOTIFY', 'GOOGLE ONE', 'GOOGLE', 'YOUTUBE', 'APPLE COM', 'ICLOUD', 'ANTHROPIC', 'CLAUDE', 'OPENAI', 'CHATGPT', 'CLOUDFLARE', 'MICROSOFT', 'ADOBE', 'DISNEY', 'PRIME VIDEO', 'CANVA', 'NOTION', 'GITHUB', 'DROPBOX'] },
   { id: 'bills', label: 'Bills & utilities', icon: Receipt, words: ['OOREDOO', 'DHIRAAGU', 'MWSC', 'STELCO', 'STATE ELECTRIC', 'FENAKA', 'MEDIANET', 'WAMCO', 'WATER', 'INSURANCE'] },
+  // Rent can go to the same company as a bill (STELCO): an amount rule (set from a payment)
+  // tells the two apart — see autoCategory.
+  { id: 'rent', label: 'Rent', icon: KeyRound, words: ['RENT', 'RENTAL', 'HOUSE RENT', 'FLAT RENT'] },
   { id: 'transport', label: 'Fuel & transport', icon: Fuel, words: ['FUEL', 'PETROL', 'TAXI', 'FERRY', 'MTCC', 'UBER', 'PARKING', 'SPEED'] },
   { id: 'travel', label: 'Travel', icon: Plane, words: ['TRAVEL', 'TOURS', 'AIRLINE', 'AIRWAYS', 'MALDIVIAN', 'HOTEL', 'BOOKING', 'AGODA', 'AIRBNB', 'EXPEDIA', 'EMIRATES', 'SRILANKAN', 'INDIGO'] },
   { id: 'health', label: 'Health', icon: HeartPulse, words: ['PHARMACY', 'OPTICAL', 'EYE CARE', 'EYECARE', 'CLINIC', 'HOSPITAL', 'ADK', 'IGMH', 'TREE TOP', 'MEDICAL', 'DENTAL', 'HEALTH'] },
@@ -67,17 +70,22 @@ export function displayName(party) {
 /** The key rules and "top merchants" group by. */
 export const merchantKey = (name) => words(name).trim().toLowerCase();
 
+/** The key of an amount rule: "this merchant, for exactly this MVR amount". */
+export const amountKey = (key, mvr) => `${key}@${(Math.round(mvr * 100) / 100).toFixed(2)}`;
+
 /**
  * The category for a transaction, before anything you set by hand:
  * your rules, then money in / transfers, then the word lists.
  */
 export function autoCategory(t, rules = {}) {
   const key = merchantKey(t.title || displayName(t.party));
+  // An amount rule first (rent to STELCO vs its electricity bill), then the merchant's rule.
+  if (t.mvr != null && rules[amountKey(key, t.mvr)]) return rules[amountKey(key, t.mvr)];
   if (rules[key]) return rules[key];
   if (t.dir === 'in') return 'income';
   const hay = words(`${t.party} ${t.title || ''}`);
   const hit = CATEGORIES.find((c) => c.words?.some((w) => has(hay, w)));
   // A transfer is to a person unless it pays a bill (the electricity company, the telco).
-  if (t.kind === 'transfer') return hit?.id === 'bills' ? 'bills' : 'transfers';
+  if (t.kind === 'transfer') return hit?.id === 'bills' || hit?.id === 'rent' ? hit.id : 'transfers';
   return hit ? hit.id : 'other';
 }

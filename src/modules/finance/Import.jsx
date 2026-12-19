@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, FileSpreadsheet, MessageSquareText, Upload, CheckCircle2, AlertTriangle, Link2, History, RotateCcw, Undo2 } from 'lucide-react';
 import { Card, Button, Textarea } from '../../core/ui/components';
 import { readStatement, readSmsText } from './parse';
@@ -8,6 +7,7 @@ import { CAT } from './categories';
 import { fmt, dayLabel } from './money';
 import { CatBadge } from './ui';
 import { shortDay } from './money';
+import { useBackTo } from '../../core/backTo';
 
 /**
  * A file's text, whatever the phone thinks it is: UTF-8 or UTF-16 (BOM), refusing what isn't
@@ -22,7 +22,11 @@ async function fileText(f) {
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
   if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
   const text = new TextDecoder('utf-8').decode(b).replace(/^﻿/, '');
-  if (/[\u0000-\u0008\u000e-\u001f]/.test(text.slice(0, 2000))) throw new Error("this isn't a text or CSV file.");
+  const head = text.slice(0, 2000);
+  for (let i = 0; i < head.length; i++) {
+    const c = head.charCodeAt(i);
+    if (c < 9 || (c > 13 && c < 32)) throw new Error("this isn't a text or CSV file.");
+  }
   return text;
 }
 
@@ -34,7 +38,7 @@ async function fileText(f) {
  */
 export default function ImportPage() {
   const fin = useFinance();
-  const nav = useNavigate();
+  const backTo = useBackTo();
   const fileRef = useRef(null);
   const smsFileRef = useRef(null);
   const [sms, setSms] = useState('');
@@ -100,7 +104,7 @@ export default function ImportPage() {
     <div className="page fin-page kit-page">
       <div className="page-head">
         <div>
-          <button type="button" className="fin-back" onClick={() => nav('/finance')}><ArrowLeft size={16} /> Finance</button>
+          <button type="button" className="fin-back" onClick={() => backTo('/finance')}><ArrowLeft size={16} /> Finance</button>
           <h1 className="page-title serif">Import</h1>
           <p className="page-sub">Anything already in Finance is skipped, so importing a statement twice, or the SMS and the statement for one payment, never counts it twice.</p>
         </div>
@@ -147,7 +151,7 @@ export default function ImportPage() {
       {done && (
         <Card className="fin-card fin-done">
           <p><CheckCircle2 size={17} /> Added {done.added}{done.revived ? ` · brought back ${done.revived}` : ''} · joined {done.merged} SMS to their statement rows · skipped {done.dup} already there.</p>
-          <Button variant="primary" onClick={() => nav('/finance')}>See the summary</Button>
+          <Button variant="primary" onClick={() => backTo('/finance')}>See the summary</Button>
         </Card>
       )}
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { X, Check } from 'lucide-react';
 import './components.css';
+import { Picker, readOptions } from './picker';
 
 /**
  * Back-button handling for any overlay (sheets, full-screen detail views).
@@ -269,7 +270,15 @@ export function Field({ label, hint, children }) {
 }
 
 export function Input(props) { return <input className="input" {...props} />; }
-export function Select(props) { return <select className="input" {...props} />; }
+/**
+ * A dropdown from ordinary <option> / <optgroup> children; onChange gets `e.target.value`.
+ * Rendered as the app's own themed list (picker.jsx), never the native <select>, whose phone
+ * list doesn't follow the theme. Don't write a raw <select> anywhere — use this.
+ */
+export function Select({ children, ...props }) {
+  const options = readOptions(children);
+  return <Picker options={options} {...props} />;
+}
 export function Textarea(props) { return <textarea className="input textarea" {...props} />; }
 
 /** Bottom sheet on mobile, centred panel on wider screens. Pass `wide` for

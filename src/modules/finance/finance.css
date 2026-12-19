@@ -233,3 +233,9 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-scope { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3) 0; border: 1px solid var(--rule); border-radius: var(--r); }
 .fin-scope-name { font-size: 13px; font-weight: 600; }
 .fin-scope .fin-rates { margin-top: 4px; }
+
+/* Transactions: Date / Amount / Category / Place */
+.fin-view { margin-bottom: var(--sp-3); }
+.fin-view .segment { padding: 6px 8px; }
+@media (min-width: 640px) { .fin-view { display: inline-grid; } .fin-view .segment { padding: 6px 16px; } }
+.fin-flat { margin-bottom: var(--sp-4); }

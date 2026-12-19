@@ -12,6 +12,7 @@ import { allRoutes } from './registry';
 import { ModuleEditors } from './registry-editors';
 import AssistantHost from './modules/assistant/Assistant';
 import UpdatePrompt from './core/pwa/UpdatePrompt';
+import { NavLog } from './core/backTo';
 
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
@@ -29,6 +30,7 @@ export default function App() {
                   the module screens can all open the same editor by record
                   without importing one another. */}
               <ModuleEditors />
+              <NavLog />
               <AppShell>
                 <ErrorBoundary>
                   <Routes>

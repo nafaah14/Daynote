@@ -1,0 +1,55 @@
+/* The app's dropdown (picker.jsx). The field looks like every other .input; the list is a
+   themed pop-up under it, above sheets (z-index 60) and toasts. */
+.picker-field {
+  display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer;
+  font: inherit; font-size: 15px; line-height: 1.25;
+}
+.picker-field:disabled { opacity: .55; cursor: default; }
+.picker-field.is-open { border-color: var(--ink); }
+.picker-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-value.is-empty { color: var(--muted); }
+.picker-chev { flex: none; color: var(--muted); transition: transform .15s ease; }
+.picker-field.is-open .picker-chev { transform: rotate(180deg); }
+
+.picker-pop {
+  position: fixed; z-index: 120;
+  display: flex; flex-direction: column;
+  background: var(--card); color: var(--ink);
+  border: 1px solid var(--rule-strong); border-radius: var(--r);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: picker-in .12s ease-out;
+  transform-origin: top center;
+}
+.picker-pop.is-up { transform-origin: bottom center; }
+@keyframes picker-in { from { opacity: 0; transform: scaleY(.96) translateY(-4px); } }
+.picker-pop.is-up { animation-name: picker-in-up; }
+@keyframes picker-in-up { from { opacity: 0; transform: scaleY(.96) translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .picker-pop { animation: none; } }
+
+.picker-search {
+  display: flex; align-items: center; gap: 8px; flex: none;
+  padding: 8px 12px; border-bottom: 1px solid var(--rule); color: var(--muted);
+}
+.picker-search input {
+  flex: 1; min-width: 0; border: 0; outline: none; background: transparent;
+  color: var(--ink); font: inherit; font-size: 15px; padding: 2px 0;
+}
+
+.picker-list { overflow-y: auto; overscroll-behavior: contain; padding: 4px; -webkit-overflow-scrolling: touch; }
+.picker-opt {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; padding: 10px 10px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--ink); font: inherit; font-size: 15px; text-align: left;
+  cursor: pointer;
+}
+.picker-opt > span { min-width: 0; overflow-wrap: anywhere; }
+.picker-opt.is-active { background: var(--hover); }
+.picker-opt.is-picked { font-weight: 600; }
+.picker-opt.is-picked svg { flex: none; color: var(--toggle-on); }
+.picker-opt:disabled { color: var(--muted); cursor: default; background: transparent; }
+.picker-head {
+  padding: 10px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--muted);
+}
+.picker-none { padding: 12px 10px; color: var(--muted); font-size: 14px; }

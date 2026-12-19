@@ -7,6 +7,7 @@ import {
 } from '../../core/ui/components';
 import { Fab } from '../../core/ui/extras';
 import './ideas.css';
+import { useBackTo } from '../../core/backTo';
 
 export const IDEA_TYPE = 'ideas.idea';
 export const ACTION_TYPE = 'ideas.action';
@@ -137,6 +138,7 @@ function ActionRow({ action, onToggle, onDelete }) {
 export function IdeaScreen() {
   const { ideaId } = useParams();
   const nav = useNavigate();
+  const backTo = useBackTo();
   const repo = useRepo();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
@@ -147,7 +149,7 @@ export function IdeaScreen() {
       <div className="page">
         <Card>
           <EmptyState icon={Lightbulb} title="Idea not found" body="It may have been deleted."
-            action={<Button variant="outline" size="sm" onClick={() => nav('/ideas')}>Back to ideas</Button>} />
+            action={<Button variant="outline" size="sm" onClick={() => backTo('/ideas')}>Back to ideas</Button>} />
         </Card>
       </div>
     );
@@ -191,7 +193,7 @@ export function IdeaScreen() {
 
   return (
     <div className="page idea-page">
-      <button className="back" onClick={() => nav('/ideas')}><ArrowLeft size={15} /> Ideas</button>
+      <button className="back" onClick={() => backTo('/ideas')}><ArrowLeft size={15} /> Ideas</button>
       <div className="page-head">
         <div>
           <h1 className="page-title serif">{idea.title}</h1>

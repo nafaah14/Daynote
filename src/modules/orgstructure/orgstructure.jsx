@@ -7,7 +7,7 @@ import {
 import { useRepo } from '../../core/db/repo';
 import { allPeople, matchesPerson } from '../../core/people';
 import {
-  Card, SectionLabel, EmptyState, Button, Sheet,
+  Card, SectionLabel, EmptyState, Button, Sheet, Select,
 } from '../../core/ui/components';
 import {
   UNIT_TYPE, META_TYPE, UNIT_COLORS, allUnits, getMeta, getDeptName,
@@ -142,7 +142,7 @@ function UnitCard({ unit, repo, deptPeople, audit }) {
 
           <div className="org-unit-field">
             <label className="eyebrow">Unit Head</label>
-            <select
+            <Select
               className="org-select"
               value={headPerson?.id || ''}
               onChange={(e) => setHead(e.target.value)}
@@ -151,7 +151,7 @@ function UnitCard({ unit, repo, deptPeople, audit }) {
               {staffInUnit.sort((a, b) => a.title.localeCompare(b.title)).map((p) => (
                 <option key={p.id} value={p.id}>{p.title} ({p.data.designation})</option>
               ))}
-            </select>
+            </Select>
           </div>
 
           <div className="org-pos-table-wrap">
@@ -328,14 +328,14 @@ function StaffTab({ deptPeople, units, repo, meta }) {
       </Card>
 
       <div className="org-staff-filters">
-        <select className="org-select" value={filterUnit} onChange={(e) => { setFilterUnit(e.target.value); setFilterJob(''); }}>
+        <Select className="org-select" value={filterUnit} onChange={(e) => { setFilterUnit(e.target.value); setFilterJob(''); }}>
           <option value="">All units</option>
           {unitNames.map((u) => <option key={u} value={u}>{u}</option>)}
-        </select>
-        <select className="org-select" value={filterJob} onChange={(e) => setFilterJob(e.target.value)}>
+        </Select>
+        <Select className="org-select" value={filterJob} onChange={(e) => setFilterJob(e.target.value)}>
           <option value="">All designations</option>
           {jobs.map((j) => <option key={j} value={j}>{j}</option>)}
-        </select>
+        </Select>
         <button className="sort-pill" onClick={() => setStaffPrinting(true)}>
           <Printer size={13} style={{ verticalAlign: '-2px' }} /> Print staff list
         </button>
@@ -360,14 +360,14 @@ function StaffTab({ deptPeople, units, repo, meta }) {
                   <span className="org-staff-sub">{p.data.designation}</span>
                 </div>
                 <span className="org-staff-sid mono">{p.data.sid}</span>
-                <select
+                <Select
                   className="org-select org-unit-sel"
                   value={p.data.unit || ''}
                   onChange={(e) => changeUnit(p.id, e.target.value)}
                 >
                   <option value="">— Unassigned —</option>
                   {unitNames.map((u) => <option key={u} value={u}>{u}</option>)}
-                </select>
+                </Select>
               </div>
             ))}
           </div>

@@ -53,7 +53,7 @@
 .ot-filterbar { display: flex; gap: var(--sp-4); flex-wrap: wrap; margin-bottom: var(--sp-3); }
 .ot-filter { display: flex; flex-direction: column; gap: 4px; }
 .ot-filter .eyebrow { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.ot-filter input, .ot-filter select {
+.ot-filter input, .ot-filter select, .ot-filter .picker-field {
   background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-sm, 6px);
   padding: 6px 10px; font-size: 13px; color: var(--ink);
 }

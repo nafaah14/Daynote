@@ -12,6 +12,7 @@ import { PinMenu, Popover } from '../../core/ui/extras';
 import { ChipFilter, Section, Cards, ItemCard, AddBar, Avatar } from '../../core/ui/kit';
 import { dueLabel } from '../../core/dates';
 import { registerProvider, isOnAgendaDay } from '../../core/dashboardRegistry';
+import { useBackTo } from '../../core/backTo';
 
 export const LIST_TYPE = 'lists.list';
 export const ITEM_TYPE = 'lists.item';
@@ -289,6 +290,7 @@ function ItemCategorySheet({ open, onClose, existingCategories, onSelect }) {
 export function ListScreen() {
   const { listId } = useParams();
   const nav = useNavigate();
+  const backTo = useBackTo();
   const repo = useRepo();
   const [text, setText] = useState('');
   const [editing, setEditing] = useState(false);
@@ -414,7 +416,7 @@ export function ListScreen() {
     return (
       <div className="page">
         <Card><EmptyState icon={ListChecks} title="List not found" body="It may have been deleted."
-          action={<Button variant="outline" size="sm" onClick={() => nav('/lists')}>Back to lists</Button>} /></Card>
+          action={<Button variant="outline" size="sm" onClick={() => backTo('/lists')}>Back to lists</Button>} /></Card>
       </div>
     );
   }
@@ -424,7 +426,7 @@ export function ListScreen() {
 
   return (
     <div className="page kit-page">
-      <button className="back" onClick={() => nav('/lists')}><ArrowLeft size={15} /> Lists</button>
+      <button className="back" onClick={() => backTo('/lists')}><ArrowLeft size={15} /> Lists</button>
       <div className="page-head">
         <div>
           <h1 className="page-title serif">{list.title}</h1>

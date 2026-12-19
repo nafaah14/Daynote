@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Search, ReceiptText, X, RotateCcw, Trash2 } from 'lucide-react';
 import { Card, EmptyState, Sheet, Button, Field, Input, Select, Toggle, OptionRow } from '../../core/ui/components';
 import { Section, Cards, ItemCard, AddBar } from '../../core/ui/kit';
-import { CAT, PICKABLE, autoCategory, displayName, words } from './categories';
+import { CAT, PICKABLE, autoCategory, displayName, words, merchantKey } from './categories';
 import {
   catOf, isOwn, mvrOf, inPeriod, isYear, fmt, otherHalves, scopeOf, scopeLabel, rateFor,
 } from './money';
@@ -20,6 +20,12 @@ export default function Transactions({ fin, month, filters, setFilters }) {
   const [draft, setDraft] = useState('');
   const [showDeleted, setShowDeleted] = useState(false);
   const { q = '', cat = '', account = '', day = '' } = filters;
+  // The view is in the URL, and the last one picked is kept on this device as the default.
+  const view = [filters.view, localStorage.getItem(VIEW_KEY)].find((v) => VIEWS.some((x) => x.id === v)) || 'date';
+  const pickView = (id) => {
+    try { localStorage.setItem(VIEW_KEY, id); } catch { /* ignore */ }
+    setFilters({ view: id });
+  };
   const deleted = useMemo(() => fin.deleted.filter((t) => inPeriod(t.data?.date, month)), [fin, month]);
 
   const accounts = useMemo(() => [...new Set(fin.txns.map((t) => t.data.account).filter(Boolean))].sort(), [fin]);
@@ -35,16 +41,36 @@ export default function Transactions({ fin, month, filters, setFilters }) {
     });
   }, [fin, month, q, cat, account, day]);
 
+  // By date (a section per day, newest first), by amount (one list, largest first), or a
+  // section per category / place, the biggest spend first.
   const groups = useMemo(() => {
+    const val = (t) => mvrOf(t.data, fin.settings).value;
+    const counted = (t) => !isOwn(t.data) && !t.data.skip;
+    if (view === 'amount') {
+      const items = [...rows].sort((a, b) => val(b) - val(a));
+      return items.length ? [{ key: 'all', label: null, items, out: 0, in: 0 }] : [];
+    }
+    const keyOf = {
+      date: (t) => t.data.date,
+      category: (t) => catOf(t.data),
+      place: (t) => merchantKey(t.title) || t.title,
+    }[view];
     const by = new Map();
     rows.forEach((t) => {
-      const g = by.get(t.data.date) || { date: t.data.date, items: [], out: 0 };
+      const k = keyOf(t);
+      const g = by.get(k) || { key: k, items: [], out: 0, in: 0 };
       g.items.push(t);
-      if (t.data.dir === 'out' && !isOwn(t.data) && !t.data.skip) g.out += mvrOf(t.data, fin.settings).value;
-      by.set(t.data.date, g);
+      if (counted(t)) g[t.data.dir === 'in' ? 'in' : 'out'] += val(t);
+      by.set(k, g);
     });
-    return [...by.values()];
-  }, [rows, fin.settings]);
+    const list = [...by.values()];
+    list.forEach((g) => {
+      g.label = view === 'date' ? dayLabel(g.key) : view === 'category' ? (CAT[g.key]?.label || 'Other') : g.items[0].title;
+      g.cat = view === 'category' ? g.key : null;
+    });
+    if (view !== 'date') list.sort((a, b) => (b.out - a.out) || (b.in - a.in) || a.label.localeCompare(b.label));
+    return list;
+  }, [rows, fin.settings, view]);
 
   /** "Coffee 45" → a cash spend of MVR 45 today. */
   const quickAdd = () => {
@@ -90,6 +116,15 @@ export default function Transactions({ fin, month, filters, setFilters }) {
           </Select>
         )}
       </div>
+      <div className="segmented fin-view" role="radiogroup" aria-label="Show transactions">
+        {VIEWS.map((v) => (
+          <button key={v.id} type="button" role="radio" aria-checked={view === v.id}
+            className={`segment ${view === v.id ? 'is-on' : ''}`}
+            onClick={() => pickView(v.id)}>
+            {v.label}
+          </button>
+        ))}
+      </div>
       {day && (
         <button type="button" className="kit-showing" onClick={() => setFilters({ day: '' })}>
           Showing {dayLabel(day)} · <strong>Show the month</strong>
@@ -101,13 +136,21 @@ export default function Transactions({ fin, month, filters, setFilters }) {
           <EmptyState icon={ReceiptText} title={filterOn ? 'Nothing matches' : `No transactions this ${isYear(month) ? 'year' : 'month'}`}
             body={filterOn ? 'Try another word or category.' : 'Import a statement or paste SMS, or add a cash spend below.'} />
         </Card>
-      ) : groups.map((g) => (
-        <Section key={g.date} label={dayLabel(g.date)} right={g.out > 0 ? <span className="fin-day-total">MVR {fmt(g.out)}</span> : null}>
+      ) : groups.map((g) => {
+        const cards = (
           <Cards>
-            {g.items.map((t) => <TxnCard key={t.id} t={t} fin={fin} onOpen={() => setOpen(t.id)} />)}
+            {g.items.map((t) => <TxnCard key={t.id} t={t} fin={fin} showDate={view !== 'date'} onOpen={() => setOpen(t.id)} />)}
           </Cards>
-        </Section>
-      ))}
+        );
+        if (!g.label) return <div key={g.key} className="fin-flat">{cards}</div>;
+        const total = g.out > 0 ? `MVR ${fmt(g.out)}` : g.in > 0 ? `+MVR ${fmt(g.in)}` : null;
+        return (
+          <Section key={g.key} label={g.label} count={view === 'date' ? undefined : g.items.length}
+            right={total ? <span className="fin-day-total">{total}</span> : null}>
+            {cards}
+          </Section>
+        );
+      })}
 
       {deleted.length > 0 && (
         <Section label="Deleted" count={deleted.length} folded={!showDeleted} onToggle={() => setShowDeleted((x) => !x)}>
@@ -141,14 +184,23 @@ export default function Transactions({ fin, month, filters, setFilters }) {
   );
 }
 
-function TxnCard({ t, fin, onOpen }) {
+const VIEW_KEY = 'daybook.finance.view';
+const VIEWS = [
+  { id: 'date', label: 'Date' },
+  { id: 'amount', label: 'Amount' },
+  { id: 'category', label: 'Category' },
+  { id: 'place', label: 'Place' },
+];
+
+function TxnCard({ t, fin, onOpen, showDate }) {
   const d = t.data;
   const { value, est } = mvrOf(d, fin.settings);
   const own = isOwn(d);
   const meta = [
+    showDate ? shortDay(d.date) : null,
     CAT[catOf(d)]?.label,
     d.account,
-    d.time,
+    showDate ? null : d.time,
     d.fx ? `${d.cur} ${fmt(d.fx)}` : null,
   ].filter(Boolean).join(' · ');
   return (
@@ -176,7 +228,9 @@ function TxnCard({ t, fin, onOpen }) {
 function TxnSheet({ fin, id, onClose }) {
   const t = fin.txns.find((x) => x.id === id);
   const [cat, setCat] = useState(t?.data.cat || 'other');
-  const [all, setAll] = useState(true);
+  // What a new category applies to: this one, every payment to here, or only its payments of
+  // this amount (rent and the electricity bill both go to STELCO).
+  const [applyTo, setApplyTo] = useState('all');
   const [own, setOwn] = useState(t ? isOwn(t.data) : false);
   const [skip, setSkipOn] = useState(!!t?.data.skip);
   const [note, setNote] = useState(t?.data.note || '');
@@ -205,9 +259,9 @@ function TxnSheet({ fin, id, onClose }) {
           saveSettings(fin, { rateBy });
         }
       }
-      if (catChanged && all) {
+      if (catChanged && applyTo !== 'one') {
         // The merchant's rule decides from now on, for this one and every other.
-        const rules = setRule(fin, t.title, cat);
+        const rules = setRule(fin, t.title, cat, applyTo === 'amount' ? data.mvr : null);
         fin.repo.update(t.id, { data: { ...data, cat, catSet: false } });
         const txns = fin.txns.map((x) => (x.id === t.id ? { ...x, data: { ...data, cat, catSet: false } } : x));
         await refresh(fin, { rules, txns });
@@ -262,13 +316,26 @@ function TxnSheet({ fin, id, onClose }) {
       )}
 
       <Field label="Category">
-        <Select value={cat} onChange={(e) => setCat(e.target.value)}>
+        <Select value={cat} onChange={(e) => {
+          const next = e.target.value;
+          setCat(next);
+          // Rent usually shares its payee with a bill: only that amount by default.
+          if (next === 'rent' && d.mvr != null) setApplyTo('amount');
+          else if (applyTo === 'amount' && cat === 'rent') setApplyTo('all');
+        }}>
           {PICKABLE.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
         </Select>
       </Field>
       {catChanged && (
-        <OptionRow title={`Every ${t.title}`} hint="Put past and future transactions from here in this category too."
-          control={<Toggle checked={all} onChange={setAll} label={`Every ${t.title}`} />} />
+        <Field label="Apply to" hint={applyTo === 'amount'
+          ? `Past and future payments to ${t.title} of MVR ${fmt(d.mvr)} go in ${CAT[cat]?.label}; other amounts stay as they are.`
+          : applyTo === 'all' ? `Past and future transactions from ${t.title} go in ${CAT[cat]?.label} too.` : 'Only this transaction changes.'}>
+          <Select value={applyTo} onChange={(e) => setApplyTo(e.target.value)}>
+            <option value="one">Just this one</option>
+            <option value="all">{`Every ${t.title}`}</option>
+            {d.mvr != null && <option value="amount">{`Every ${t.title} of MVR ${fmt(d.mvr)}`}</option>}
+          </Select>
+        </Field>
       )}
       <OptionRow title="Between my accounts" hint="Money moved to or from yourself: left out of spending and income."
         control={<Toggle checked={own} onChange={setOwn} label="Between my accounts" />} />

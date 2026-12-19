@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { PieChart, Upload, Settings2 } from 'lucide-react';
 import { Button } from '../../core/ui/components';
 import Overview from './Overview';
@@ -28,22 +28,36 @@ function FinanceScreen() {
   const fin = useFinance();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
+  const loc = useLocation();
   const [settings, setSettings] = useState(false);
   const tab = TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview';
   const month = /^\d{4}(-\d{2})?$/.test(params.get('m') || '') ? params.get('m') : thisMonth();
-  const filters = { q: params.get('q') || '', cat: params.get('cat') || '', account: params.get('account') || '', day: params.get('day') || '' };
+  const filters = { q: params.get('q') || '', cat: params.get('cat') || '', account: params.get('account') || '', day: params.get('day') || '', view: params.get('view') || '' };
 
-  const set = (patch, replace = true) => {
+  // Filters, month and view replace the entry; only Summary → a tab adds one (see pickTab).
+  const set = (patch, replace = true, state = loc.state) => {
     const next = new URLSearchParams(params);
     Object.entries(patch).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
-    setParams(next, { replace });
+    setParams(next, { replace, state });
+  };
+  /**
+   * Summary → a tab is a step Back undoes; tab → tab replaces it, so Back from any tab lands
+   * on the Summary. Tapping Summary from a tab opened that way steps back rather than adding
+   * a second Summary to the history.
+   */
+  const pickTab = (id) => {
+    if (id === tab) return;
+    const clear = { q: '', cat: '', account: '', day: '', view: '' };
+    if (id === 'overview' && loc.state?.fromSummary) return nav(-1);
+    if (tab === 'overview') return set({ ...clear, tab: id }, false, { fromSummary: true });
+    set({ ...clear, tab: id === 'overview' ? '' : id });
   };
   /** From the summary into a tab, with filters (a new history entry, so Back returns). */
   const go = (to, f = {}) => {
     const next = new URLSearchParams({ m: f.m || (f.day ? f.day.slice(0, 7) : month) });
     if (to !== 'overview') next.set('tab', to);
     Object.entries(f).forEach(([k, v]) => v && k !== 'm' && next.set(k, v));
-    setParams(next);
+    setParams(next, { state: { fromSummary: true } });
   };
 
   return (
@@ -64,7 +78,7 @@ function FinanceScreen() {
           {TABS.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
               className={`segment ${tab === t.id ? 'is-on' : ''}`}
-              onClick={() => set({ tab: t.id === 'overview' ? '' : t.id, q: '', cat: '', account: '', day: '' })}>
+              onClick={() => pickTab(t.id)}>
               {t.label}
             </button>
           ))}

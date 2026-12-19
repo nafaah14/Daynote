@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useRepo } from '../../core/db/repo';
 import { planImport, rulesFrom, ownTransfers } from './match';
 import { DEFAULT_RATES, learnedRates } from './money';
-import { merchantKey } from './categories';
+import { merchantKey, amountKey } from './categories';
 
 /**
  * Finance's records. A transaction is one `finance.txn` (title = the merchant or person as
@@ -115,16 +115,21 @@ export function saveSettings(fin, patch) {
   return repo.create(SETTINGS, { title: 'Finance settings', data: patch });
 }
 
-/** "This merchant is always this category" — or drop the rule with cat null. */
-export function setRule(fin, title, cat) {
+/**
+ * "This merchant is always this category" — or, with `amount`, only its payments of that
+ * amount (rent and a bill to the same company). Drop the rule with cat null.
+ */
+export function setRule(fin, title, cat, amount = null) {
   const key = merchantKey(title);
-  const existing = fin.ruleRecs.find((r) => r.data.key === key);
+  const amt = amount != null ? Math.round(amount * 100) / 100 : null;
+  const ruleKey = amt != null ? amountKey(key, amt) : key;
+  const existing = fin.ruleRecs.find((r) => r.data.key === key && (r.data.amount ?? null) === amt);
   if (!cat) {
     if (existing) fin.repo.softDelete(existing.id);
   } else if (existing) fin.repo.update(existing.id, { data: { ...existing.data, cat } });
-  else fin.repo.create(RULE, { title, data: { key, cat } });
+  else fin.repo.create(RULE, { title, data: { key, cat, ...(amt != null ? { amount: amt } : {}) } });
   const rules = { ...fin.rules };
-  if (cat) rules[key] = cat;
-  else delete rules[key];
+  if (cat) rules[ruleKey] = cat;
+  else delete rules[ruleKey];
   return rules;
 }

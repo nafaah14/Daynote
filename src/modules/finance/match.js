@@ -1,4 +1,4 @@
-import { displayName, autoCategory, words, merchantKey } from './categories';
+import { amountKey, displayName, autoCategory, words, merchantKey } from './categories';
 import { rateFor, scopeOf } from './money';
 
 /**
@@ -137,8 +137,13 @@ export function ownTransfers(items, settings = {}) {
   return own;
 }
 
-/** A rule per merchant you've categorised by hand: merchant key → category. */
-export const rulesFrom = (ruleRecords) => Object.fromEntries(ruleRecords.map((r) => [r.data.key, r.data.cat]));
+/**
+ * Rules you made from a transaction: merchant key → category, or for one amount only
+ * ("key@12000" — rent and the electricity bill both paid to STELCO).
+ */
+export const rulesFrom = (ruleRecords) => Object.fromEntries(ruleRecords.map((r) => [
+  r.data.amount != null ? amountKey(r.data.key, r.data.amount) : r.data.key, r.data.cat,
+]));
 
 /**
  * The plan for an import, without writing anything.

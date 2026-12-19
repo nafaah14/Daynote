@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Timer, Upload, SlidersHorizontal, CalendarDays, Clock, ChevronLeft, ChevronRight, Plus, ArrowLeft, FileText } from 'lucide-react';
-import { Button } from '../../core/ui/components';
+import { Button, Select } from '../../core/ui/components';
 import { useOvertimeConfig, CONFIG_TYPE } from './state/useOvertimeConfig';
 import { useOvertimeStaff, STAFF_META_TYPE } from './state/useOvertimeStaff';
 import { useOvertimeDays, DAY_TYPE } from './state/useOvertimeDays';
@@ -22,9 +21,10 @@ import { ShiftPresetsSheet } from './components/ShiftPresetsSheet';
 import { AbsentList } from './components/AbsentList';
 import { ReportsSheet } from './components/ReportsSheet';
 import './overtime.css';
+import { useBackTo } from '../../core/backTo';
 
 function OvertimeScreen() {
-  const nav = useNavigate();
+  const backTo = useBackTo();
   const { cfg, holidays, updateCfg, setHolidays } = useOvertimeConfig();
   const { employees } = useOvertimeStaff();
   const { dayOf, dayRecords, recordFor, patchDay, addManualEntry, addManualPunch, setPunchDeleted, resetAllDays } = useOvertimeDays();
@@ -127,7 +127,7 @@ function OvertimeScreen() {
 
   return (
     <div className="ot-page">
-      <button type="button" className="back ot-page-back" onClick={() => nav('/')}><ArrowLeft size={15} /> Daybook</button>
+      <button type="button" className="back ot-page-back" onClick={() => backTo('/dashboard')}><ArrowLeft size={15} /> Daybook</button>
       <div className="page ot-page-inner">
       <div className="page-head" style={{ alignItems: 'center' }}>
         <div>
@@ -147,13 +147,13 @@ function OvertimeScreen() {
             {rangeMode === 'cycle' && (
               <Button size="sm" onClick={() => shiftPeriod(-1)} aria-label="Previous period"><ChevronLeft size={15} /></Button>
             )}
-            <select
+            <Select
               value={rangeMode}
               onChange={(e) => (e.target.value === 'custom' ? startCustomRange() : setRangeMode('cycle'))}
             >
               <option value="cycle">{period.label}</option>
               <option value="custom">Custom range…</option>
-            </select>
+            </Select>
             {rangeMode === 'cycle' && (
               <Button size="sm" onClick={() => shiftPeriod(1)} aria-label="Next period"><ChevronRight size={15} /></Button>
             )}
@@ -183,10 +183,10 @@ function OvertimeScreen() {
         {units.length > 1 && (
           <label className="ot-filter">
             <span className="eyebrow">Unit</span>
-            <select value={unitFilter} onChange={(e) => setUnitFilter(e.target.value)}>
+            <Select value={unitFilter} onChange={(e) => setUnitFilter(e.target.value)}>
               <option value="ALL">All units</option>
               {units.map((u) => <option key={u} value={u}>{u}</option>)}
-            </select>
+            </Select>
           </label>
         )}
       </div>

@@ -16,6 +16,7 @@ import { readPicture, placePictures, blobToDataUrl } from './pictures';
 import PrintPreview from './PrintPreview';
 import { PenButton, PenPanel, savedPen } from './Pen';
 import './canvas.css';
+import { useBackTo } from '../../core/backTo';
 
 const SAVE_AFTER_MS = 1200;
 const RECORD_EVERY_MS = 15000;   // the record's sceneAt needn't move on every stroke
@@ -332,6 +333,7 @@ export default function BoardScreen() {
   const { boardId } = useParams();
   const repo = useRepo();
   const nav = useNavigate();
+  const backTo = useBackTo();
   const record = repo.get(boardId);
   const exists = !!record && !record.deletedAt;
   const [loaded, setLoaded] = useState(null);
@@ -350,7 +352,7 @@ export default function BoardScreen() {
       <div className="page">
         <Card>
           <EmptyState icon={PenTool} title="Board not found" body="It may have been deleted."
-            action={<Button variant="outline" size="sm" onClick={() => nav('/canvas')}>Back to boards</Button>} />
+            action={<Button variant="outline" size="sm" onClick={() => backTo('/canvas')}>Back to boards</Button>} />
         </Card>
       </div>
     );

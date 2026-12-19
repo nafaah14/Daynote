@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Undo2, Eraser, Check, ScanLine } from 'lucide-react';
 import { Card, SectionLabel, Button, Input } from '../../core/ui/components';
 import { startMeasure } from './lib/arSession';
 import { segments, pathLength, formatLength, dist3, tapeCheck, MIN_HIT_RANGE } from './lib/geometry';
 import { SupportNote, arSupport } from './support';
+import { useBackTo } from '../../core/backTo';
 
 /**
  * Milestone v0.2.0 of the plan — the AR proof: tap points on real surfaces
@@ -13,7 +13,7 @@ import { SupportNote, arSupport } from './support';
  * room capture on it.
  */
 export default function Measure() {
-  const nav = useNavigate();
+  const backTo = useBackTo();
   const overlay = useRef(null);
   const ctl = useRef(null);
   const [support, setSupport] = useState(null);
@@ -51,7 +51,7 @@ export default function Measure() {
 
   return (
     <div className="page rs-page">
-      <button className="link-btn rs-back" onClick={() => nav('/roomscan')}><ArrowLeft size={14} /> RoomScan</button>
+      <button className="link-btn rs-back" onClick={() => backTo('/roomscan')}><ArrowLeft size={14} /> RoomScan</button>
       <h1 className="page-title serif">Measure test</h1>
 
       <Card className="rs-card">

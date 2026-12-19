@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { X, Plus } from 'lucide-react';
 import { Sheet, Button, Field, Input, Select, Textarea } from '../../core/ui/components';
-import { CAT } from './categories';
+import { CAT, amountKey } from './categories';
 import { DEFAULT_RATES, scopeOf, cardName } from './money';
 import { saveSettings, refresh } from './store';
 
@@ -55,7 +55,7 @@ export default function FinanceSettings({ fin, onClose }) {
       const rules = { ...fin.rules };
       fin.ruleRecs.filter((r) => dropRules.includes(r.id)).forEach((r) => {
         fin.repo.softDelete(r.id);
-        delete rules[r.data.key];
+        delete rules[r.data.amount != null ? amountKey(r.data.key, r.data.amount) : r.data.key];
       });
       const settings = { ...s, ...patch, rates: { ...DEFAULT_RATES, ...patch.rates } };
       await refresh(fin, { settings, rules });
@@ -158,7 +158,7 @@ export default function FinanceSettings({ fin, onClose }) {
           <ul className="fin-rules">
             {fin.ruleRecs.filter((r) => !dropRules.includes(r.id)).map((r) => (
               <li key={r.id}>
-                <span>{r.title}</span>
+                <span>{r.title}{r.data.amount != null && <span className="fin-help"> · MVR {r.data.amount.toLocaleString('en-US')} only</span>}</span>
                 <span className="fin-help">{CAT[r.data.cat]?.label}</span>
                 <button type="button" aria-label={`Remove rule for ${r.title}`} onClick={() => setDropRules((x) => [...x, r.id])}><X size={14} /></button>
               </li>

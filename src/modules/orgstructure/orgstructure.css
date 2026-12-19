@@ -81,7 +81,7 @@
 
 .org-unit-field { padding: 10px 16px; border-bottom: 1px solid var(--rule); }
 .org-unit-field label { display: block; margin-bottom: 4px; }
-.org-select {
+.org-select, .input.org-select {
   width: 100%; border: 1px solid var(--rule); border-radius: var(--r-sm);
   padding: 7px 10px; font-size: 13px; font-family: inherit; background: var(--paper);
 }

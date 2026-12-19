@@ -8,6 +8,7 @@ import {
 import { Fab } from '../../core/ui/extras';
 import { CURRENCY, fmt, amt, num, buildLedger } from './ledger';
 import './expenses.css';
+import { useBackTo } from '../../core/backTo';
 
 /**
  * Expense pages — one ledger per page, laid out like the spreadsheet it
@@ -178,6 +179,7 @@ function EntrySheet({ pageId, existing, onClose }) {
 export function ExpensePageScreen() {
   const { pageId } = useParams();
   const nav = useNavigate();
+  const backTo = useBackTo();
   const repo = useRepo();
   const [editing, setEditing] = useState(false);
   const [entry, setEntry] = useState(undefined); // undefined = closed, null = new
@@ -189,7 +191,7 @@ export function ExpensePageScreen() {
       <div className="page">
         <Card>
           <EmptyState icon={Wallet} title="Page not found" body="It may have been deleted."
-            action={<Button variant="outline" size="sm" onClick={() => nav('/expenses')}>Back to expenses</Button>} />
+            action={<Button variant="outline" size="sm" onClick={() => backTo('/expenses')}>Back to expenses</Button>} />
         </Card>
       </div>
     );
@@ -219,7 +221,7 @@ export function ExpensePageScreen() {
 
   return (
     <div className="page has-fab">
-      <button className="back" onClick={() => nav('/expenses')}><ArrowLeft size={15} /> Expenses</button>
+      <button className="back" onClick={() => backTo('/expenses')}><ArrowLeft size={15} /> Expenses</button>
       <div className="page-head">
         <div>
           <h1 className="page-title serif">{page.title}</h1>
