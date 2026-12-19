@@ -10,6 +10,23 @@ import { CatBadge } from './ui';
 import { shortDay } from './money';
 
 /**
+ * A file's text, whatever the phone thinks it is: UTF-8 or UTF-16 (BOM), refusing what isn't
+ * text (an Excel workbook, a PDF, a picture) with a message that says what to do.
+ */
+async function fileText(f) {
+  if (f.size > 10 * 1024 * 1024) throw new Error('too big for a statement (over 10 MB).');
+  const b = new Uint8Array(await f.arrayBuffer());
+  if (b[0] === 0x50 && b[1] === 0x4b) throw new Error('this is an Excel workbook. Download the statement as CSV instead.');
+  if (b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) throw new Error('this is a PDF. Download the statement as CSV instead.');
+  if (b[0] === 0xd0 && b[1] === 0xcf) throw new Error('this is an old Excel (.xls) file. Download the statement as CSV instead.');
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+  const text = new TextDecoder('utf-8').decode(b).replace(/^﻿/, '');
+  if (/[\u0000-\u0008\u000e-\u001f]/.test(text.slice(0, 2000))) throw new Error("this isn't a text or CSV file.");
+  return text;
+}
+
+/**
  * Statements (CSV, several at once) and SMS (pasted or a text file) → a review of what is new,
  * what joined an SMS to its statement row, what was already there and what you'd deleted —
  * then one write. Nothing is saved until Add. Every import is kept in Past imports, where it
@@ -36,11 +53,11 @@ export default function ImportPage() {
     const names = [];
     for (const f of files) {
       try {
-        const { bank, rows: r } = readStatement(await f.text(), f.name);
+        const { bank, rows: r } = readStatement(await fileText(f), f.name);
         got.push(...r);
         names.push(`${f.name} — ${bank}, ${r.length} rows`);
       } catch (e) {
-        errs.push(e.message);
+        errs.push(`${f.name}: ${e.message}`);
       }
     }
     setRows((x) => [...x, ...got]);
@@ -96,7 +113,8 @@ export default function ImportPage() {
           onDrop={(e) => { e.preventDefault(); setDrag(false); addStatements([...e.dataTransfer.files]); }}>
           <h2 className="fin-card-title"><FileSpreadsheet size={16} /> Bank statement</h2>
           <p className="fin-help">The CSV from MIB or BML internet banking. Several files at once is fine, overlapping dates too.</p>
-          <input ref={fileRef} type="file" accept=".csv,text/csv" multiple hidden
+          {/* No accept filter: phones grey out a CSV whose name or type they don't know — the contents decide. */}
+          <input ref={fileRef} type="file" multiple hidden
             onChange={(e) => { addStatements([...e.target.files]); e.target.value = ''; }} />
           <Button variant="outline" onClick={() => fileRef.current?.click()}><Upload size={15} /> Choose CSV files</Button>
           <span className="fin-help is-faint">or drop them here</span>
@@ -109,8 +127,12 @@ export default function ImportPage() {
             placeholder="Your E-COMMERCE TRX from ***1234 for 9.99 USD at … was processed successfully. Approval Code: …" />
           <div className="fin-actions">
             <Button variant="outline" disabled={!sms.trim()} onClick={() => readSms(sms)}>Read messages</Button>
-            <input ref={smsFileRef} type="file" accept=".txt,.csv,text/plain" hidden
-              onChange={async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) readSms(await f.text()); }} />
+            <input ref={smsFileRef} type="file" hidden
+              onChange={async (e) => {
+                const f = e.target.files[0]; e.target.value = '';
+                if (!f) return;
+                try { readSms(await fileText(f)); } catch (err) { setErrors((x) => [...x, `${f.name}: ${err.message}`]); }
+              }} />
             <Button onClick={() => smsFileRef.current?.click()}>Upload a text file</Button>
           </div>
         </Card>
