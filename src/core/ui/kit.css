@@ -1,7 +1,7 @@
 /* ============ module screen kit (kit.jsx) ============ */
 
 /* Screens with the add bar keep room for it above the bottom bar. */
-.kit-page { padding-bottom: 170px; }
+.kit-page, .page.kit-page { padding-bottom: 170px; }
 
 /* ---- tiles ---- */
 .kit-tiles {

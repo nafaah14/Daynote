@@ -246,6 +246,17 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-view .segment { padding: 6px 8px; }
 @media (min-width: 640px) { .fin-view { display: inline-grid; } .fin-view .segment { padding: 6px 16px; } }
 .fin-flat { margin-bottom: var(--sp-4); }
+.fin-totals {
+  display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--sp-3);
+  margin-bottom: var(--sp-3); padding: 10px 14px;
+  border: 1px solid var(--rule); border-radius: var(--r); background: var(--paper);
+}
+.fin-totals > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fin-totals span { font-size: 11.5px; color: var(--muted); }
+.fin-totals strong { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-totals .is-in strong { color: var(--in); }
+.fin-totals .is-n { text-align: right; }
+@media (min-width: 640px) { .fin-totals { grid-template-columns: auto auto 1fr; gap: var(--sp-6); } }
 
 /* To check (Review.jsx) */
 .fin-check-top { display: grid; gap: 4px; margin-bottom: var(--sp-3); }
@@ -287,3 +298,29 @@ button.fin-list-row:hover { background: var(--hover-weak); }
   .fin-cats-edit li > :nth-child(3) { grid-column: 2 / 3; }
 }
 .fin-place-edit { width: 28px; height: 28px; }
+
+/* Where it went: groups */
+.fin-bar-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.fin-bar-sub { font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.fin-bar-chev { color: var(--muted); transition: transform .15s; flex: none; }
+.fin-bar-group.is-open .fin-bar-chev { transform: rotate(180deg); }
+.fin-bar-kids { margin: 0 0 6px 22px; padding-left: 10px; border-left: 2px solid var(--rule); }
+.fin-bar-all { margin: 4px 0 0 8px; font-size: 13px; }
+.fin-cat-badge.cat-group { color: var(--accent-finance); }
+
+/* Categories sheet: groups */
+.fin-sheet-h { display: flex; align-items: center; gap: 6px; margin: var(--sp-5, 24px) 0 4px; font-size: 14px; font-weight: 650; }
+.fin-group-edit { display: grid; gap: 8px; margin: var(--sp-3) 0; padding: 10px; border: 1px solid var(--rule); border-radius: var(--r); }
+.fin-group-head { display: flex; gap: 8px; align-items: center; }
+.fin-group-head .input { flex: 1; }
+.fin-group-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fin-group-chips > :last-child { min-width: 170px; flex: 1; }
+
+/* Subscription payments */
+.fin-pay-list { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; }
+.fin-pay-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 2px; border-bottom: 1px solid var(--rule); }
+.fin-pay-list li:last-child { border-bottom: 0; }
+.fin-pay-day { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-weight: 550; }
+.fin-pay-day small { font-size: 12px; font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fin-pay-amt { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-pay-amt .is-sub { font-size: 12px; color: var(--muted); }

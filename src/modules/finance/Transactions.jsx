@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Search, ReceiptText, X, RotateCcw, Trash2, Pencil } from 'lucide-react';
 import { Card, EmptyState, Sheet, Button, Field, Input, Select, Toggle, OptionRow } from '../../core/ui/components';
 import { Section, Cards, ItemCard, AddBar } from '../../core/ui/kit';
-import { CAT, PICKABLE, autoCategory, displayName, words, merchantKey, resolveCat } from './categories';
+import { CAT, PICKABLE, GROUPS, groupOf, autoCategory, displayName, words, merchantKey, resolveCat } from './categories';
 import {
   catOf, isOwn, mvrOf, inPeriod, isYear, fmt, scopeOf, scopeLabel, rateFor, counts, isPassed, leftOutWhy,
 } from './money';
@@ -54,7 +54,7 @@ export default function Transactions({ fin, month, filters, setFilters }) {
       const d = t.data;
       if (day ? d.date !== day : !inPeriod(d.date, month)) return false;
       // 'skip' = Not counted: between your accounts, cancelled out, or left out by you.
-      if (cat === 'skip' ? counts(d) : cat && catOf(d) !== cat) return false;
+      if (cat === 'skip' ? counts(d) : cat.startsWith('g-') ? groupOf(catOf(d))?.id !== cat : cat && catOf(d) !== cat) return false;
       if (account && d.account !== account) return false;
       if (place && merchantKey(t.title) !== place) return false;
       if (want && !words(`${t.title} ${d.party} ${d.note} ${d.account} ${d.cur}`).includes(` ${want}`)) return false;
@@ -118,6 +118,17 @@ export default function Transactions({ fin, month, filters, setFilters }) {
 
   const filterOn = cat || account || day || q || place;
 
+  // Totals of what is listed (so they follow the filters). Only counted money, as on Summary —
+  // except under Not counted, which is all uncounted money by definition.
+  const totals = useMemo(() => {
+    const s = { out: 0, in: 0 };
+    rows.forEach((t) => {
+      if (cat !== 'skip' && !counts(t.data)) return;
+      s[t.data.dir === 'in' ? 'in' : 'out'] += mvrOf(t.data, fin.settings).value;
+    });
+    return s;
+  }, [rows, cat, fin.settings]);
+
   return (
     <>
       <div className="fin-filters">
@@ -128,6 +139,7 @@ export default function Transactions({ fin, month, filters, setFilters }) {
         </label>
         <Select value={cat} onChange={(e) => setFilters({ cat: e.target.value })} aria-label="Category">
           <option value="">All categories</option>
+          {GROUPS.filter((g) => g.cats.length).map((g) => <option key={g.id} value={g.id}>{`${g.label} (group)`}</option>)}
           {[...PICKABLE, CAT.own].map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           <option value="skip">Not counted</option>
         </Select>
@@ -157,6 +169,14 @@ export default function Transactions({ fin, month, filters, setFilters }) {
         <button type="button" className="kit-showing" onClick={() => setFilters({ day: '' })}>
           Showing {dayLabel(day)} · <strong>Show the month</strong>
         </button>
+      )}
+
+      {rows.length > 0 && (
+        <div className="fin-totals" aria-label="Totals of the transactions listed">
+          <div><span>{cat === 'skip' ? 'Out, not counted' : 'Spent'}</span><strong>MVR {fmt(totals.out)}</strong></div>
+          <div className="is-in"><span>{cat === 'skip' ? 'In, not counted' : 'Received'}</span><strong>MVR {fmt(totals.in)}</strong></div>
+          <div className="is-n"><span>Transactions</span><strong>{rows.length}</strong></div>
+        </div>
       )}
 
       {groups.length === 0 ? (

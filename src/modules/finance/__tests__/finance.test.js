@@ -308,6 +308,18 @@ describe('subscriptions', () => {
     expect(chargesFor(sub({}, 'Netflix'), all)).toHaveLength(1);
     expect(suggestions(all, [sub({}, 'Netflix')]).map((s) => s.name)).toEqual(['Google One']);
   });
+  it('splits charges between two subscriptions of one name by amount', () => {
+    const charge = (id, date, fx) => ({ id, title: 'Google One', data: { dir: 'out', kind: 'card', party: 'GOOGLE ONE', date, cur: 'USD', fx, mvr: fx * 15.42 } });
+    const txns = [charge('a', '2026-11-03', 1.99), charge('b', '2026-11-20', 9.99), charge('c', '2026-12-03', 1.99), charge('d', '2026-12-20', 9.99)];
+    const small = { id: 's1', title: 'Google One', data: { amount: 1.99, currency: 'USD' } };
+    const big = { id: 's2', title: 'Google One', data: { amount: 9.99, currency: 'USD' } };
+    const subs = [small, big];
+    expect(chargesFor(small, txns, subs).map((t) => t.id)).toEqual(['c', 'a']);
+    expect(chargesFor(big, txns, subs).map((t) => t.id)).toEqual(['d', 'b']);
+    // With only the small one added, the other price is offered as a second subscription.
+    const cat = (t) => ({ ...t, data: { ...t.data, cat: 'subscriptions', catSet: true } });
+    expect(suggestions(txns.map(cat), [small]).map((s) => s.amount)).toEqual([9.99]);
+  });
 });
 
 describe('rates per card and bank', () => {

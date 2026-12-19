@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Repeat, Plus, SlidersHorizontal } from 'lucide-react';
+import { Repeat, Plus, SlidersHorizontal, Pencil } from 'lucide-react';
 import { Card, EmptyState, Sheet, Button, Field, Input, Select, Toggle, OptionRow } from '../../core/ui/components';
 import { Section, Cards, ItemCard, AddBar, Avatar } from '../../core/ui/kit';
 import {
@@ -7,7 +7,7 @@ import {
   subScope, scopeOf, cardName,
 } from './money';
 import { SUB } from './store';
-import { shortDay } from './money';
+import { shortDay, dayLabel } from './money';
 
 /**
  * What you pay for every month or year: the amount in its own currency, the card it's charged
@@ -17,11 +17,12 @@ import { shortDay } from './money';
  */
 export default function Subscriptions({ fin }) {
   const [editing, setEditing] = useState(undefined); // undefined closed, null new, record or prefill
+  const [viewing, setViewing] = useState(null); // a subscription's payments
   const [draft, setDraft] = useState('');
   const subs = fin.subs;
   const active = subs.filter((s) => s.data.active !== false);
   const paused = subs.filter((s) => s.data.active === false);
-  const scopeFor = (x) => subScope(x, chargesFor(x, fin.txns));
+  const scopeFor = (x) => subScope(x, chargesFor(x, fin.txns, subs));
   const perMonth = active.reduce((n, x) => n + subPerMonth(x, fin.settings, scopeFor(x)), 0);
   const found = useMemo(() => suggestions(fin.txns, subs), [fin, subs]);
   const sorted = active
@@ -29,7 +30,7 @@ export default function Subscriptions({ fin }) {
     .sort((a, b) => (a.at || '9').localeCompare(b.at || '9'));
 
   const card = (s, at) => {
-    const charges = chargesFor(s, fin.txns);
+    const charges = chargesFor(s, fin.txns, subs);
     const scope = subScope(s, charges);
     const { value, rate } = subMvr(s, fin.settings, scope);
     const last = charges[0];
@@ -47,10 +48,10 @@ export default function Subscriptions({ fin }) {
             </span>
             <span>{cycle}{at ? ` · renews ${shortDay(at)}` : ''}</span>
             {on && <span className="fin-sub-card">On {on}</span>}
-            {last && <span className="fin-sub-last">Last charged {shortDay(last.data.date)} · MVR {fmt(mvrOf(last.data, fin.settings).value)}</span>}
+            {last && <span className="fin-sub-last">Last charged {shortDay(last.data.date)} · {chargeText(last, fin.settings)}{charges.length > 1 ? ` · ${charges.length} payments` : ''}</span>}
           </>
         )}
-        onOpen={() => setEditing(s)}
+        onOpen={() => setViewing(s.id)}
         actions={<span className="fin-sub-month"><strong>{fmt(subPerMonth(s, fin.settings, scope))}</strong><small>MVR / month</small></span>}
         done={s.data.active === false}
       />
@@ -78,7 +79,7 @@ export default function Subscriptions({ fin }) {
         <Section label="Found in your transactions" count={found.length}>
           <Cards>
             {found.map((f) => (
-              <ItemCard key={f.name}
+              <ItemCard key={`${f.name}|${f.currency}|${f.amount}`}
                 lead={<Avatar color="var(--muted)">{(f.name[0] || '?').toUpperCase()}</Avatar>}
                 title={f.name}
                 meta={`${f.currency} ${fmt(f.amount)} · last ${shortDay(f.last)}${f.count > 1 ? ` · ${f.count} charges` : ''}`}
@@ -96,11 +97,64 @@ export default function Subscriptions({ fin }) {
         placeholder="Add a subscription" onMore={() => setEditing({ prefill: { name: draft.trim() } })}
         moreIcon={SlidersHorizontal} moreLabel="Add with details" accent="var(--accent-finance)" />
 
+      {viewing && fin.subs.some((s) => s.id === viewing) && (
+        <PaymentsSheet fin={fin} sub={fin.subs.find((s) => s.id === viewing)} onClose={() => setViewing(null)}
+          onEdit={(s) => { setViewing(null); setEditing(s); }} />
+      )}
+
       {editing !== undefined && (
         <SubSheet fin={fin} existing={editing?.id ? editing : null} prefill={editing?.prefill}
           onClose={() => { setEditing(undefined); setDraft(''); }} />
       )}
     </>
+  );
+}
+
+/** "USD 5.00 · MVR 85.25" — the amount it was charged in, then what it cost in MVR. */
+function chargeText(t, settings) {
+  const d = t.data;
+  const mvr = `MVR ${fmt(mvrOf(d, settings).value)}`;
+  return d.fx != null && d.cur && d.cur !== 'MVR' ? `${d.cur} ${fmt(d.fx)} · ${mvr}` : mvr;
+}
+
+const payDay = (iso) => `${dayLabel(iso)}${iso.slice(0, 4) !== String(new Date().getFullYear()) ? ` ${iso.slice(0, 4)}` : ''}`;
+
+/** Every payment of a subscription, newest first, with the total and Edit. */
+function PaymentsSheet({ fin, sub, onClose, onEdit }) {
+  const charges = chargesFor(sub, fin.txns, fin.subs);
+  const total = charges.reduce((n, t) => n + mvrOf(t.data, fin.settings).value, 0);
+  const foreign = sub.data.currency && sub.data.currency !== 'MVR';
+  const totalFx = foreign ? charges.reduce((n, t) => n + (t.data.cur === sub.data.currency && t.data.fx != null ? t.data.fx : 0), 0) : 0;
+  return (
+    <Sheet open onClose={onClose} title={sub.title}
+      footer={(
+        <>
+          <span style={{ flex: 1 }} />
+          <Button onClick={onClose}>Close</Button>
+          <Button variant="primary" onClick={() => onEdit(sub)}><Pencil size={14} /> Edit</Button>
+        </>
+      )}>
+      <div className="fin-totals">
+        <div><span>Payments</span><strong>{charges.length}</strong></div>
+        <div><span>Paid in all</span><strong>MVR {fmt(total)}</strong></div>
+        {totalFx > 0 && <div className="is-n"><span>In {sub.data.currency}</span><strong>{fmt(totalFx)}</strong></div>}
+      </div>
+      {charges.length === 0 ? (
+        <p className="fin-help">No payments found yet. They are found by the words in its name (or in "Find its charges by" under Edit) on card charges.</p>
+      ) : (
+        <ul className="fin-pay-list">
+          {charges.map((t) => (
+            <li key={t.id}>
+              <span className="fin-pay-day">{payDay(t.data.date)}<small>{t.data.account || ''}{t.title !== sub.title ? ` · ${t.title}` : ''}</small></span>
+              <span className="fin-pay-amt">
+                {t.data.fx != null && t.data.cur !== 'MVR' && <strong>{t.data.cur} {fmt(t.data.fx)}</strong>}
+                <span className={t.data.fx != null && t.data.cur !== 'MVR' ? 'is-sub' : ''}>MVR {fmt(mvrOf(t.data, fin.settings).value)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Sheet>
   );
 }
 

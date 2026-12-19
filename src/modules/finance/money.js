@@ -258,12 +258,37 @@ export function subPerMonth(sub, settings, scope) {
 /** The words a transaction must share with the subscription ("Google One" → GOOGLE, ONE). */
 const subWords = (sub) => words(sub.data.match || sub.title).trim().split(' ').filter((w) => w.length >= 3);
 
-/** Card charges that belong to a subscription, newest first. */
-export function chargesFor(sub, txns) {
+const isChargeOf = (sub, t, want = subWords(sub)) => want.length > 0 && t.data.dir === 'out' && t.data.kind === 'card'
+  && want.every((w) => words(`${t.data.party} ${t.title}`).includes(` ${w} `));
+
+/** A charge's amount in the subscription's currency (null when it was charged in another). */
+function chargeIn(t, currency) {
+  const d = t.data;
+  if (!currency || currency === 'MVR') return d.fx == null ? d.mvr : null;
+  return d.fx != null && d.cur === currency ? d.fx : null;
+}
+
+/** How far a charge is from a subscription's amount (0 = the same; Infinity = another currency). */
+function chargeGap(sub, t) {
+  const a = chargeIn(t, sub.data.currency);
+  return a == null || !sub.data.amount ? Infinity : Math.abs(a - sub.data.amount) / sub.data.amount;
+}
+
+/**
+ * Card charges that belong to a subscription, newest first. With `subs`, a charge that two
+ * subscriptions' names both match (two Google ones) goes to the one whose amount is closest.
+ */
+export function chargesFor(sub, txns, subs = []) {
   const want = subWords(sub);
-  if (!want.length) return [];
+  const rivals = subs.filter((s) => s.id !== sub.id && s.data.active !== false && subWords(s).length);
   return txns
-    .filter((t) => t.data.dir === 'out' && t.data.kind === 'card' && want.every((w) => words(`${t.data.party} ${t.title}`).includes(` ${w} `)))
+    .filter((t) => isChargeOf(sub, t, want))
+    .filter((t) => {
+      const others = rivals.filter((s) => isChargeOf(s, t));
+      if (!others.length) return true;
+      const g = chargeGap(sub, t);
+      return others.every((o) => { const og = chargeGap(o, t); return g < og || (g === og && String(sub.id) < String(o.id)); });
+    })
     .sort((a, b) => b.data.date.localeCompare(a.data.date));
 }
 
@@ -272,16 +297,25 @@ export function chargesFor(sub, txns) {
  * Subscriptions, one per merchant, with the latest amount.
  */
 export function suggestions(txns, subs) {
-  const covered = (t) => subs.some((s) => chargesFor(s, [t]).length);
+  // A charge is covered by a subscription of that name, unless it is in the same currency and
+  // far from every one of them in price (a second Google subscription at another price).
+  const covered = (t) => {
+    const mine = subs.filter((s) => isChargeOf(s, t));
+    return mine.length > 0 && mine.some((s) => !(chargeGap(s, t) > 0.25 && chargeGap(s, t) < Infinity));
+  };
   const by = new Map();
   txns
     .filter((t) => t.data.dir === 'out' && catOf(t.data) === 'subscriptions' && !covered(t))
     .sort((a, b) => b.data.date.localeCompare(a.data.date))
     .forEach((t) => {
-      const s = by.get(t.title);
-      if (s) { s.count++; return; }
       const d = t.data;
-      by.set(t.title, { name: t.title, currency: d.fx ? d.cur : 'MVR', amount: d.fx ?? d.mvr, last: d.date, count: 1 });
+      const currency = d.fx ? d.cur : 'MVR';
+      const amount = d.fx ?? d.mvr;
+      // Same name, same price = one subscription; another price = another one.
+      const key = `${t.title}|${currency}|${Math.round(amount)}`;
+      const s = by.get(key);
+      if (s) { s.count++; return; }
+      by.set(key, { name: t.title, currency, amount, last: d.date, count: 1 });
     });
   return [...by.values()];
 }

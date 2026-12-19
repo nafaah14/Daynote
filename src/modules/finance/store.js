@@ -44,6 +44,7 @@ export function useFinance() {
       catNames: s.catNames || {},
       catCustom: s.catCustom || [],
       catMerge: s.catMerge || {},
+      catGroups: s.catGroups || [],
       learned: learnedRates(txns),
     };
     // Deleted transactions are kept (soft delete): listed to restore, and a statement that has them
@@ -227,7 +228,7 @@ export async function editPlace(fin, key, { name, cat }) {
   return refresh(fin, { txns: fin.txns.map((t) => byId.get(t.id) || t), settings, rules });
 }
 
-/** Category names, added and combined categories (Finance settings). */
-export function saveCategories(fin, { catNames, catCustom, catMerge }) {
-  return saveSettings(fin, { catNames, catCustom, catMerge });
+/** Category names, added, combined and grouped categories (Finance settings). */
+export function saveCategories(fin, { catNames, catCustom, catMerge, catGroups }) {
+  return saveSettings(fin, { catNames, catCustom, catMerge, catGroups });
 }

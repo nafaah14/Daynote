@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Plus, X, Layers } from 'lucide-react';
 import { Sheet, Button, Field, Input, Select } from '../../core/ui/components';
-import { CAT, PICKABLE, FIXED, CATEGORIES, merchantKey } from './categories';
+import { CAT, PICKABLE, FIXED, CATEGORIES, GROUPS, merchantKey } from './categories';
 import { catOf, fmt, mvrOf } from './money';
 import { editPlace, saveCategories } from './store';
 import { CatBadge } from './ui';
@@ -78,7 +78,9 @@ export function CategoriesSheet({ fin, onClose }) {
   const [names, setNames] = useState(() => ({ ...s.catNames }));
   const [custom, setCustom] = useState(() => [...s.catCustom]);
   const [merge, setMerge] = useState(() => ({ ...s.catMerge }));
+  const [groups, setGroups] = useState(() => GROUPS.map((g) => ({ ...g, cats: [...g.cats] })));
   const [draft, setDraft] = useState('');
+  const [groupDraft, setGroupDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const list = [
     ...CATEGORIES.filter((c) => !FIXED.has(c.id)),
@@ -99,13 +101,28 @@ export function CategoriesSheet({ fin, onClose }) {
         .map(([k, v]) => [k, v.trim()]).filter(([k, v]) => v && v !== builtin(k) && !custom.some((c) => c.id === k)));
       const catCustom = custom.map((c) => ({ id: c.id, label: (names[c.id] ?? c.label).trim() || c.label }));
       const catMerge = Object.fromEntries(Object.entries(merge).filter(([k, v]) => v && v !== k));
-      await saveCategories(fin, { catNames, catCustom, catMerge });
+      const live = new Set(custom.map((c) => c.id).concat(CATEGORIES.map((c) => c.id)));
+      const catGroups = groups
+        .map((g) => ({ id: g.id, label: g.label.trim() || 'Group', cats: g.cats.filter((id) => live.has(id) && !catMerge[id]) }))
+        .filter((g) => g.label);
+      await saveCategories(fin, { catNames, catCustom, catMerge, catGroups });
       onClose();
     } finally {
       setBusy(false);
     }
   };
   const used = (id) => fin.txns.some((t) => t.data.cat === id);
+  const addGroup = () => {
+    const l = groupDraft.trim();
+    if (!l) return;
+    setGroups((x) => [...x, { id: `g-${Date.now().toString(36)}`, label: l, cats: [] }]);
+    setGroupDraft('');
+  };
+  const setGroup = (id, fn) => setGroups((x) => x.map((g) => (g.id === id ? fn(g) : g)));
+  // A category goes in one group: putting it in another takes it out of the first.
+  const putIn = (gid, cid) => setGroups((x) => x.map((g) => (
+    g.id === gid ? { ...g, cats: [...g.cats.filter((c) => c !== cid), cid] } : { ...g, cats: g.cats.filter((c) => c !== cid) })));
+  const groupable = list.filter((c) => !merge[c.id]);
 
   return (
     <Sheet open onClose={onClose} title="Categories"
@@ -142,6 +159,45 @@ export function CategoriesSheet({ fin, onClose }) {
         <Input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="New category — e.g. Kids"
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } }} />
         <Button variant="outline" onClick={add} disabled={!draft.trim()}><Plus size={15} /> Add</Button>
+      </div>
+
+      <h3 className="fin-sheet-h"><Layers size={15} /> Groups</h3>
+      <p className="fin-help">Put categories under one heading — Groceries and Food & drink under Food, say. Where it went shows the group's total, and opens to show each category.</p>
+      {groups.map((g) => (
+        <div key={g.id} className="fin-group-edit">
+          <div className="fin-group-head">
+            <Input aria-label="Group name" value={g.label} onChange={(e) => setGroup(g.id, (x) => ({ ...x, label: e.target.value }))} />
+            <button type="button" className="icon-btn" aria-label={`Remove the group ${g.label}`} title="Remove the group (its categories stay)"
+              onClick={() => setGroups((x) => x.filter((y) => y.id !== g.id))}>
+              <X size={15} />
+            </button>
+          </div>
+          <div className="fin-group-chips">
+            {g.cats.map((id) => {
+              const c = list.find((o) => o.id === id);
+              if (!c || merge[id]) return null;
+              return (
+                <span key={id} className="fin-chip">
+                  {label(c)}
+                  <button type="button" aria-label={`Take ${label(c)} out of ${g.label}`}
+                    onClick={() => setGroup(g.id, (x) => ({ ...x, cats: x.cats.filter((y) => y !== id) }))}><X size={12} /></button>
+                </span>
+              );
+            })}
+            <Select aria-label={`Add a category to ${g.label}`} value="" onChange={(e) => e.target.value && putIn(g.id, e.target.value)}>
+              <option value="">Add a category…</option>
+              {groupable.filter((c) => !g.cats.includes(c.id)).map((c) => {
+                const other = groups.find((o) => o.id !== g.id && o.cats.includes(c.id));
+                return <option key={c.id} value={c.id}>{other ? `${label(c)} (from ${other.label})` : label(c)}</option>;
+              })}
+            </Select>
+          </div>
+        </div>
+      ))}
+      <div className="fin-cat-add">
+        <Input value={groupDraft} onChange={(e) => setGroupDraft(e.target.value)} placeholder="New group — e.g. Food"
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addGroup(); } }} />
+        <Button variant="outline" onClick={addGroup} disabled={!groupDraft.trim()}><Plus size={15} /> Add</Button>
       </div>
     </Sheet>
   );

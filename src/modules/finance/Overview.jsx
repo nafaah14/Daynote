@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDownLeft, ArrowUpRight, Landmark, Repeat, Upload, Info, ListChecks } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Landmark, Repeat, Upload, Info, ListChecks, Layers, ChevronDown } from 'lucide-react';
 import { Card, EmptyState, Button } from '../../core/ui/components';
-import { CAT } from './categories';
+import { CAT, groupOf } from './categories';
 import {
   monthSummary, shiftMonth, monthLabel, fmt, fmtShort, nextRenewal, subMvr, subPerMonth,
   shortDay, chargesFor, subScope, bankBalance,
@@ -10,6 +10,57 @@ import {
 import { toCheck } from './review';
 import { CatBadge } from './ui';
 import { CategoriesSheet } from './Edit';
+
+/**
+ * Where it went, with your groups: a group is one row (its categories' total) that opens to show
+ * them; categories in no group are rows of their own. Biggest first.
+ */
+function catRows(cats) {
+  const rows = [];
+  const byGroup = new Map();
+  cats.forEach((c) => {
+    const g = groupOf(c.id);
+    if (!g) { rows.push(c); return; }
+    let r = byGroup.get(g.id);
+    if (!r) {
+      r = { id: g.id, label: g.label, group: true, items: [], total: 0, share: 0 };
+      byGroup.set(g.id, r);
+      rows.push(r);
+    }
+    r.items.push(c);
+    r.total += c.total;
+    r.share += c.share;
+  });
+  return rows.sort((a, b) => b.total - a.total);
+}
+
+function BarBody({ label, total, share, sub, chevron }) {
+  return (
+    <span className="fin-bar-body">
+      <span className="fin-bar-top">
+        <span className="fin-bar-label">
+          {label}
+          {sub && <small className="fin-bar-sub">{sub}</small>}
+          {chevron && <ChevronDown size={14} className="fin-bar-chev" />}
+        </span>
+        <span className="fin-bar-amt">MVR {fmt(total)}</span>
+      </span>
+      <span className="fin-bar-track"><span className="fin-bar-fill" style={{ width: `${Math.max(share * 100, 1.5)}%` }} /></span>
+    </span>
+  );
+}
+
+function CatRow({ c, go }) {
+  return (
+    <li>
+      <button type="button" className="fin-bar-row" onClick={() => go('transactions', { cat: c.id })}>
+        <CatBadge id={c.id} />
+        <BarBody label={CAT[c.id]?.label || c.id} total={c.total} share={c.share} />
+        <span className="fin-bar-share">{Math.round(c.share * 100)}%</span>
+      </button>
+    </li>
+  );
+}
 
 /**
  * The month (or year) at a glance: what went out (the headline), what came in, where it went by
@@ -26,6 +77,8 @@ export default function Overview({ fin, month, go }) {
   const accounts = bal?.accounts || [];
   const check = useMemo(() => toCheck(fin), [fin]);
   const [editCats, setEditCats] = useState(false);
+  const [openGroups, setOpenGroups] = useState(() => new Set());
+  const toggleGroup = (id) => setOpenGroups((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   if (!fin.txns.length) {
     return (
@@ -121,21 +174,24 @@ export default function Overview({ fin, month, go }) {
             </h2>
             {s.cats.length === 0 ? <p className="fin-empty">Nothing spent {s.year ? 'this year' : 'this month'}.</p> : (
               <ul className="fin-bars">
-                {s.cats.map((c) => (
-                  <li key={c.id}>
-                    <button type="button" className="fin-bar-row" onClick={() => go('transactions', { cat: c.id })}>
-                      <CatBadge id={c.id} />
-                      <span className="fin-bar-body">
-                        <span className="fin-bar-top">
-                          <span className="fin-bar-label">{CAT[c.id]?.label || c.id}</span>
-                          <span className="fin-bar-amt">MVR {fmt(c.total)}</span>
-                        </span>
-                        <span className="fin-bar-track"><span className="fin-bar-fill" style={{ width: `${Math.max(c.share * 100, 1.5)}%` }} /></span>
-                      </span>
-                      <span className="fin-bar-share">{Math.round(c.share * 100)}%</span>
+                {catRows(s.cats).map((r) => (r.group ? (
+                  <li key={r.id} className={`fin-bar-group ${openGroups.has(r.id) ? 'is-open' : ''}`}>
+                    <button type="button" className="fin-bar-row" aria-expanded={openGroups.has(r.id)} onClick={() => toggleGroup(r.id)}>
+                      <span className="fin-cat-badge is-md cat-group" aria-hidden><Layers size={16} strokeWidth={2} /></span>
+                      <BarBody label={r.label} total={r.total} share={r.share}
+                        sub={`${r.items.length} categor${r.items.length === 1 ? 'y' : 'ies'}`} chevron />
+                      <span className="fin-bar-share">{Math.round(r.share * 100)}%</span>
                     </button>
+                    {openGroups.has(r.id) && (
+                      <ul className="fin-bars fin-bar-kids">
+                        {r.items.map((c) => <CatRow key={c.id} c={c} go={go} />)}
+                        {r.items.length > 1 && (
+                          <li><button type="button" className="fin-link fin-bar-all" onClick={() => go('transactions', { cat: r.id })}>All of {r.label}</button></li>
+                        )}
+                      </ul>
+                    )}
                   </li>
-                ))}
+                ) : <CatRow key={r.id} c={r} go={go} />))}
               </ul>
             )}
           </Card>
@@ -277,7 +333,7 @@ function roundTop(x, y, w, h, r) {
 function SubsBrief({ fin, onOpen }) {
   const active = fin.subs.filter((x) => x.data.active !== false);
   if (!active.length) return null;
-  const scope = (x) => subScope(x, chargesFor(x, fin.txns));
+  const scope = (x) => subScope(x, chargesFor(x, fin.txns, fin.subs));
   const perMonth = active.reduce((n, x) => n + subPerMonth(x, fin.settings, scope(x)), 0);
   const next = active
     .map((x) => ({ x, at: nextRenewal(x) }))

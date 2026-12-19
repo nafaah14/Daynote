@@ -39,6 +39,12 @@ export let CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 /** What you can pick for a transaction (Between my accounts is a switch, not a category). */
 export let PICKABLE = CATEGORIES.filter((c) => c.id !== 'own');
 let MERGE = {};
+/**
+ * Groups of categories (`catGroups` [{id, label, cats}]): Where it went shows a group as one row
+ * with its categories under it. A category is in one group at most; the categories keep working
+ * on their own everywhere else.
+ */
+export let GROUPS = [];
 
 export function applyCategories(s = {}) {
   const names = s.catNames || {};
@@ -57,8 +63,17 @@ export function applyCategories(s = {}) {
     if (to !== from && CAT[to]) MERGE[from] = to;
   });
   PICKABLE = all.filter((c) => c.id !== 'own' && !MERGE[c.id]);
+  const seen = new Set();
+  GROUPS = (s.catGroups || []).map((g) => ({
+    id: g.id,
+    label: String(g.label || '').trim() || 'Group',
+    cats: (g.cats || []).filter((id) => CAT[id] && !MERGE[id] && !FIXED.has(id) && !seen.has(id) && seen.add(id)),
+  }));
   return all;
 }
+
+/** The group a category is in, or null. */
+export const groupOf = (id) => GROUPS.find((g) => g.cats.includes(id)) || null;
 
 /** The category a stored id counts under: itself, or the one you combined it into. */
 export const resolveCat = (id) => MERGE[id] || (CAT[id] ? id : 'other');
