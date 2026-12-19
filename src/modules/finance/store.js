@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useRepo } from '../../core/db/repo';
 import { planImport, rulesFrom, ownTransfers, ruleKeyOf } from './match';
 import { DEFAULT_RATES, learnedRates, withPairs } from './money';
-import { merchantKey, amountKey } from './categories';
+import { merchantKey, amountKey, applyCategories } from './categories';
 
 /**
  * Finance's records. A transaction is one `finance.txn` (title = the merchant or person as
@@ -27,6 +27,8 @@ export function useFinance() {
     const ruleRecs = repo.query({ type: RULE });
     const settingsRec = repo.query({ type: SETTINGS })[0] || null;
     const s = settingsRec?.data || {};
+    // Your category names, added and combined categories, before anything reads CAT.
+    applyCategories(s);
     const settings = {
       rates: { ...DEFAULT_RATES, ...(s.rates || {}) },
       userRates: s.rates || {},
@@ -39,6 +41,9 @@ export function useFinance() {
       // Places you joined: key → the name they go under; pairs you said aren't one place.
       placeAlias: s.placeAlias || {},
       placeApart: s.placeApart || [],
+      catNames: s.catNames || {},
+      catCustom: s.catCustom || [],
+      catMerge: s.catMerge || {},
       learned: learnedRates(txns),
     };
     // Deleted transactions are kept (soft delete): listed to restore, and a statement that has them
@@ -195,4 +200,34 @@ export async function resetDecisions(fin) {
   });
   if (changed.length) await fin.repo.bulkWrite(changed);
   return txns;
+}
+
+/**
+ * A place's name and category in one go. A new name renames every transaction of it (and later
+ * imports, like joinPlaces); the name of another place combines the two. `cat` becomes the
+ * place's rule: past and future transactions there (ones you set one by one too) go in it.
+ */
+export async function editPlace(fin, key, { name, cat }) {
+  const now = new Date().toISOString();
+  const renamed = name && merchantKey(name) !== key ? name : null;
+  const title = renamed || name;
+  let settings = fin.settings;
+  if (renamed || (name && fin.txns.some((t) => merchantKey(t.title) === key && t.title !== name))) {
+    const placeAlias = { ...fin.settings.placeAlias, [key]: name };
+    Object.keys(placeAlias).forEach((k) => { if (merchantKey(placeAlias[k]) === key) placeAlias[k] = name; });
+    settings = { ...settings, placeAlias };
+    saveSettings(fin, { placeAlias });
+  }
+  const moved = fin.txns
+    .filter((t) => merchantKey(t.title) === key)
+    .map((t) => ({ ...t, title: title || t.title, data: cat ? { ...t.data, catSet: false } : t.data, updatedAt: now }));
+  await fin.repo.bulkWrite(moved);
+  const rules = cat ? setRule(fin, title || moved[0]?.title || key, cat) : fin.rules;
+  const byId = new Map(moved.map((t) => [t.id, t]));
+  return refresh(fin, { txns: fin.txns.map((t) => byId.get(t.id) || t), settings, rules });
+}
+
+/** Category names, added and combined categories (Finance settings). */
+export function saveCategories(fin, { catNames, catCustom, catMerge }) {
+  return saveSettings(fin, { catNames, catCustom, catMerge });
 }

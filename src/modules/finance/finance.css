@@ -275,3 +275,15 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-pair { flex-basis: 100%; font-size: 12px; color: var(--muted); }
 .fin-check-pair { gap: 2px; }
 .fin-check-pair .fin-check-acts { margin-top: 6px; }
+
+/* Categories sheet: badge, name, combine into…, remove. On phones the picker goes under the name. */
+.fin-cats-edit { list-style: none; margin: var(--sp-3) 0; padding: 0; display: grid; gap: 8px; }
+.fin-cats-edit li { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.fin-cats-edit li.is-merged .input:first-of-type { opacity: .55; }
+.fin-cat-add { display: flex; gap: 8px; align-items: center; }
+.fin-cat-add .input { flex: 1; }
+@media (max-width: 640px) {
+  .fin-cats-edit li { grid-template-columns: auto minmax(0, 1fr) auto; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .fin-cats-edit li > :nth-child(3) { grid-column: 2 / 3; }
+}
+.fin-place-edit { width: 28px; height: 28px; }

@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Search, ReceiptText, X, RotateCcw, Trash2 } from 'lucide-react';
+import { Search, ReceiptText, X, RotateCcw, Trash2, Pencil } from 'lucide-react';
 import { Card, EmptyState, Sheet, Button, Field, Input, Select, Toggle, OptionRow } from '../../core/ui/components';
 import { Section, Cards, ItemCard, AddBar } from '../../core/ui/kit';
-import { CAT, PICKABLE, autoCategory, displayName, words, merchantKey } from './categories';
+import { CAT, PICKABLE, autoCategory, displayName, words, merchantKey, resolveCat } from './categories';
 import {
   catOf, isOwn, mvrOf, inPeriod, isYear, fmt, scopeOf, scopeLabel, rateFor, counts, isPassed, leftOutWhy,
 } from './money';
@@ -10,6 +10,7 @@ import { TXN, setRule, refresh, restore, saveSettings, setPassOk } from './store
 import { CatBadge, Amount } from './ui';
 import { dayLabel, shortDay } from './money';
 import { OWN_WHY } from './review';
+import { PlaceSheet } from './Edit';
 
 /**
  * The month's (or year's) transactions, newest first, a section per day with the day's spending.
@@ -18,6 +19,7 @@ import { OWN_WHY } from './review';
  */
 export default function Transactions({ fin, month, filters, setFilters }) {
   const [open, setOpen] = useState(null);
+  const [editPlace, setEditPlace] = useState(null);
   const [draft, setDraft] = useState('');
   const [showDeleted, setShowDeleted] = useState(false);
   const { q = '', cat = '', account = '', day = '', place = '' } = filters;
@@ -172,7 +174,17 @@ export default function Transactions({ fin, month, filters, setFilters }) {
         const total = g.out > 0 ? `MVR ${fmt(g.out)}` : g.in > 0 ? `+MVR ${fmt(g.in)}` : null;
         return (
           <Section key={g.key} label={g.label} count={view === 'date' ? undefined : g.items.length}
-            right={total ? <span className="fin-day-total">{total}</span> : null}>
+            right={(
+              <>
+                {total && <span className="fin-day-total">{total}</span>}
+                {view === 'place' && (
+                  <button type="button" className="icon-btn fin-place-edit" title="Name and category" aria-label={`Name and category of ${g.label}`}
+                    onClick={() => setEditPlace(g.key)}>
+                    <Pencil size={14} />
+                  </button>
+                )}
+              </>
+            )}>
             {cards}
           </Section>
         );
@@ -206,6 +218,7 @@ export default function Transactions({ fin, month, filters, setFilters }) {
         placeholder="Add a cash spend — e.g. Coffee 45" accent="var(--accent-finance)" />
 
       {open && <TxnSheet fin={fin} id={open} onClose={() => setOpen(null)} />}
+      {editPlace && <PlaceSheet fin={fin} placeKey={editPlace} onClose={() => setEditPlace(null)} />}
     </>
   );
 }
@@ -258,7 +271,7 @@ function TxnCard({ t, fin, pair, onOpen, showDate }) {
  */
 export function TxnSheet({ fin, id, onClose }) {
   const t = fin.txns.find((x) => x.id === id);
-  const [cat, setCat] = useState(t?.data.cat || 'other');
+  const [cat, setCat] = useState(t ? resolveCat(t.data.cat || 'other') : 'other');
   // What a new category applies to: this one, every payment to here, or only its payments of
   // this amount (rent and the electricity bill both go to STELCO).
   const [applyTo, setApplyTo] = useState('all');
@@ -275,7 +288,7 @@ export function TxnSheet({ fin, id, onClose }) {
   if (!t) return null;
   const d = t.data;
   const { value, est } = mvrOf(d, fin.settings);
-  const catChanged = cat !== d.cat;
+  const catChanged = cat !== resolveCat(d.cat || 'other');
   const scope = scopeOf(d);
   const typed = Number(String(mvr).replace(/,/g, '')) || null;
   const mvrChanged = d.fx != null && typed != null && Math.abs(typed - (d.mvr ?? -1)) > 0.004;

@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readStatement, readSms, readSmsText, splitMessages, dayFirst } from '../parse';
 import { planImport, ownTransfers, recategorise, rulesFrom, sameName } from '../match';
 import { placeSuggestions, toCheck } from '../review';
-import { displayName, autoCategory, merchantKey } from '../categories';
+import { displayName, autoCategory, merchantKey, applyCategories } from '../categories';
+import * as cats from '../categories';
 import { monthSummary, learnedRates, nextRenewal, subMvr, chargesFor, suggestions, balances, rateFor, mvrOf, passPairs, withPairs, subScope, bankBalance, counts } from '../money';
 
 // Made-up rows in the banks' own layouts (never real statements).
@@ -220,6 +221,22 @@ describe('places and checking', () => {
     expect(bankBalance(ts, '2026-12')).toMatchObject({ total: 10000, change: 1000 });
     expect(bankBalance(ts, '2026')).toMatchObject({ total: 10000 });
     expect(bankBalance(ts, '2026-10')).toBe(null);
+  });
+});
+
+describe('your categories', () => {
+  it('renames, adds and combines categories; a combined one counts under the other', () => {
+    applyCategories({ catNames: { food: 'Eating out', other: 'Nope' }, catCustom: [{ id: 'c-kids', label: 'Kids' }], catMerge: { home: 'shopping', shopping: 'c-kids', gone: 'missing' } });
+    expect(cats.CAT.food.label).toBe('Eating out');
+    expect(cats.CAT.other.label).toBe('Other');
+    expect(cats.PICKABLE.map((c) => c.id)).toContain('c-kids');
+    expect(cats.PICKABLE.map((c) => c.id)).not.toContain('home');
+    expect(cats.resolveCat('home')).toBe('c-kids');
+    expect(cats.resolveCat('nothing')).toBe('other');
+    const s = monthSummary([{ id: 'a', title: 'Hardware', data: { dir: 'out', mvr: 50, date: '2026-12-01', cat: 'home' } }], '2026-12', {});
+    expect(s.cats[0].id).toBe('c-kids');
+    applyCategories({});
+    expect(cats.resolveCat('home')).toBe('home');
   });
 });
 

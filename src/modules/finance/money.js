@@ -1,4 +1,4 @@
-import { words, merchantKey } from './categories';
+import { words, merchantKey, resolveCat } from './categories';
 
 /**
  * Amounts, rates and the period's figures. Everything is summed in MVR. A charge in another
@@ -77,7 +77,7 @@ export function mvrOf(d, settings) {
 
 export const isOwn = (d) => (d.own ?? d.ownAuto) === true;
 /** The category to show and count under. */
-export const catOf = (d) => (isOwn(d) ? 'own' : d.cat || 'other');
+export const catOf = (d) => (isOwn(d) ? 'own' : resolveCat(d.cat || 'other'));
 /** Matched with the same amount the other way (withPairs), and you haven't said to count it. */
 export const isPassed = (d) => !!d.passWith && !d.passOk && !isOwn(d);
 /**

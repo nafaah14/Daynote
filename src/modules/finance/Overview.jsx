@@ -9,6 +9,7 @@ import {
 } from './money';
 import { toCheck } from './review';
 import { CatBadge } from './ui';
+import { CategoriesSheet } from './Edit';
 
 /**
  * The month (or year) at a glance: what went out (the headline), what came in, where it went by
@@ -24,6 +25,7 @@ export default function Overview({ fin, month, go }) {
   // Each account as it stood at the end of the period (now, for this one).
   const accounts = bal?.accounts || [];
   const check = useMemo(() => toCheck(fin), [fin]);
+  const [editCats, setEditCats] = useState(false);
 
   if (!fin.txns.length) {
     return (
@@ -114,7 +116,9 @@ export default function Overview({ fin, month, go }) {
           </Card>
 
           <Card className="fin-card">
-            <h2 className="fin-card-title">Where it went</h2>
+            <h2 className="fin-card-title">Where it went
+              <button type="button" className="fin-link" onClick={() => setEditCats(true)}>Edit</button>
+            </h2>
             {s.cats.length === 0 ? <p className="fin-empty">Nothing spent {s.year ? 'this year' : 'this month'}.</p> : (
               <ul className="fin-bars">
                 {s.cats.map((c) => (
@@ -139,7 +143,9 @@ export default function Overview({ fin, month, go }) {
 
         <div className="fin-col">
           <Card className="fin-card">
-            <h2 className="fin-card-title">Top places</h2>
+            <h2 className="fin-card-title">Top places
+              <button type="button" className="fin-link" onClick={() => go('transactions', { view: 'place' })}>All</button>
+            </h2>
             {s.merchants.length === 0 ? <p className="fin-empty">Nothing yet.</p> : (
               <ol className="fin-list">
                 {s.merchants.slice(0, 7).map((m) => (
@@ -173,6 +179,7 @@ export default function Overview({ fin, month, go }) {
           <SubsBrief fin={fin} onOpen={() => go('subscriptions')} />
         </div>
       </div>
+      {editCats && <CategoriesSheet fin={fin} onClose={() => setEditCats(false)} />}
     </div>
   );
 }

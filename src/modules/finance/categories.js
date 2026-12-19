@@ -1,6 +1,6 @@
 import {
   ShoppingBasket, Coffee, Fuel, Plane, Receipt, Repeat, HeartPulse, ShoppingBag, Hammer,
-  Send, ArrowDownLeft, ArrowLeftRight, CircleDashed, KeyRound,
+  Send, ArrowDownLeft, ArrowLeftRight, CircleDashed, KeyRound, Tag,
 } from 'lucide-react';
 
 /**
@@ -27,10 +27,41 @@ export const CATEGORIES = [
   { id: 'other', label: 'Other', icon: CircleDashed },
 ];
 
-export const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
-
+/**
+ * Yours on top of the built-in ones (Finance settings: `catNames` renames, `catCustom` adds
+ * [{id, label}], `catMerge` combines one into another — from → to). Applied by
+ * applyCategories (store.js) on every load: CAT and PICKABLE are live exports, so every screen
+ * shows the names you gave, and catOf counts a combined category under the one it went into.
+ */
+// Never renamed or combined: the switch and the fallback.
+export const FIXED = new Set(['own', 'other']);
+export let CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 /** What you can pick for a transaction (Between my accounts is a switch, not a category). */
-export const PICKABLE = CATEGORIES.filter((c) => c.id !== 'own');
+export let PICKABLE = CATEGORIES.filter((c) => c.id !== 'own');
+let MERGE = {};
+
+export function applyCategories(s = {}) {
+  const names = s.catNames || {};
+  const merge = { ...(s.catMerge || {}) };
+  const all = [
+    ...CATEGORIES.filter((c) => c.id !== 'other'),
+    ...(s.catCustom || []).map((c) => ({ id: c.id, label: c.label, icon: Tag, custom: true })),
+    CATEGORIES.find((c) => c.id === 'other'),
+  ].map((c) => (names[c.id] && !FIXED.has(c.id) ? { ...c, label: names[c.id] } : c));
+  CAT = Object.fromEntries(all.map((c) => [c.id, c]));
+  // A chain (a → b → c) ends where it stops; one pointing at a missing category is dropped.
+  MERGE = {};
+  Object.keys(merge).forEach((from) => {
+    let to = merge[from];
+    for (let i = 0; i < 10 && merge[to]; i++) to = merge[to];
+    if (to !== from && CAT[to]) MERGE[from] = to;
+  });
+  PICKABLE = all.filter((c) => c.id !== 'own' && !MERGE[c.id]);
+  return all;
+}
+
+/** The category a stored id counts under: itself, or the one you combined it into. */
+export const resolveCat = (id) => MERGE[id] || (CAT[id] ? id : 'other');
 
 /** "GOOGLE *GOOGLE*ONE 18M" → " GOOGLE GOOGLE ONE 18M " — words separated, padded for whole-word tests. */
 export const words = (s) => ` ${String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim()} `;
