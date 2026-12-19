@@ -4,7 +4,7 @@ import {
 import { createLocalAdapter } from './adapter-local';
 import { loadSyncMode } from './config';
 import { createCloudAdapter, me, onAuthChange } from './cloud';
-import { loadMirror, saveMirror, loadMeta, saveMeta, mergeRecords, loadLastUid, saveLastUid } from './mirror';
+import { loadMirror, preloadMirror, saveMirror, loadMeta, saveMeta, mergeRecords, loadLastUid, saveLastUid } from './mirror';
 import { makeRecord, migrate } from './schema';
 
 /**
@@ -156,7 +156,12 @@ export function RepoProvider({ children }) {
   useEffect(() => {
     if (!cloud) return;
     let alive = true;
+    let stop = () => {};
 
+    // The mirror is read into memory at start-up (main.jsx); another account's, or one the
+    // start-up gave up waiting for, is read from IndexedDB here first.
+    const run = () => {
+    if (!alive) return;
     const mirrored = loadMirror(uid);
     const m = loadMeta(uid);
     setMeta(m);
@@ -191,7 +196,6 @@ export function RepoProvider({ children }) {
     }
 
     // Live mode only: deltas, never the whole collection.
-    let stop = () => {};
     if (syncMode === 'live') {
       stop = cloudAdapter.subscribeSince(
         loadMeta(uid).watermark,
@@ -202,6 +206,9 @@ export function RepoProvider({ children }) {
         (e) => alive && setSyncError(e?.message || 'Live sync dropped.')
       );
     }
+    };
+    if (loadMirror(uid)) run();
+    else preloadMirror(uid).catch(() => null).then(run);
     return () => { alive = false; stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cloud, uid, cloudAdapter, syncMode, authTick]);

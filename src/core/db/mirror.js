@@ -36,23 +36,100 @@ export const clearLastUid = () => {
   try { localStorage.removeItem(LAST_UID_KEY); } catch { /* ignore */ }
 };
 
-export function loadMirror(uid) {
-  try {
-    const raw = localStorage.getItem(key(uid));
-    return raw ? JSON.parse(raw) : null;
-  } catch { return null; }
+/*
+ * The mirror lives in IndexedDB, not localStorage. localStorage holds ~5 MB per site, and
+ * Directory alone is ~4 MB: once the mirror outgrew it, saves failed silently — and so did the
+ * outbox beside it, so new records (a whole Finance import, v1.14) never reached the server and
+ * were gone on the next open. IndexedDB holds far more.
+ *
+ * Reads stay synchronous for the first paint: `preloadMirror` (awaited in main.jsx before the
+ * first render) reads it into memory, and `loadMirror` answers from there. Writes update memory
+ * at once and IndexedDB in the background, newest snapshot wins.
+ */
+const IDB_NAME = 'daybook-mirror';
+const IDB_STORE = 'mirror';
+const cache = new Map(); // uid → records[]
+
+let dbPromise = null;
+function openDb() {
+  if (typeof indexedDB === 'undefined') return Promise.reject(new Error('no indexedDB'));
+  dbPromise ||= new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore(IDB_STORE); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => { dbPromise = null; reject(req.error); };
+  });
+  return dbPromise;
 }
 
-export function saveMirror(uid, records) {
-  try {
-    localStorage.setItem(key(uid), JSON.stringify(records));
-    return true;
-  } catch {
-    // quota: a few thousand records is well under the limit, but if it ever
-    // blows we degrade to "read on open" rather than losing anything
-    return false;
-  }
+async function idbGet(uid) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(uid);
+    req.onsuccess = () => resolve(req.result ?? null);
+    req.onerror = () => reject(req.error);
+  });
 }
+
+async function idbPut(uid, records) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(IDB_STORE, 'readwrite');
+    tx.objectStore(IDB_STORE).put(records, uid);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+const newest = (records) => records.reduce((m, r) => ((r.updatedAt || '') > m ? r.updatedAt : m), '');
+
+/**
+ * Read this account's mirror into memory. Moves an old localStorage mirror across (freeing
+ * that space for the outbox), and if the stored copy is older than the sync watermark — a save
+ * that didn't finish before the app closed — winds the watermark back so the next sync fetches
+ * what's missing instead of skipping it.
+ */
+export async function preloadMirror(uid) {
+  if (!uid || cache.has(uid)) return cache.get(uid) || null;
+  let records = null;
+  try { records = await idbGet(uid); } catch { /* no IndexedDB: fall back below */ }
+  let legacy = null;
+  try { legacy = localStorage.getItem(key(uid)); } catch { /* ignore */ }
+  if (legacy) {
+    let old = null;
+    try { old = JSON.parse(legacy); } catch { /* ignore */ }
+    if (old && (!records || newest(old) > newest(records))) records = old;
+    try {
+      if (records) await idbPut(uid, records);
+      localStorage.removeItem(key(uid));
+    } catch { /* keep the localStorage copy until IndexedDB works */ }
+  }
+  if (records) {
+    cache.set(uid, records);
+    const wm = loadMeta(uid).watermark || '';
+    const top = newest(records);
+    if (wm > top) saveMeta(uid, { watermark: top });
+  }
+  return records;
+}
+
+export function loadMirror(uid) {
+  return cache.get(uid) || null;
+}
+
+let saving = Promise.resolve();
+export function saveMirror(uid, records) {
+  cache.set(uid, records);
+  // Chained so snapshots land in order; each one is the whole mirror, so the last wins.
+  saving = saving.then(() => idbPut(uid, records)).catch((e) => {
+    console.warn('[mirror] could not save on this device:', e?.message || e);
+  });
+  return true;
+}
+
+/** Resolves once every mirror save so far has landed (tests, and before reloads). */
+export const mirrorSaved = () => saving;
 
 export function loadMeta(uid) {
   try {
@@ -67,8 +144,10 @@ export function saveMeta(uid, patch) {
 }
 
 export function clearMirror(uid) {
+  cache.delete(uid);
   localStorage.removeItem(key(uid));
   localStorage.removeItem(metaKey(uid));
+  openDb().then((db) => db.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).delete(uid)).catch(() => {});
 }
 
 /** Merge incoming records over the mirror, newest updatedAt wins. */

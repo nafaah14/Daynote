@@ -104,14 +104,24 @@ const LIVE_EVERY_MS = 30_000;
 const WRITE_CHUNK = 400;
 const outboxKey = (uid) => `daybook.outbox.${uid}`;
 
+// The outbox is kept in memory as well as on the device. Saving it on the device can fail
+// (storage full), and it did: the writes were then never sent at all (lost Finance imports,
+// v1.14). From memory they still go up now; the device copy only covers closing the app offline.
+const memBox = new Map(); // uid → { id: record }
+
 function loadOutbox(uid) {
+  // Within a session memory is the truth (the device copy may be stale if a save failed).
+  if (memBox.has(uid)) return { ...memBox.get(uid) };
   try { return JSON.parse(localStorage.getItem(outboxKey(uid)) || '{}'); } catch { return {}; }
 }
 function saveOutbox(uid, box) {
+  memBox.set(uid, { ...box });
   try {
     if (Object.keys(box).length) localStorage.setItem(outboxKey(uid), JSON.stringify(box));
     else localStorage.removeItem(outboxKey(uid));
-  } catch { /* quota — the write is still in the mirror and goes up with the next edit */ }
+  } catch (e) {
+    console.warn('[cloud] outbox not saved on this device (it is still sent from memory):', e?.message || e);
+  }
 }
 
 /**
