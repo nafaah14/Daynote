@@ -1,0 +1,211 @@
+import { displayName, autoCategory, words, merchantKey } from './categories';
+import { rateFor, scopeOf } from './money';
+
+/**
+ * Putting new rows in with what's already there, so nothing is counted twice:
+ *
+ *  1. Same key (the bank's reference, the SMS approval code) → already there, skipped.
+ *  2. An SMS and a statement row for the same card payment → one transaction. They share no
+ *     number and a statement often posts days late, so it goes by merchant, a date window
+ *     and the amount — in MVR, or an SMS in USD / GBP against the MVR the bank charged.
+ *     The SMS's day and time win (they're when you paid); the statement's MVR amount wins.
+ *  3. Anything else → new.
+ *
+ * Then transfers between your own accounts are marked (both sides seen, or your own name),
+ * and categories are worked out again for everything you haven't set by hand.
+ */
+
+const DAY = 86400000;
+const days = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / DAY);
+
+/**
+ * How far a statement row's day may be from the SMS's: up to ten days later (posting delays), and
+ * a few days earlier (a bank that dates a card payment by when it was first held).
+ */
+export const WINDOW = { before: 5, after: 10 };
+
+const STOP = new Set(['VISA', 'MASTERCARD', 'PVT', 'LTD', 'PTE', 'INC', 'LLC', 'COM', 'WWW', 'THE', 'AND', 'MALDIVES', 'MALE', 'PAY', 'POS', 'NET', 'APP', 'GB', 'US', 'MV', 'IN']);
+
+/** The words that identify a merchant: 3+ letters, not numbers, not card-network noise. */
+export const merchantTokens = (s) => new Set(words(s).trim().split(' ').filter((w) => w.length >= 3 && !/^\d+[A-Z]?$/.test(w) && !STOP.has(w)));
+
+const sameMerchant = (a, b) => {
+  const ta = merchantTokens(`${a.party} ${displayName(a.party)}`);
+  const tb = merchantTokens(`${b.party} ${displayName(b.party)}`);
+  for (const w of ta) if (tb.has(w)) return true;
+  return false;
+};
+
+/** Do these two amounts describe the same charge? */
+export function sameAmount(a, b, settings) {
+  if (a.mvr != null && b.mvr != null) return Math.abs(a.mvr - b.mvr) <= 0.01;
+  if (a.fx != null && b.fx != null) return a.cur === b.cur && Math.abs(a.fx - b.fx) <= 0.01;
+  const foreign = a.fx != null ? a : b;
+  const local = a.fx != null ? b : a;
+  if (local.mvr == null || !foreign.fx) return false;
+  const rate = local.mvr / foreign.fx;
+  const ref = rateFor(foreign.cur, settings, scopeOf(foreign));
+  // Card rates carry fees and markups; a wide band still never confuses a 9.99 with a 99.
+  return ref ? rate >= ref * 0.6 && rate <= ref * 1.6 : rate >= 1 && rate <= 60;
+}
+
+/** Could this SMS row and this statement row be one card payment? */
+export function couldMatch(sms, st, settings = {}) {
+  if (sms.dir !== st.dir || st.kind !== 'card') return false;
+  const bank = sms.card && settings.cards?.[sms.card];
+  if (bank && st.bank && bank !== st.bank) return false;
+  const late = days(st.statementDate || st.date, sms.date);
+  if (late < -WINDOW.before || late > WINDOW.after) return false;
+  return sameMerchant(sms, st) && sameAmount(sms, st, settings);
+}
+
+/** The stored shape of a transaction (a record's `data`) from a freshly read row. */
+export function fromRow(r) {
+  const base = {
+    date: r.date, time: r.time, dir: r.dir, mvr: r.mvr, cur: r.cur, fx: r.fx, kind: r.kind,
+    party: r.party, note: r.note || '', type: r.type || '', bank: r.bank, account: r.account, card: r.card,
+    balance: r.balance, seq: r.seq ?? 0, ref: r.ref || '',
+    keys: [r.key], sources: [r.source],
+    cat: null, catSet: false, own: null, ownAuto: false, skip: false,
+  };
+  if (r.source === 'sms') base.sms = r.raw;
+  else Object.assign(base, { raw: r.raw, statementDate: r.date, book: r.book });
+  return base;
+}
+
+/** Fold a row into the transaction it matched. */
+function mergeInto(d, r) {
+  const next = { ...d, keys: [...new Set([...(d.keys || []), r.key])], sources: [...new Set([...(d.sources || []), r.source])] };
+  if (r.source === 'sms') {
+    Object.assign(next, { date: r.date, time: r.time, card: r.card, sms: r.raw });
+    if (r.fx != null) Object.assign(next, { cur: r.cur, fx: r.fx });
+  } else {
+    Object.assign(next, {
+      mvr: r.mvr, bank: r.bank, account: r.account, balance: r.balance, seq: r.seq ?? 0,
+      ref: r.ref || d.ref, raw: r.raw, statementDate: r.date, book: r.book, kind: 'card',
+    });
+  }
+  return next;
+}
+
+const normName = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+const minutes = (t) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : null);
+const instant = (t) => /favara|ips/i.test(t.data.type || '');
+
+/**
+ * Two transfers are one move between your accounts when the same amount leaves one account
+ * and reaches another at the same moment: within 30 minutes when both sides have a time, else
+ * the same day with an instant (Favara / IPS) transfer on either side. Same amount on the same
+ * day alone isn't enough — paying 200 to one friend and getting 200 from another isn't a move.
+ */
+function isPair(o, i) {
+  if (o.data.account === i.data.account || Math.abs(o.data.mvr - i.data.mvr) > 0.01) return false;
+  const gap = days(o.data.date, i.data.date);
+  const a = minutes(o.data.time);
+  const b = minutes(i.data.time);
+  if (a != null && b != null) return Math.abs(gap * 1440 + a - b) <= 30;
+  return gap === 0 && (instant(o) || instant(i));
+}
+
+/**
+ * Which transactions move money between your own accounts: id → true. Pairs first; the names
+ * on a pair's two sides are yours (money you sent yourself), so with your own names from
+ * Settings they mark the transfers whose other side isn't imported. `notOwn` names are never.
+ * Returns the map and the names it learned.
+ */
+export function ownTransfers(items, settings = {}) {
+  const own = new Map();
+  const transfers = items.filter((t) => t.data.kind === 'transfer');
+  const outs = transfers.filter((t) => t.data.dir === 'out');
+  const used = new Set();
+  const learned = new Set();
+  transfers.filter((t) => t.data.dir === 'in').forEach((tin) => {
+    const pair = outs.find((o) => !used.has(o.id) && isPair(o, tin));
+    if (!pair) return;
+    used.add(pair.id);
+    own.set(pair.id, true);
+    own.set(tin.id, true);
+    [pair.data.party, tin.data.party].forEach((p) => p && learned.add(p));
+  });
+  const never = new Set((settings.notOwn || []).map(normName));
+  const names = [...(settings.ownNames || []), ...learned].map(normName).filter((n) => n.length >= 4 && !never.has(n));
+  transfers.forEach((t) => {
+    const p = normName(t.data.party);
+    if (p && !never.has(p) && names.some((n) => p === n || p.includes(n) || n.includes(p))) own.set(t.id, true);
+  });
+  own.learned = [...learned].filter((n) => !never.has(normName(n)));
+  return own;
+}
+
+/** A rule per merchant you've categorised by hand: merchant key → category. */
+export const rulesFrom = (ruleRecords) => Object.fromEntries(ruleRecords.map((r) => [r.data.key, r.data.cat]));
+
+/**
+ * The plan for an import, without writing anything.
+ * `existing` are finance.txn records; `rows` come from parse.js; `deleted` maps a deleted
+ * transaction's keys to its id. Returns { create: [{ title, data }], update: [{ id, title, data }],
+ * dup, merged, fresh, notes, revive: ids of deleted ones this import has again }.
+ */
+export function planImport(existing, rows, { settings = {}, rules = {}, deleted = new Map() } = {}) {
+  const keys = new Set(existing.flatMap((t) => t.data.keys || []));
+  // Rows you deleted before: not added again, but offered back (deleted id by key).
+  const revive = new Set();
+  // Everything a row can merge into: stored ones (by id) and ones made in this import.
+  const pool = existing.map((t) => ({ id: t.id, title: t.title, data: t.data, stored: true, changed: false }));
+  let dup = 0;
+  let merged = 0;
+  let fresh = 0;
+  const notes = [];
+
+  rows.forEach((r) => {
+    if (keys.has(r.key)) { dup++; return; }
+    if (deleted.has(r.key)) { revive.add(deleted.get(r.key)); return; }
+    keys.add(r.key);
+    if (r.kind === 'card') {
+      const candidates = pool.filter((p) => {
+        if ((p.data.sources || []).includes(r.source)) return false;
+        return r.source === 'sms' ? couldMatch(r, p.data, settings) : couldMatch(p.data, r, settings);
+      });
+      if (candidates.length) {
+        const best = candidates.sort((a, b) => Math.abs(days(a.data.date, r.date)) - Math.abs(days(b.data.date, r.date)))[0];
+        best.data = mergeInto(best.data, r);
+        best.changed = true;
+        merged++;
+        notes.push({ row: r, into: best });
+        return;
+      }
+    }
+    pool.push({ id: null, title: displayName(r.party), data: fromRow(r), stored: false, changed: true });
+    fresh++;
+  });
+
+  // Own transfers and categories, across everything (a new row can pair with an old one).
+  const own = ownTransfers(pool.map((p, i) => ({ id: p.id || `new${i}`, data: p.data })), settings);
+  pool.forEach((p, i) => {
+    const ownAuto = own.has(p.id || `new${i}`);
+    const title = p.stored && p.title ? p.title : displayName(p.data.party);
+    const cat = p.data.catSet ? p.data.cat : autoCategory({ ...p.data, title }, rules);
+    if (ownAuto !== !!p.data.ownAuto || cat !== p.data.cat) {
+      p.data = { ...p.data, ownAuto, cat };
+      p.changed = true;
+    }
+    p.title = title;
+  });
+
+  return {
+    create: pool.filter((p) => !p.stored).map((p) => ({ title: p.title, data: p.data })),
+    update: pool.filter((p) => p.stored && p.changed).map((p) => ({ id: p.id, title: p.title, data: p.data })),
+    dup, merged, fresh, notes, revive: [...revive],
+  };
+}
+
+/** Categories again after a rule changed: the records whose category moves. */
+export function recategorise(existing, rules) {
+  return existing
+    .filter((t) => !t.data.catSet)
+    .map((t) => ({ t, cat: autoCategory({ ...t.data, title: t.title }, rules) }))
+    .filter(({ t, cat }) => cat !== t.data.cat)
+    .map(({ t, cat }) => ({ id: t.id, data: { ...t.data, cat } }));
+}
+
+export { merchantKey };

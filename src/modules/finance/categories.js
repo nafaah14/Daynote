@@ -1,0 +1,83 @@
+import {
+  ShoppingBasket, Coffee, Fuel, Plane, Receipt, Repeat, HeartPulse, ShoppingBag, Hammer,
+  Send, ArrowDownLeft, ArrowLeftRight, CircleDashed,
+} from 'lucide-react';
+
+/**
+ * Spending categories and the words that put a merchant in one. Checked in order, first hit
+ * wins; your own choices (rules, set from a transaction) always come first. Words are matched
+ * against the merchant's name in capitals with punctuation turned into spaces.
+ */
+export const CATEGORIES = [
+  { id: 'groceries', label: 'Groceries', icon: ShoppingBasket, words: ['GROCERY', 'GROCERIES', 'SUPERMART', 'SUPERMARKET', 'MART', 'STOCKMAN', 'PEOPLES CHOICE', 'UFANVELI', 'HAIYTHARI', 'YELEE', 'FRESH', 'MINI MARKET', 'STO '] },
+  { id: 'food', label: 'Food & drink', icon: Coffee, words: ['CAFE', 'COFFEE', 'BISTRO', 'BAKERY', 'RESTAURANT', 'SAIKOTARI', 'MARRY BROWN', 'BURGER', 'PIZZA', 'KFC', 'DOMINO', 'HOTAA', 'GRILL', 'KITCHEN', 'TEA', 'JUICE', 'DINER', 'EATS', 'FOOD'] },
+  { id: 'subscriptions', label: 'Subscriptions', icon: Repeat, words: ['NETFLIX', 'SPOTIFY', 'GOOGLE ONE', 'GOOGLE', 'YOUTUBE', 'APPLE COM', 'ICLOUD', 'ANTHROPIC', 'CLAUDE', 'OPENAI', 'CHATGPT', 'CLOUDFLARE', 'MICROSOFT', 'ADOBE', 'DISNEY', 'PRIME VIDEO', 'CANVA', 'NOTION', 'GITHUB', 'DROPBOX'] },
+  { id: 'bills', label: 'Bills & utilities', icon: Receipt, words: ['OOREDOO', 'DHIRAAGU', 'MWSC', 'STELCO', 'STATE ELECTRIC', 'FENAKA', 'MEDIANET', 'WAMCO', 'WATER', 'INSURANCE'] },
+  { id: 'transport', label: 'Fuel & transport', icon: Fuel, words: ['FUEL', 'PETROL', 'TAXI', 'FERRY', 'MTCC', 'UBER', 'PARKING', 'SPEED'] },
+  { id: 'travel', label: 'Travel', icon: Plane, words: ['TRAVEL', 'TOURS', 'AIRLINE', 'AIRWAYS', 'MALDIVIAN', 'HOTEL', 'BOOKING', 'AGODA', 'AIRBNB', 'EXPEDIA', 'EMIRATES', 'SRILANKAN', 'INDIGO'] },
+  { id: 'health', label: 'Health', icon: HeartPulse, words: ['PHARMACY', 'OPTICAL', 'EYE CARE', 'EYECARE', 'CLINIC', 'HOSPITAL', 'ADK', 'IGMH', 'TREE TOP', 'MEDICAL', 'DENTAL', 'HEALTH'] },
+  { id: 'shopping', label: 'Shopping', icon: ShoppingBag, words: ['RELIANCE', 'BLINKIT', 'AMAZON', 'ALIEXPRESS', 'SHEIN', 'TEMU', 'STORE', 'SHOP', 'FIHAARA', 'FASHION'] },
+  { id: 'home', label: 'Home & hardware', icon: Hammer, words: ['BUILDERS', 'HARDWARE', 'ALMOZA', 'FURNITURE', 'ELECTRONICS', 'HOME'] },
+  { id: 'transfers', label: 'Sent to people', icon: Send },
+  { id: 'income', label: 'Money in', icon: ArrowDownLeft },
+  { id: 'own', label: 'Between my accounts', icon: ArrowLeftRight },
+  { id: 'other', label: 'Other', icon: CircleDashed },
+];
+
+export const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
+
+/** What you can pick for a transaction (Between my accounts is a switch, not a category). */
+export const PICKABLE = CATEGORIES.filter((c) => c.id !== 'own');
+
+/** "GOOGLE *GOOGLE*ONE 18M" → " GOOGLE GOOGLE ONE 18M " — words separated, padded for whole-word tests. */
+export const words = (s) => ` ${String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim()} `;
+
+const has = (hay, w) => hay.includes(` ${w.trim()} `) || (w.length >= 6 && hay.includes(w.trim()));
+
+/** Merchants better known by a brand than by what the card network prints. */
+const BRANDS = [
+  ['GOOGLE ONE', 'Google One'], ['NETFLIX', 'Netflix'], ['SPOTIFY', 'Spotify'], ['YOUTUBE', 'YouTube'],
+  ['ANTHROPIC', 'Claude (Anthropic)'], ['OPENAI', 'ChatGPT (OpenAI)'], ['CHATGPT', 'ChatGPT (OpenAI)'],
+  ['CLOUDFLARE', 'Cloudflare'], ['APPLE COM', 'Apple'], ['ICLOUD', 'iCloud'], ['MICROSOFT', 'Microsoft'],
+  ['ADOBE', 'Adobe'], ['BLINKIT', 'Blinkit'], ['RELIANCE RETAIL', 'Reliance Retail'], ['AMAZON', 'Amazon'],
+  ['GITHUB', 'GitHub'], ['CANVA', 'Canva'], ['DISNEY', 'Disney+'],
+];
+
+const SMALL = new Set(['and', 'of', 'the', 'by', '&']);
+
+/** The name to show: a known brand, else the merchant tidied (SEAGULL GROCERY → Seagull Grocery). */
+export function displayName(party) {
+  const raw = String(party || '').trim();
+  if (!raw) return 'Unknown';
+  const w = words(raw);
+  const brand = BRANDS.find(([k]) => w.includes(` ${k} `));
+  if (brand) return brand[1];
+  // "BAYARIND*BAYARIND" → one word; a word printed twice in a row is shown once.
+  const tidy = raw.replace(/[*_]+/g, ' ').replace(/\s+/g, ' ').trim()
+    .split(' ').filter((x, i, a) => i === 0 || x.toLowerCase() !== a[i - 1].toLowerCase()).join(' ');
+  if (tidy !== tidy.toUpperCase()) return tidy;
+  return tidy.toLowerCase().split(' ')
+    .map((x, i) => (i > 0 && SMALL.has(x) ? x
+      // MWSC, ADK, BML: short words without a vowel are initials, kept in capitals.
+      : /^[a-z]{2,5}$/.test(x) && !/[aeiouy]/.test(x) ? x.toUpperCase()
+        : x.replace(/(^|[.'-])([a-z])/g, (_, a, b) => a + b.toUpperCase())))
+    .join(' ');
+}
+
+/** The key rules and "top merchants" group by. */
+export const merchantKey = (name) => words(name).trim().toLowerCase();
+
+/**
+ * The category for a transaction, before anything you set by hand:
+ * your rules, then money in / transfers, then the word lists.
+ */
+export function autoCategory(t, rules = {}) {
+  const key = merchantKey(t.title || displayName(t.party));
+  if (rules[key]) return rules[key];
+  if (t.dir === 'in') return 'income';
+  const hay = words(`${t.party} ${t.title || ''}`);
+  const hit = CATEGORIES.find((c) => c.words?.some((w) => has(hay, w)));
+  // A transfer is to a person unless it pays a bill (the electricity company, the telco).
+  if (t.kind === 'transfer') return hit?.id === 'bills' ? 'bills' : 'transfers';
+  return hit ? hit.id : 'other';
+}

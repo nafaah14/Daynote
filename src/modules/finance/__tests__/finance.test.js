@@ -1,0 +1,271 @@
+import { describe, it, expect } from 'vitest';
+import { readStatement, readSms, readSmsText, splitMessages, dayFirst } from '../parse';
+import { planImport, ownTransfers, recategorise } from '../match';
+import { displayName, autoCategory } from '../categories';
+import { monthSummary, learnedRates, nextRenewal, subMvr, chargesFor, suggestions, balances, rateFor, mvrOf, otherHalves, passThroughs, subScope } from '../money';
+
+// Made-up rows in the banks' own layouts (never real statements).
+const MIB = `"POSTED DATE","VALUE DATE","TRANSACTION TYPE",REFERENCE,DESCRIPTION,AMOUNT,"RUNNING BALANCE"
+"2026-12-01 00:00:00","2026-12-01 00:00:00","**B/F Balance",,,10000,10000
+"2026-11-29 00:00:00","2026-12-03 00:00:00","POS Payment",1-900000001,"03-12-2026 01-06-09 |         -111111@SEAGULL GROCERY | VISA",-120.5,9879.5
+"2026-12-03 00:00:00","2026-12-03 00:00:00","Internet banking transfer",4-9000001,"03-12-2026 19-34-08 | Test Friend | RENT-01",-2500,7379.5
+"2026-12-05 00:00:00","2026-12-08 00:00:00","POS Payment",1-900000003,"08-12-2026 02-16-34 |         -222222@GOOGLE *GOOGLE*ONE 22M | VISA",-154.04,7225.46
+"2026-12-10 00:00:00","2026-12-10 00:00:00","Favara Transfer Web",1-900000002,"10-12-2026 17-41-30 | MADVIPS20261210174127 abc123 | BML - TEST.OWNER, -",-3000,4225.46`;
+
+const BML = `Posted Date,Effective Date,Transaction Code Description,Reference Number,FT Reference Number,Transaction Description 1,Transaction Description 2,Transaction Description 3,Debit Amount,Credit Amount,Running Balance
+2026/12/10,2026/12/10,Favara Credit,MADVIPS20261210174127abc,FT1\\B26,MIB - Test Owner,90400000000001234,10-12-2026 17-41-30,,"3,000.00","3,500.00"
+2026/12/13,2026/12/13,Transfer Debit,BLAZ000000000001,FT2\\B26,11-12-2026 15-11-07,STATE ELECTRIC COMPANY LTD,Internet Banking,"1,500.00",,"2,000.00"
+2026/12/17,2026/12/17,Purchase,RB000000000000001,FT3\\B26,15-12-2026 142483,Netflix.com,Los Gatos GB GB 261216,337.70,,"1,662.30"`;
+
+const SMS_USD = 'Your E-COMMERCE TRX from ***1111 for 9.99 USD at GOOGLE *GOOGLE*ONE 18M, US on 08.12.26 02:21 was processed successfully. Approval Code: 111111';
+const SMS_GBP = 'Transaction from 2222 on 15/12/26 at 07:39:41 for GBP13.99 at Netflix.com               was processed. Reference No:222222222222, Approval Code:222222.';
+
+const asRecords = (plan) => plan.create.map((c, i) => ({ id: `r${i}`, title: c.title, data: c.data }));
+
+describe('dates', () => {
+  it('reads day-first dates with their time', () => {
+    expect(dayFirst('03-12-2026 19-34-08')).toEqual({ date: '2026-12-03', time: '19:34' });
+    expect(dayFirst('15/12/26 07:39:41')).toEqual({ date: '2026-12-15', time: '07:39' });
+    expect(dayFirst('15-12-2026 142483')).toEqual({ date: '2026-12-15', time: null });
+  });
+});
+
+describe('MIB statement', () => {
+  const { bank, rows } = readStatement(MIB, '90400000000001000-01-12-2026.csv');
+  it('skips the brought-forward line and reads every row', () => {
+    expect(bank).toBe('MIB');
+    expect(rows).toHaveLength(4);
+  });
+  it('dates a card payment by the day it was made, not when it settled', () => {
+    expect(rows[0]).toMatchObject({ date: '2026-11-29', time: null, dir: 'out', mvr: 120.5, kind: 'card', party: 'SEAGULL GROCERY', account: 'MIB ··1000' });
+  });
+  it('reads the person and note of a transfer, and the other bank on a Favara one', () => {
+    expect(rows[1]).toMatchObject({ party: 'Test Friend', note: 'RENT-01', time: '19:34', kind: 'transfer' });
+    expect(rows[3].party).toBe('TEST.OWNER');
+  });
+  it('keys rows by the bank reference', () => {
+    expect(rows[0].key).toBe('st:MIB:1-900000001');
+  });
+});
+
+describe('BML statement', () => {
+  const { bank, rows } = readStatement(BML, '7700000005678-13122026.csv');
+  it('reads debit and credit columns with thousands commas', () => {
+    expect(bank).toBe('BML');
+    expect(rows.map((r) => [r.dir, r.mvr])).toEqual([['in', 3000], ['out', 1500], ['out', 337.7]]);
+  });
+  it('takes the day written in the description over the posted day', () => {
+    expect(rows[1]).toMatchObject({ date: '2026-12-11', time: '15:11', party: 'STATE ELECTRIC COMPANY LTD' });
+    expect(rows[2]).toMatchObject({ date: '2026-12-15', kind: 'card', party: 'Netflix.com' });
+  });
+  it('finds the sender of a Favara credit', () => {
+    expect(rows[0].party).toBe('Test Owner');
+  });
+  it('refuses a file it does not know', () => {
+    expect(() => readStatement('a,b\n1,2', 'x.csv')).toThrow(/not a statement/);
+  });
+});
+
+describe('SMS', () => {
+  it('reads the e-commerce format', () => {
+    expect(readSms(SMS_USD)).toMatchObject({ date: '2026-12-08', time: '02:21', cur: 'USD', fx: 9.99, mvr: null, card: '1111', party: 'GOOGLE *GOOGLE*ONE 18M', approval: '111111' });
+  });
+  it('reads the "Transaction from" format', () => {
+    expect(readSms(SMS_GBP)).toMatchObject({ date: '2026-12-15', time: '07:39', cur: 'GBP', fx: 13.99, card: '2222', party: 'Netflix.com' });
+  });
+  it('splits a paste of several messages and ignores declines', () => {
+    expect(splitMessages(`${SMS_USD} ${SMS_GBP}`)).toHaveLength(2);
+    const { rows, skipped } = readSmsText(`${SMS_USD}\n\nYour transaction for 5 USD at X on 01.12.26 was declined.`);
+    expect(rows).toHaveLength(1);
+    expect(skipped).toBe(1);
+  });
+  it('reads an MVR SMS through the general fallback', () => {
+    expect(readSms('Card 3333 used for MVR 45.00 at CITY CAFE on 12/12/2026 10:05')).toMatchObject({ mvr: 45, cur: 'MVR', party: 'CITY CAFE', date: '2026-12-12' });
+  });
+});
+
+describe('importing without doubles', () => {
+  const mib = readStatement(MIB, '90400000000001000.csv').rows;
+  const bml = readStatement(BML, '7700000005678.csv').rows;
+
+  it('skips a statement uploaded twice', () => {
+    const first = asRecords(planImport([], mib));
+    const again = planImport(first, mib);
+    expect(again.dup).toBe(4);
+    expect(again.create).toHaveLength(0);
+  });
+
+  it('skips the same SMS pasted twice, even in one paste', () => {
+    const plan = planImport([], readSmsText(`${SMS_USD}\n\n${SMS_USD}`).rows);
+    expect(plan.create).toHaveLength(1);
+    expect(plan.dup).toBe(1);
+  });
+
+  it('merges an SMS in GBP with the statement row charged in MVR days later', () => {
+    const stored = asRecords(planImport([], bml));
+    const plan = planImport(stored, readSmsText(SMS_GBP).rows);
+    expect(plan.merged).toBe(1);
+    expect(plan.create).toHaveLength(0);
+    const net = plan.update.find((u) => u.title === 'Netflix');
+    expect(net.data).toMatchObject({ date: '2026-12-15', time: '07:39', mvr: 337.7, cur: 'GBP', fx: 13.99, sources: ['statement', 'sms'] });
+  });
+
+  it('merges the other way round too: SMS first, statement later', () => {
+    const stored = asRecords(planImport([], readSmsText(SMS_USD).rows));
+    const plan = planImport(stored, mib);
+    expect(plan.merged).toBe(1);
+    const g = plan.update.find((u) => u.title === 'Google One');
+    expect(g.data).toMatchObject({ date: '2026-12-08', time: '02:21', mvr: 154.04, fx: 9.99, cur: 'USD' });
+    expect(plan.create).toHaveLength(3);
+  });
+
+  it('does not merge a different amount from the same merchant', () => {
+    const big = SMS_USD.replace('9.99 USD', '99.99 USD').replace('111111', '999999');
+    const stored = asRecords(planImport([], readSmsText(big).rows));
+    expect(planImport(stored, mib).merged).toBe(0);
+  });
+
+  it('marks a transfer seen leaving one account and arriving in the other as your own', () => {
+    const all = asRecords(planImport([], [...mib, ...bml]));
+    const own = all.filter((t) => t.data.ownAuto).map((t) => [t.data.bank, t.data.dir, t.data.mvr]);
+    expect(own).toEqual([['MIB', 'out', 3000], ['BML', 'in', 3000]]);
+  });
+
+  it('does not pair the same amount to and from two different people', () => {
+    const t = (id, dir, account, time, party) => ({ id, data: { kind: 'transfer', type: 'Internet banking transfer', dir, account, party, mvr: 200, date: '2026-12-16', time } });
+    expect(ownTransfers([t('a', 'out', 'A', '15:17', 'Friend One'), t('b', 'in', 'B', '11:22', 'Friend Two')]).size).toBe(0);
+  });
+
+  it('learns your names from a pair and marks your other transfers with them', () => {
+    const t = (id, dir, account, time, party, mvr = 3000) => ({ id, data: { kind: 'transfer', type: 'Favara', dir, account, party, mvr, date: '2026-12-10', time } });
+    const own = ownTransfers([
+      t('a', 'out', 'A', '17:41', 'TEST.OWNER'), t('b', 'in', 'B', '17:41', 'Test Owner'),
+      t('c', 'out', 'B', '20:00', 'TEST OWNER', 800), t('d', 'out', 'B', '20:05', 'Someone Else', 800),
+    ]);
+    expect([...own.keys()].sort()).toEqual(['a', 'b', 'c']);
+    expect(own.learned).toEqual(['TEST.OWNER', 'Test Owner']);
+    expect(ownTransfers([t('c', 'out', 'B', '20:00', 'TEST OWNER', 800)], { ownNames: ['Test Owner'], notOwn: ['Test Owner'] }).size).toBe(0);
+  });
+
+  it('uses your own names for transfers it cannot pair', () => {
+    const own = ownTransfers([{ id: 'a', data: { kind: 'transfer', dir: 'in', party: 'TEST OWNER', mvr: 5, account: 'X', date: '2026-12-01' } }], { ownNames: ['Test Owner'] });
+    expect(own.get('a')).toBe(true);
+  });
+});
+
+describe('categories', () => {
+  it('tidies names and knows brands', () => {
+    expect(displayName('SEAGULL GROCERY')).toBe('Seagull Grocery');
+    expect(displayName('ANTHROPIC* CLAUDE SUB')).toBe('Claude (Anthropic)');
+    expect(displayName('Netflix.com')).toBe('Netflix');
+    expect(displayName('MWSC')).toBe('MWSC');
+    expect(displayName('BAYARIND*BAYARIND')).toBe('Bayarind');
+  });
+  it('sorts by words, then your rules first', () => {
+    expect(autoCategory({ party: 'VILLA FUEL', dir: 'out', kind: 'card' })).toBe('transport');
+    expect(autoCategory({ party: 'STATE ELECTRIC COMPANY LTD', dir: 'out', kind: 'transfer' })).toBe('bills');
+    expect(autoCategory({ party: 'Test Friend', dir: 'out', kind: 'transfer' })).toBe('transfers');
+    expect(autoCategory({ party: 'Q-MART', dir: 'out', kind: 'card' })).toBe('groceries');
+    expect(autoCategory({ party: 'SOME SHOP', title: 'Some Shop', dir: 'out', kind: 'card' }, { 'some shop': 'home' })).toBe('home');
+  });
+  it('moves everything from a merchant when a rule is added, except ones set by hand', () => {
+    const ts = [
+      { id: 'a', title: 'Corner', data: { party: 'CORNER', dir: 'out', kind: 'card', cat: 'other' } },
+      { id: 'b', title: 'Corner', data: { party: 'CORNER', dir: 'out', kind: 'card', cat: 'food', catSet: true } },
+    ];
+    expect(recategorise(ts, { corner: 'groceries' })).toEqual([{ id: 'a', data: { ...ts[0].data, cat: 'groceries' } }]);
+  });
+});
+
+describe('summary', () => {
+  const all = asRecords(planImport([], [...readStatement(MIB, '90400000000001000.csv').rows, ...readStatement(BML, '7700000005678.csv').rows]));
+  it('counts spending and income, leaving own transfers out', () => {
+    const s = monthSummary(all, '2026-12', {});
+    expect(s.spent).toBeCloseTo(2500 + 154.04 + 1500 + 337.7, 2);
+    expect(s.income).toBe(0);
+    expect(s.cats[0]).toMatchObject({ id: 'transfers', total: 2500 });
+    expect(s.daily[2]).toBeCloseTo(2500, 2);
+  });
+  it('keeps November spending in November', () => {
+    expect(monthSummary(all, '2026-11', {}).spent).toBeCloseTo(120.5, 2);
+  });
+  it('knows each account’s latest balance', () => {
+    expect(balances(all).map((b) => [b.account, b.balance])).toEqual([['BML ··5678', 1662.3], ['MIB ··1000', 4225.46]]);
+  });
+});
+
+describe('subscriptions', () => {
+  const sub = (data, title = 'Netflix') => ({ id: 's', title, data: { cycle: 'monthly', ...data } });
+  it('rolls the renewal forward, keeping the day of the month', () => {
+    expect(nextRenewal(sub({ start: '2026-01-31' }), '2026-02-10')).toBe('2026-02-28');
+    expect(nextRenewal(sub({ start: '2026-01-31' }), '2026-03-01')).toBe('2026-03-31');
+    expect(nextRenewal(sub({ start: '2025-03-05', cycle: 'yearly' }), '2026-12-19')).toBe('2027-03-05');
+  });
+  it('converts at the card rate learned from a matched pair, else Settings', () => {
+    const stored = asRecords(planImport([], readStatement(BML, 'x.csv').rows));
+    const merged = planImport(stored, readSmsText(SMS_GBP).rows).update;
+    const learned = learnedRates(merged);
+    expect(learned['card:2222'].GBP).toBeCloseTo(24.1387, 3);
+    expect(subMvr(sub({ amount: 13.99, currency: 'GBP' }), { learned }, 'card:2222').value).toBeCloseTo(337.7, 1);
+    // Another card hasn't shown its rate: the general one.
+    expect(subMvr(sub({ amount: 13.99, currency: 'GBP' }), { learned }, 'card:9999').value).toBeCloseTo(286.8, 1);
+    expect(subMvr(sub({ amount: 9.99, currency: 'USD' }), {}).value).toBe(154.05);
+  });
+  it('is charged on the card its last charge came through, unless you picked one', () => {
+    const charges = [{ data: { card: '2222', bank: 'BML' } }];
+    expect(subScope(sub({}), charges)).toBe('card:2222');
+    expect(subScope(sub({ scope: 'bank:MIB' }), charges)).toBe('bank:MIB');
+  });
+  it('finds its charges and suggests ones not added yet', () => {
+    const all = asRecords(planImport([], [...readStatement(MIB, 'a.csv').rows, ...readStatement(BML, 'b.csv').rows]));
+    expect(chargesFor(sub({}, 'Netflix'), all)).toHaveLength(1);
+    expect(suggestions(all, [sub({}, 'Netflix')]).map((s) => s.name)).toEqual(['Google One']);
+  });
+});
+
+describe('rates per card and bank', () => {
+  it('keeps USD at 15.42 unless a card or bank says otherwise', () => {
+    expect(rateFor('USD', {})).toBe(15.42);
+    const settings = { rateBy: { 'card:1111': { USD: 15.9 }, 'bank:BML': { USD: 15.7 } }, cards: { 2222: 'BML' } };
+    expect(rateFor('USD', settings, 'card:1111')).toBe(15.9);
+    expect(rateFor('USD', settings, 'card:2222')).toBe(15.7); // its bank's
+    expect(rateFor('USD', settings, 'card:3333')).toBe(15.42);
+    expect(mvrOf({ fx: 10, cur: 'USD', card: '1111', mvr: null }, settings)).toEqual({ value: 159, est: true });
+  });
+  it('takes what the bank charged over any rate', () => {
+    expect(mvrOf({ fx: 10, cur: 'USD', card: '1111', mvr: 160.4 }, {})).toEqual({ value: 160.4, est: false });
+  });
+});
+
+describe('a year, and money for others', () => {
+  const t = (id, dir, mvr, date, account = 'A', extra = {}) => ({ id, title: id, data: { dir, mvr, date, account, kind: 'transfer', cur: 'MVR', cat: dir === 'in' ? 'income' : 'transfers', ...extra } });
+  it('sums a year by month', () => {
+    const s = monthSummary([t('a', 'out', 100, '2026-01-05'), t('b', 'out', 50, '2026-12-05'), t('c', 'out', 9, '2025-12-31')], '2026', {});
+    expect(s.year).toBe(true);
+    expect(s.spent).toBe(150);
+    expect(s.buckets[0]).toBe(100);
+    expect(s.buckets[11]).toBe(50);
+  });
+  it('finds the other half of a payment made for someone', () => {
+    const paid = t('paid', 'out', 450, '2026-12-01');
+    const all = [paid, t('back', 'in', 450, '2026-12-09'), t('far', 'in', 450, '2027-02-01'), t('other', 'in', 451, '2026-12-02')];
+    expect(otherHalves(paid, all).map((x) => x.id)).toEqual(['back']);
+  });
+  it('spots money passing through one account', () => {
+    const all = [t('in', 'in', 54050, '2026-12-09'), t('out', 'out', 54050, '2026-12-09'), t('small', 'in', 200, '2026-12-09'), t('small2', 'out', 200, '2026-12-09')];
+    expect(passThroughs(all, '2026-12').map((p) => [p.in.id, p.out.id])).toEqual([['in', 'out']]);
+    all[0].data.passOk = true;
+    expect(passThroughs(all, '2026-12')).toEqual([]);
+  });
+});
+
+describe('deleted transactions', () => {
+  it('are offered back by a statement that has them, never added twice', () => {
+    const rows = readStatement(MIB, 'a.csv').rows;
+    const stored = asRecords(planImport([], rows));
+    const gone = stored[0];
+    const plan = planImport(stored.slice(1), rows, { deleted: new Map(gone.data.keys.map((k) => [k, gone.id])) });
+    expect(plan.create).toHaveLength(0);
+    expect(plan.revive).toEqual([gone.id]);
+  });
+});

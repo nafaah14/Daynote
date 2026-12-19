@@ -1,0 +1,102 @@
+import { useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { PieChart, Upload, Settings2 } from 'lucide-react';
+import { Button } from '../../core/ui/components';
+import Overview from './Overview';
+import Transactions from './Transactions';
+import Subscriptions from './Subscriptions';
+import ImportPage from './Import';
+import FinanceSettings from './Settings';
+import { useFinance, TXN } from './store';
+import { thisMonth } from './money';
+import { MonthBar } from './ui';
+import { shortDay } from './money';
+import './finance.css';
+
+/**
+ * Finance — your spending from bank statements and transaction SMS, by category; and your
+ * subscriptions. Reading and de-duplicating is parse.js + match.js, the figures money.js.
+ * Tab, month and filters live in the URL so Back and a reload keep them.
+ */
+const TABS = [
+  { id: 'overview', label: 'Summary' },
+  { id: 'transactions', label: 'Transactions' },
+  { id: 'subscriptions', label: 'Subscriptions' },
+];
+
+function FinanceScreen() {
+  const fin = useFinance();
+  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const [settings, setSettings] = useState(false);
+  const tab = TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview';
+  const month = /^\d{4}(-\d{2})?$/.test(params.get('m') || '') ? params.get('m') : thisMonth();
+  const filters = { q: params.get('q') || '', cat: params.get('cat') || '', account: params.get('account') || '', day: params.get('day') || '' };
+
+  const set = (patch, replace = true) => {
+    const next = new URLSearchParams(params);
+    Object.entries(patch).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    setParams(next, { replace });
+  };
+  /** From the summary into a tab, with filters (a new history entry, so Back returns). */
+  const go = (to, f = {}) => {
+    const next = new URLSearchParams({ m: f.m || (f.day ? f.day.slice(0, 7) : month) });
+    if (to !== 'overview') next.set('tab', to);
+    Object.entries(f).forEach(([k, v]) => v && k !== 'm' && next.set(k, v));
+    setParams(next);
+  };
+
+  return (
+    <div className="page fin-page kit-page">
+      <div className="page-head">
+        <div>
+          <h1 className="page-title serif">Finance</h1>
+          <p className="page-sub">Your spending from bank statements and SMS, and what you pay for every month.</p>
+        </div>
+        <div className="fin-head-actions">
+          <Button variant="outline" onClick={() => nav('/finance/import')}><Upload size={15} /> Import</Button>
+          <Button aria-label="Finance settings" title="Finance settings" onClick={() => setSettings(true)}><Settings2 size={17} /></Button>
+        </div>
+      </div>
+
+      <div className="fin-toolbar">
+        <div className="segmented fin-tabs" role="tablist" aria-label="Finance">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+              className={`segment ${tab === t.id ? 'is-on' : ''}`}
+              onClick={() => set({ tab: t.id === 'overview' ? '' : t.id, q: '', cat: '', account: '', day: '' })}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {tab !== 'subscriptions' && <MonthBar value={month} onChange={(m) => set({ m: m === thisMonth() ? '' : m, day: '' })} />}
+      </div>
+
+      {tab === 'overview' && <Overview fin={fin} month={month} go={go} />}
+      {tab === 'transactions' && <Transactions fin={fin} month={month} filters={filters} setFilters={(f) => set(f)} />}
+      {tab === 'subscriptions' && <Subscriptions fin={fin} />}
+
+      {settings && <FinanceSettings fin={fin} onClose={() => setSettings(false)} />}
+    </div>
+  );
+}
+
+export default {
+  id: 'finance', title: 'Finance', icon: PieChart, accent: 'var(--accent-finance)', tier: 'integrated',
+  routes: [
+    { path: '/finance', element: <FinanceScreen /> },
+    { path: '/finance/import', element: <ImportPage /> },
+  ],
+  renderRef: (record) => <span className="ref-chip">{record.title}</span>,
+  search: ({ repo }, q) =>
+    repo.query({ type: TXN })
+      .filter((t) => t.title.toLowerCase().includes(q))
+      .slice(-20)
+      .map((t) => ({
+        id: t.id, title: t.title,
+        sub: `${shortDay(t.data.date)} · MVR ${t.data.mvr ?? '—'}`,
+        to: `/finance?tab=transactions&m=${t.data.date.slice(0, 7)}&q=${encodeURIComponent(t.title)}`,
+      })),
+  quickActions: [{ id: 'finance-import', label: 'Import statement or SMS', icon: Upload, to: '/finance/import' }],
+};
+

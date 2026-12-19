@@ -36,6 +36,7 @@
   --accent-roomscan: #2E7D8C;
   --accent-workdist: #6B4FA0;
   --accent-canvas: #B5487A;
+  --accent-finance: #1F6E7A;
 }
 
 /* ============================================================
@@ -100,6 +101,7 @@
   --accent-roomscan: #6CC7D6;
   --accent-workdist: #B39DE8;
   --accent-canvas: #EE8FB8;
+  --accent-finance: #5EC4CF;
 }
 
 [data-theme="dark"] {

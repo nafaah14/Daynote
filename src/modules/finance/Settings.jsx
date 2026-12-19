@@ -1,0 +1,171 @@
+import { useMemo, useState } from 'react';
+import { X, Plus } from 'lucide-react';
+import { Sheet, Button, Field, Input, Select, Textarea } from '../../core/ui/components';
+import { CAT } from './categories';
+import { DEFAULT_RATES, scopeOf, cardName } from './money';
+import { saveSettings, refresh } from './store';
+
+const RATE_CURRENCIES = ['USD', 'GBP', 'EUR', 'INR'];
+
+/**
+ * Rates (general, and per card / bank — each converts differently), the names on your own
+ * accounts (transfers to and from them aren't spending), which bank each card in your SMS
+ * belongs to, and the merchant rules you've made.
+ */
+export default function FinanceSettings({ fin, onClose }) {
+  const s = fin.settings;
+  const seen = useMemo(() => [...new Set(fin.txns.map((t) => t.data.cur).filter((c) => c && c !== 'MVR'))], [fin]);
+  const currencies = [...new Set([...RATE_CURRENCIES, ...seen])];
+  const [rates, setRates] = useState(() => Object.fromEntries(currencies.map((c) => [c, String(s.userRates[c] ?? '')])));
+  const [names, setNames] = useState(s.ownNames.join('\n'));
+  const [notOwn, setNotOwn] = useState(s.notOwn);
+  const [cards, setCards] = useState(s.cards);
+  // Per card / bank: the currencies charged on it (USD always), and your rate for each.
+  const scoped = useMemo(() => {
+    const by = new Map();
+    fin.txns.forEach((t) => {
+      const sc = scopeOf(t.data);
+      if (!sc || !t.data.fx) return;
+      by.set(sc, new Set([...(by.get(sc) || ['USD']), t.data.cur]));
+    });
+    Object.keys(s.rateBy).forEach((sc) => by.set(sc, new Set([...(by.get(sc) || ['USD']), ...Object.keys(s.rateBy[sc])])));
+    return [...by.entries()].map(([sc, curs]) => [sc, [...curs]]).sort(([a], [b]) => a.localeCompare(b));
+  }, [fin, s.rateBy]);
+  const [rateBy, setRateBy] = useState(() => Object.fromEntries(Object.entries(s.rateBy).map(([sc, r]) => [sc, Object.fromEntries(Object.entries(r).map(([c, v]) => [c, String(v)]))])));
+  const [dropRules, setDropRules] = useState([]);
+  const [busy, setBusy] = useState(false);
+
+  const cardNos = useMemo(() => [...new Set(fin.txns.map((t) => t.data.card).filter(Boolean))].sort(), [fin]);
+  const banks = useMemo(() => [...new Set(fin.txns.map((t) => t.data.bank).filter(Boolean))].sort(), [fin]);
+  const learnedNames = fin.learnedNames.filter((n) => !notOwn.includes(n));
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const patch = {
+        rates: Object.fromEntries(Object.entries(rates).map(([k, v]) => [k, Number(v)]).filter(([, v]) => v > 0)),
+        ownNames: names.split('\n').map((n) => n.trim()).filter(Boolean),
+        notOwn,
+        cards: Object.fromEntries(Object.entries(cards).filter(([, b]) => b)),
+        rateBy: Object.fromEntries(Object.entries(rateBy)
+          .map(([sc, r]) => [sc, Object.fromEntries(Object.entries(r).map(([c, v]) => [c, Number(v)]).filter(([, v]) => v > 0))])
+          .filter(([, r]) => Object.keys(r).length)),
+      };
+      saveSettings(fin, patch);
+      const rules = { ...fin.rules };
+      fin.ruleRecs.filter((r) => dropRules.includes(r.id)).forEach((r) => {
+        fin.repo.softDelete(r.id);
+        delete rules[r.data.key];
+      });
+      const settings = { ...s, ...patch, rates: { ...DEFAULT_RATES, ...patch.rates } };
+      await refresh(fin, { settings, rules });
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet open onClose={onClose} title="Finance settings"
+      footer={(
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={save} disabled={busy}>Save</Button>
+        </>
+      )}>
+      <h3 className="fin-set-h">Exchange rates</h3>
+      <p className="fin-help">MVR for 1 unit, for a charge in another currency until the statement shows what the bank took, and for subscriptions. Used when a card or bank below has no rate of its own. Empty = the usual rate (USD 15.42).</p>
+      <div className="fin-rates">
+        {currencies.map((c) => (
+          <Field key={c} label={c}>
+            <Input inputMode="decimal" value={rates[c] ?? ''} placeholder={String(DEFAULT_RATES[c] ?? '')}
+              onChange={(e) => setRates((r) => ({ ...r, [c]: e.target.value }))} />
+          </Field>
+        ))}
+      </div>
+
+      {scoped.length > 0 && (
+        <>
+          <h3 className="fin-set-h">Rates by card or bank</h3>
+          <p className="fin-help">Banks, debit and credit cards each convert differently. Empty = what it was charged last time (shown), else the rate above. Typing the MVR a bank took on a transaction sets these too.</p>
+          {scoped.map(([sc, curs]) => (
+            <div key={sc} className="fin-scope">
+              <span className="fin-scope-name">{cardName(sc, { cards })}</span>
+              <div className="fin-rates">
+                {curs.map((c) => (
+                  <Field key={c} label={c} hint={s.learned[sc]?.[c] ? `Charged last: ${s.learned[sc][c]}` : undefined}>
+                    <Input inputMode="decimal" value={rateBy[sc]?.[c] ?? ''}
+                      placeholder={String(s.learned[sc]?.[c] || rates[c] || DEFAULT_RATES[c] || '')}
+                      onChange={(e) => setRateBy((r) => ({ ...r, [sc]: { ...(r[sc] || {}), [c]: e.target.value } }))} />
+                  </Field>
+                ))}
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+
+      <h3 className="fin-set-h">Your own accounts</h3>
+      <p className="fin-help">Transfers to or from these names are money moved between your accounts — not spending, not income.</p>
+      {learnedNames.length > 0 && (
+        <div className="fin-learned">
+          <span className="fin-help">Found from transfers seen leaving one account and reaching another:</span>
+          <span className="fin-chips">
+            {learnedNames.map((n) => (
+              <span key={n} className="fin-chip">
+                {n}
+                <button type="button" aria-label={`${n} isn't me`} title="Not me" onClick={() => setNotOwn((x) => [...x, n])}><X size={12} /></button>
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
+      <Field label="Also these names" hint="One per line, as banks write them (e.g. with initials).">
+        <Textarea rows={3} value={names} onChange={(e) => setNames(e.target.value)} />
+      </Field>
+      {notOwn.length > 0 && (
+        <div className="fin-learned">
+          <span className="fin-help">Not yours:</span>
+          <span className="fin-chips">
+            {notOwn.map((n) => (
+              <span key={n} className="fin-chip is-off">
+                {n}
+                <button type="button" aria-label={`${n} is me`} title="It's me" onClick={() => setNotOwn((x) => x.filter((y) => y !== n))}><Plus size={12} /></button>
+              </span>
+            ))}
+          </span>
+        </div>
+      )}
+
+      {cardNos.length > 0 && (
+        <>
+          <h3 className="fin-set-h">Cards in your SMS</h3>
+          <p className="fin-help">Which bank each card is from, so an SMS only joins that bank's statement.</p>
+          {cardNos.map((c) => (
+            <Field key={c} label={`Card ··${c}`}>
+              <Select value={cards[c] || ''} onChange={(e) => setCards((x) => ({ ...x, [c]: e.target.value }))}>
+                <option value="">Don't know</option>
+                {[...new Set([...banks, 'MIB', 'BML'])].map((b) => <option key={b} value={b}>{b}</option>)}
+              </Select>
+            </Field>
+          ))}
+        </>
+      )}
+
+      {fin.ruleRecs.length > 0 && (
+        <>
+          <h3 className="fin-set-h">Your merchant rules</h3>
+          <ul className="fin-rules">
+            {fin.ruleRecs.filter((r) => !dropRules.includes(r.id)).map((r) => (
+              <li key={r.id}>
+                <span>{r.title}</span>
+                <span className="fin-help">{CAT[r.data.cat]?.label}</span>
+                <button type="button" aria-label={`Remove rule for ${r.title}`} onClick={() => setDropRules((x) => [...x, r.id])}><X size={14} /></button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Sheet>
+  );
+}
