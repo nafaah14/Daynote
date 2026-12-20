@@ -132,7 +132,9 @@ export function usePhoneSms() {
     reload();
     const onShow = () => { if (document.visibilityState === 'visible') reload(); };
     document.addEventListener('visibilitychange', onShow);
-    return () => document.removeEventListener('visibilitychange', onShow);
+    // A message can arrive while the page is on screen: look again every minute while it is.
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') reload(); }, 60_000);
+    return () => { document.removeEventListener('visibilitychange', onShow); clearInterval(timer); };
   }, [reload]);
   return { messages, reload };
 }
@@ -147,6 +149,8 @@ export function PhoneReview({ fin, messages, reload, onClose, onCheck }) {
   const [done, setDone] = useState(null);
   const [revive, setRevive] = useState(true);
   const [showLog, setShowLog] = useState(false);
+  // Opening always shows what waits now, not what the page saw when it loaded.
+  useEffect(() => { reload(); }, [reload]);
   const rows = useMemo(() => readSmsText(messages.map((m) => m.text).join('\n\n')).rows, [messages]);
   const p = rows.length ? planFor(fin, rows) : null;
   const hasNew = !!p && (p.create.length > 0 || p.update.length > 0 || (revive && p.revive.length > 0));
@@ -301,7 +305,7 @@ export function PhoneHistory() {
               <span className="fin-phone-log-at">{when(e.at)}</span>
             </div>
             {e.text && <p className="fin-phone-log-text">{e.text}</p>}
-            {e.masked && <p className="fin-help is-faint">Digits hidden — dropped messages are never kept in full.</p>}
+            {e.masked && e.text?.includes('•') && <p className="fin-help is-faint">Digits hidden — dropped messages are never kept in full.</p>}
             <p className="fin-help">{why(e)}</p>
           </li>
         );
