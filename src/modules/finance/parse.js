@@ -197,7 +197,7 @@ export function readStatement(text, fileName = '') {
 export function splitMessages(text) {
   return String(text || '')
     .split(/\n\s*\n/)
-    .flatMap((b) => b.split(/(?=\bYour [A-Za-z-]+ TRX\b|\bTransaction from\b)/))
+    .flatMap((b) => b.split(/(?=\bYour [A-Za-z -]+? (?:TRX|PURCHASE) from\b|\bTransaction from\b)/))
     .map((m) => m.replace(/\s+/g, ' ').trim())
     .filter((m) => m.length > 15);
 }
@@ -218,8 +218,8 @@ export function readSms(text) {
 
   let card = null; let amount = null; let cur = null; let party = null; let when = null; let approval = null;
 
-  // "Your E-COMMERCE TRX from ***1234 for 4.99 USD at GOOGLE *GOOGLE*ONE, US on 19.12.26 02:21 …"
-  let m = t.match(/TRX from \**(\d{4}) for ([\d,]+(?:\.\d+)?) ([A-Z]{3}) at (.+?) on (\d{1,2}\.\d{1,2}\.\d{2,4} \d{1,2}:\d{2})/i);
+  // "Your E-COMMERCE TRX (or POS PURCHASE) from ***1234 for 4.99 USD at GOOGLE *GOOGLE*ONE, US on 19.12.26 02:21 …"
+  let m = t.match(/(?:TRX|PURCHASE) from \**(\d{4}) for ([\d,]+(?:\.\d+)?) ([A-Z]{3}) at (.+?) on (\d{1,2}\.\d{1,2}\.\d{2,4} \d{1,2}:\d{2})/i);
   if (m) {
     [, card, amount, cur, party] = m;
     when = dayFirst(m[5]);

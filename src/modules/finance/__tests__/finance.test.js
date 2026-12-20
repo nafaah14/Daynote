@@ -416,3 +416,13 @@ describe('SMS from the phone', () => {
     expect(readSms('<#> BML Internet Banking: Your One Time Password is 123456. It will expire after use or after 20/12/2026 10:16:42 MVT. Do not share your OTP. abcDEF123')).toBeNull();
   });
 });
+
+describe('POS purchase SMS', () => {
+  const pos = (amt, code) => `Your POS PURCHASE from ***1234 for ${amt} MVR at SHOP EXAMPLE, MV on 20.12.26 16:54 was processed successfully. Approval Code: ${code}`;
+  it('reads it like an e-commerce one', () => {
+    expect(readSms(pos('36.00', '111111'))).toMatchObject({ date: '2026-12-20', time: '16:54', mvr: 36, cur: 'MVR', party: 'SHOP EXAMPLE', card: '1234', approval: '111111' });
+  });
+  it('splits two pasted on one line', () => {
+    expect(readSmsText(`${pos('36.00', '111111')} ${pos('12.50', '222222')}`).rows).toHaveLength(2);
+  });
+});
