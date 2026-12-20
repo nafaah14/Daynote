@@ -40,7 +40,13 @@ export function PhoneSetup() {
   const [error, setError] = useState(null);
   const url = `${window.location.origin}${PHONE_SMS_URL}`;
 
-  useEffect(() => { phoneKeyInfo().then(setInfo, (e) => setError(e.message)); }, []);
+  useEffect(() => {
+    const load = () => phoneKeyInfo().then(setInfo, (e) => setError(e.message));
+    load();
+    const onShow = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
+  }, []);
 
   const make = async () => {
     setError(null);
@@ -73,6 +79,7 @@ export function PhoneSetup() {
         <>
           <p className="fin-help">
             On since {dayLabel(info.createdAt.slice(0, 10))} · {info.lastUsedAt ? `last message ${ago(info.lastUsedAt)}` : 'nothing received yet'}
+            {info.lastResult && <><br />Last message: {info.lastResult}</>}
           </p>
           {confirm ? (
             <div className="fin-actions">

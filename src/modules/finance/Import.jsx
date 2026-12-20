@@ -61,7 +61,13 @@ export default function ImportPage() {
   const [phoneIds, setPhoneIds] = useState([]);
   const [setup, setSetup] = useState(false);
   const loadPhone = () => waitingPhoneSms().then(setPhone, () => {});
-  useEffect(() => { loadPhone(); }, []);
+  useEffect(() => {
+    loadPhone();
+    // Messages arrive while the page is open in the background: look again on coming back.
+    const onShow = () => { if (document.visibilityState === 'visible') loadPhone(); };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
+  }, []);
   const phoneWaiting = phone.filter((m) => !phoneIds.includes(m.id));
 
   const reviewPhone = () => {

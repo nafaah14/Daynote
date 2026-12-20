@@ -38,9 +38,16 @@ async function bodyOf(c) {
       return { text: String(j.text ?? j.message ?? j.body ?? ''), from: j.from ?? j.sender ?? null };
     } catch { /* fall through: treat it as the text */ }
   }
-  if (type.includes('form')) {
+  // A form with a text / message field; otherwise the body is the message, whatever the
+  // content type says (MacroDroid's default is a form type around plain text).
+  if (/^[\w.-]+=/.test(raw)) {
     const f = new URLSearchParams(raw);
-    return { text: f.get('text') || f.get('message') || '', from: f.get('from') };
+    const text = f.get('text') || f.get('message') || f.get('body');
+    if (text) return { text, from: f.get('from') };
+  }
+  // The whole body URL-encoded ("Transaction+from+4699…").
+  if (type.includes('form') && !/\s/.test(raw) && /[+%]/.test(raw)) {
+    try { return { text: decodeURIComponent(raw.replace(/\+/g, ' ')), from: null }; } catch { /* keep it as sent */ }
   }
   return { text: raw, from: null };
 }
@@ -57,23 +64,39 @@ export function registerPhoneSms(app, needUser) {
     const { text, from } = await bodyOf(c);
     const t = String(text || '').replace(/\s+/g, ' ').trim();
     const now = nowIso();
-    await db.prepare('UPDATE phone_keys SET last_used_at = ? WHERE user_id = ?').bind(now, uid).run();
-    if (!t) return c.json({ kept: false, reason: 'No text.' });
-    if (t.length > MAX_TEXT) return c.json({ kept: false, reason: 'Too long for a transaction SMS.' });
+    // What happened, kept on the key for the phone setup panel (never the text itself).
+    const note = (result) => db.prepare('UPDATE phone_keys SET last_used_at = ?, last_result = ? WHERE user_id = ?')
+      .bind(now, result, uid).run();
+    if (!t) {
+      await note(`empty — the request had no message text (content type ${(c.req.header('content-type') || 'none').slice(0, 60)})`);
+      return c.json({ kept: false, reason: 'No text.' });
+    }
+    if (t.length > MAX_TEXT) {
+      await note('too long for a transaction SMS');
+      return c.json({ kept: false, reason: 'Too long for a transaction SMS.' });
+    }
     // The same reader Import uses: not a transaction (OTP, decline, anything else) → dropped.
-    if (!readSms(t)) return c.json({ kept: false, reason: 'Not a transaction — not kept.' });
+    if (!readSms(t)) {
+      await note(`not read as a transaction (${t.length} characters) — dropped`);
+      return c.json({ kept: false, reason: 'Not a transaction — not kept.' });
+    }
 
     const hour = new Date(Date.now() - 3600e3).toISOString();
     const recent = await db.prepare('SELECT COUNT(*) AS n FROM phone_sms WHERE user_id = ? AND received_at > ?').bind(uid, hour).first();
-    if ((recent?.n ?? 0) >= MAX_PER_HOUR) return c.json({ error: 'Too many messages this hour.' }, 429);
+    if ((recent?.n ?? 0) >= MAX_PER_HOUR) {
+      await note('refused — too many this hour');
+      return c.json({ error: 'Too many messages this hour.' }, 429);
+    }
 
     const id = await sha256(t);
     const res = await db.prepare(
       'INSERT OR IGNORE INTO phone_sms (user_id, id, body, sender, received_at) VALUES (?, ?, ?, ?, ?)',
     ).bind(uid, id, t, from ? String(from).slice(0, 40) : null, now).run();
+    const duplicate = !res.meta?.changes;
+    await note(duplicate ? 'a repeat — already received' : 'kept for review');
     await db.prepare('DELETE FROM phone_sms WHERE user_id = ? AND taken_at IS NOT NULL AND taken_at < ?')
       .bind(uid, new Date(Date.now() - KEEP_DAYS * 864e5).toISOString()).run();
-    return c.json({ kept: true, duplicate: !res.meta?.changes });
+    return c.json({ kept: true, duplicate });
   });
 
   app.get('/finance/sms', needUser, async (c) => {
@@ -98,8 +121,8 @@ export function registerPhoneSms(app, needUser) {
 
   app.get('/finance/phone-key', needUser, async (c) => {
     const u = c.get('user');
-    const row = await c.env.DB.prepare('SELECT created_at, last_used_at FROM phone_keys WHERE user_id = ?').bind(u.uid).first();
-    return c.json({ key: row ? { createdAt: row.created_at, lastUsedAt: row.last_used_at } : null });
+    const row = await c.env.DB.prepare('SELECT created_at, last_used_at, last_result FROM phone_keys WHERE user_id = ?').bind(u.uid).first();
+    return c.json({ key: row ? { createdAt: row.created_at, lastUsedAt: row.last_used_at, lastResult: row.last_result } : null });
   });
 
   app.post('/finance/phone-key', needUser, async (c) => {
@@ -107,7 +130,7 @@ export function registerPhoneSms(app, needUser) {
     const key = newKey();
     await c.env.DB.prepare(
       `INSERT INTO phone_keys (user_id, key_hash, created_at, last_used_at) VALUES (?, ?, ?, NULL)
-       ON CONFLICT (user_id) DO UPDATE SET key_hash = excluded.key_hash, created_at = excluded.created_at, last_used_at = NULL`,
+       ON CONFLICT (user_id) DO UPDATE SET key_hash = excluded.key_hash, created_at = excluded.created_at, last_used_at = NULL, last_result = NULL`,
     ).bind(u.uid, await sha256(key), nowIso()).run();
     return c.json({ key });
   });
