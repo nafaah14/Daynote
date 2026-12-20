@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Smartphone, Copy, Check, KeyRound, CheckCircle2, Link2 } from 'lucide-react';
+import { Smartphone, Copy, Check, KeyRound, CheckCircle2, Link2, History, ArrowLeft } from 'lucide-react';
 import { Card, Button, Sheet } from '../../core/ui/components';
 import {
-  PHONE_SMS_URL, phoneKeyInfo, makePhoneKey, removePhoneKey, waitingPhoneSms, markPhoneSmsTaken,
+  PHONE_SMS_URL, phoneKeyInfo, makePhoneKey, removePhoneKey, waitingPhoneSms, markPhoneSmsTaken, phoneSmsLog,
 } from '../../core/phoneSms';
 import { readSmsText } from './parse';
 import { plan as planFor, applyPlan } from './store';
@@ -44,7 +44,8 @@ export function PhoneSetup() {
   const [key, setKey] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [error, setError] = useState(null);
-  const url = `${window.location.origin}${PHONE_SMS_URL}`;
+  const [history, setHistory] = useState(false);
+  const url =`${window.location.origin}${PHONE_SMS_URL}`;
 
   useEffect(() => {
     const load = () => phoneKeyInfo().then(setInfo, (e) => setError(e.message));
@@ -96,12 +97,14 @@ export function PhoneSetup() {
             </div>
           ) : (
             <div className="fin-actions">
-              <Button size="sm" variant="outline" onClick={() => setConfirm('new')}>New key</Button>
+              <Button size="sm" variant="outline" onClick={() => setHistory(true)}><History size={14} /> History</Button>
+              <Button size="sm" onClick={() => setConfirm('new')}>New key</Button>
               <Button size="sm" onClick={() => setConfirm('off')}>Turn off</Button>
             </div>
           )}
         </>
       )}
+      {history && <PhoneHistorySheet onClose={() => setHistory(false)} />}
 
       {key && (
         <div className="fin-phone-key">
@@ -143,6 +146,7 @@ export function PhoneReview({ fin, messages, reload, onClose, onCheck }) {
   const [error, setError] = useState(null);
   const [done, setDone] = useState(null);
   const [revive, setRevive] = useState(true);
+  const [showLog, setShowLog] = useState(false);
   const rows = useMemo(() => readSmsText(messages.map((m) => m.text).join('\n\n')).rows, [messages]);
   const p = rows.length ? planFor(fin, rows) : null;
   const hasNew = !!p && (p.create.length > 0 || p.update.length > 0 || (revive && p.revive.length > 0));
@@ -178,8 +182,19 @@ export function PhoneReview({ fin, messages, reload, onClose, onCheck }) {
     </>
   ) : <Button variant="primary" onClick={onClose}>Close</Button>;
 
+  if (showLog) {
+    return (
+      <Sheet open onClose={onClose} title="Messages from your phone"
+        footer={<Button variant="primary" onClick={() => setShowLog(false)}><ArrowLeft size={15} /> Back to review</Button>}>
+        <p className="fin-help">Everything your phone sent in the last 30 days, newest first.</p>
+        <PhoneHistory />
+      </Sheet>
+    );
+  }
+
   return (
-    <Sheet open onClose={onClose} title="From your phone" footer={footer}>
+    <Sheet open onClose={onClose} title="From your phone" footer={footer}
+      headerActions={<Button size="sm" onClick={() => setShowLog(true)}><History size={14} /> History</Button>}>
       {done ? (
         <p className="fin-phone-done">
           <CheckCircle2 size={17} />
@@ -238,6 +253,68 @@ export function PhoneReview({ fin, messages, reload, onClose, onCheck }) {
         </div>
       )}
       {error && <p className="fin-help fin-phone-error">{error}</p>}
+    </Sheet>
+  );
+}
+
+const RESULT = {
+  kept: { label: 'Kept', tone: 'is-in' },
+  repeat: { label: 'Repeat', tone: 'is-muted' },
+  empty: { label: 'Empty', tone: 'is-out' },
+  not_transaction: { label: 'Dropped', tone: 'is-out' },
+  too_long: { label: 'Too long', tone: 'is-out' },
+  limited: { label: 'Refused', tone: 'is-out' },
+};
+
+const when = (iso) => new Date(iso).toLocaleString('en-GB', {
+  weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false,
+});
+
+function why(e) {
+  switch (e.result) {
+    case 'kept': return e.reviewedAt ? `Reviewed ${when(e.reviewedAt)}` : 'Waiting for review under From phone';
+    case 'repeat': return e.firstAt ? `Same text as one received ${when(e.firstAt)} — not added again` : 'Same text as an earlier one — not added again';
+    case 'empty': return `No message text arrived (content type ${e.contentType || 'none'}). In the automation, the body should be the SMS / notification text from the magic text list.`;
+    case 'not_transaction': return `Not read as a transaction (${e.length} characters), so not kept. If this is a payment, send the wording to have Finance learn it.`;
+    case 'too_long': return `Too long for a transaction SMS (${e.length} characters).`;
+    case 'limited': return 'Refused: more than 120 in an hour.';
+    default: return e.result;
+  }
+}
+
+/** Every message the phone sent in the last 30 days and what happened to it. */
+export function PhoneHistory() {
+  const [log, setLog] = useState(undefined);
+  const [error, setError] = useState(null);
+  useEffect(() => { phoneSmsLog().then(setLog, (e) => setError(e.message)); }, []);
+  if (error) return <p className="fin-help fin-phone-error">{error}</p>;
+  if (log === undefined) return <p className="fin-help is-faint">Loading…</p>;
+  if (!log.length) return <p className="fin-help">Nothing received yet. When the phone sends a message it shows here, with what happened to it.</p>;
+  return (
+    <ul className="fin-phone-log">
+      {log.map((e, i) => {
+        const r = RESULT[e.result] || { label: e.result, tone: 'is-muted' };
+        return (
+          <li key={i}>
+            <div className="fin-phone-log-head">
+              <span className={`fin-phone-chip ${r.tone}`}>{r.label}</span>
+              <span className="fin-phone-log-at">{when(e.at)}</span>
+            </div>
+            {e.text && <p className="fin-phone-log-text">{e.text}</p>}
+            {e.masked && <p className="fin-help is-faint">Digits hidden — dropped messages are never kept in full.</p>}
+            <p className="fin-help">{why(e)}</p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function PhoneHistorySheet({ onClose }) {
+  return (
+    <Sheet open onClose={onClose} title="Messages from your phone" footer={<Button variant="primary" onClick={onClose}>Close</Button>}>
+      <p className="fin-help">The last 30 days, newest first.</p>
+      <PhoneHistory />
     </Sheet>
   );
 }

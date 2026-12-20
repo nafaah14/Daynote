@@ -7,6 +7,7 @@
  *   POST   /api/finance/sms            the phone: header X-Daybook-Key, body JSON {text, from?} or plain text
  *   GET    /api/finance/sms            waiting messages (signed in)
  *   POST   /api/finance/sms/taken      {ids} reviewed — added or set aside
+ *   GET    /api/finance/sms/log        History: every message sent and what happened (dropped ones digit-masked)
  *   GET    /api/finance/phone-key      is there a key, when it was made and last used
  *   POST   /api/finance/phone-key      a new key (replaces the old one), shown once
  *   DELETE /api/finance/phone-key      turn it off
@@ -64,27 +65,37 @@ export function registerPhoneSms(app, needUser) {
     const { text, from } = await bodyOf(c);
     const t = String(text || '').replace(/\s+/g, ' ').trim();
     const now = nowIso();
-    // What happened, kept on the key for the phone setup panel (never the text itself).
-    const note = (result) => db.prepare('UPDATE phone_keys SET last_used_at = ?, last_result = ? WHERE user_id = ?')
-      .bind(now, result, uid).run();
+    const type = (c.req.header('content-type') || 'none').slice(0, 60);
+    const old = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
+    /**
+     * What happened: on the key for the setup panel, and a History row. A dropped message's text
+     * is kept only with every digit hidden — the wording shows, an OTP never does.
+     */
+    const note = (summary, result, { smsId = null, masked = null } = {}) => db.batch([
+      db.prepare('UPDATE phone_keys SET last_used_at = ?, last_result = ? WHERE user_id = ?').bind(now, summary, uid),
+      db.prepare('INSERT INTO phone_log (user_id, at, result, sms_id, masked, content_type, length) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(uid, now, result, smsId, masked, type, t.length),
+      db.prepare('DELETE FROM phone_log WHERE user_id = ? AND at < ?').bind(uid, old),
+    ]);
+    const hide = () => t.replace(/\d/g, '•').slice(0, 400);
     if (!t) {
-      await note(`empty — the request had no message text (content type ${(c.req.header('content-type') || 'none').slice(0, 60)})`);
+      await note(`empty — the request had no message text (content type ${type})`, 'empty');
       return c.json({ kept: false, reason: 'No text.' });
     }
     if (t.length > MAX_TEXT) {
-      await note('too long for a transaction SMS');
+      await note('too long for a transaction SMS', 'too_long', { masked: hide() });
       return c.json({ kept: false, reason: 'Too long for a transaction SMS.' });
     }
     // The same reader Import uses: not a transaction (OTP, decline, anything else) → dropped.
     if (!readSms(t)) {
-      await note(`not read as a transaction (${t.length} characters) — dropped`);
+      await note(`not read as a transaction (${t.length} characters) — dropped`, 'not_transaction', { masked: hide() });
       return c.json({ kept: false, reason: 'Not a transaction — not kept.' });
     }
 
     const hour = new Date(Date.now() - 3600e3).toISOString();
     const recent = await db.prepare('SELECT COUNT(*) AS n FROM phone_sms WHERE user_id = ? AND received_at > ?').bind(uid, hour).first();
     if ((recent?.n ?? 0) >= MAX_PER_HOUR) {
-      await note('refused — too many this hour');
+      await note('refused — too many this hour', 'limited', { masked: hide() });
       return c.json({ error: 'Too many messages this hour.' }, 429);
     }
 
@@ -93,9 +104,8 @@ export function registerPhoneSms(app, needUser) {
       'INSERT OR IGNORE INTO phone_sms (user_id, id, body, sender, received_at) VALUES (?, ?, ?, ?, ?)',
     ).bind(uid, id, t, from ? String(from).slice(0, 40) : null, now).run();
     const duplicate = !res.meta?.changes;
-    await note(duplicate ? 'a repeat — already received' : 'kept for review');
-    await db.prepare('DELETE FROM phone_sms WHERE user_id = ? AND taken_at IS NOT NULL AND taken_at < ?')
-      .bind(uid, new Date(Date.now() - KEEP_DAYS * 864e5).toISOString()).run();
+    await note(duplicate ? 'a repeat — already received' : 'kept for review', duplicate ? 'repeat' : 'kept', { smsId: id });
+    await db.prepare('DELETE FROM phone_sms WHERE user_id = ? AND taken_at IS NOT NULL AND taken_at < ?').bind(uid, old).run();
     return c.json({ kept: true, duplicate });
   });
 
@@ -105,6 +115,23 @@ export function registerPhoneSms(app, needUser) {
       'SELECT id, body, sender, received_at FROM phone_sms WHERE user_id = ? AND taken_at IS NULL ORDER BY received_at LIMIT 500',
     ).bind(u.uid).all();
     return c.json({ messages: results.map((r) => ({ id: r.id, text: r.body, from: r.sender, receivedAt: r.received_at })) });
+  });
+
+  /** History: the last 30 days, newest first, with the text of kept ones and whether they were reviewed. */
+  app.get('/finance/sms/log', needUser, async (c) => {
+    const u = c.get('user');
+    const { results } = await c.env.DB.prepare(
+      `SELECT l.at, l.result, l.masked, l.content_type, l.length, s.body, s.received_at, s.taken_at
+         FROM phone_log l LEFT JOIN phone_sms s ON s.user_id = l.user_id AND s.id = l.sms_id
+        WHERE l.user_id = ? ORDER BY l.at DESC LIMIT 300`,
+    ).bind(u.uid).all();
+    return c.json({
+      log: results.map((r) => ({
+        at: r.at, result: r.result, text: r.body ?? r.masked ?? null, masked: !r.body && !!r.masked,
+        contentType: r.content_type, length: r.length,
+        firstAt: r.received_at, reviewedAt: r.taken_at,
+      })),
+    });
   });
 
   app.post('/finance/sms/taken', needUser, async (c) => {

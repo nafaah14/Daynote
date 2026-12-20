@@ -189,6 +189,15 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-phone-review { display: grid; gap: var(--sp-3); }
 .fin-phone-done { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--in); font-weight: 600; font-size: 14px; }
 @media (max-width: 640px) { .fin-phone-btn-label { display: none; } }
+.fin-phone-log { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; gap: var(--sp-2); }
+.fin-phone-log li { display: grid; gap: 6px; padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r); background: var(--card); }
+.fin-phone-log-head { display: flex; align-items: center; gap: var(--sp-2); }
+.fin-phone-log-at { margin-left: auto; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fin-phone-log-text { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--paper); font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.fin-phone-chip { padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; }
+.fin-phone-chip.is-in { color: var(--in); background: var(--in-soft); }
+.fin-phone-chip.is-out { color: var(--out); background: var(--out-soft); }
+.fin-phone-chip.is-muted { color: var(--muted); background: var(--hover); }
 @media (max-width: 520px) {
   .fin-phone-line { grid-template-columns: minmax(0, 1fr) auto; }
   .fin-phone-label { grid-column: 1 / -1; }

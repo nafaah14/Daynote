@@ -12,7 +12,10 @@ export const waitingPhoneSms = async () => (await api(PHONE_SMS_URL)).messages;
 /** Reviewed: added to Finance or set aside. */
 export const markPhoneSmsTaken = (ids) => api(`${PHONE_SMS_URL}/taken`, { method: 'POST', body: { ids } });
 
-/** { createdAt, lastUsedAt } or null. */
+/** [{ at, result, text, masked, contentType, length, firstAt, reviewedAt }] — newest first, 30 days. */
+export const phoneSmsLog = async () => (await api(`${PHONE_SMS_URL}/log`)).log;
+
+/** { createdAt, lastUsedAt, lastResult } or null. */
 export const phoneKeyInfo = async () => (await api('/api/finance/phone-key')).key;
 
 /** A new key (the old one stops working). Returned once — the server keeps only its hash. */
