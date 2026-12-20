@@ -185,6 +185,10 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-phone-label { font-size: 12.5px; color: var(--muted); }
 .fin-phone-code { min-width: 0; padding: 6px 8px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--paper); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; color: var(--ink); }
 .fin-phone-error { color: var(--out); }
+.fin-phone-count { min-width: 20px; height: 20px; padding: 0 6px; margin-left: 2px; border-radius: 999px; display: inline-grid; place-items: center; background: var(--card); color: var(--accent-finance); font-size: 12px; font-weight: 700; line-height: 1; }
+.fin-phone-review { display: grid; gap: var(--sp-3); }
+.fin-phone-done { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--in); font-weight: 600; font-size: 14px; }
+@media (max-width: 640px) { .fin-phone-btn-label { display: none; } }
 @media (max-width: 520px) {
   .fin-phone-line { grid-template-columns: minmax(0, 1fr) auto; }
   .fin-phone-label { grid-column: 1 / -1; }

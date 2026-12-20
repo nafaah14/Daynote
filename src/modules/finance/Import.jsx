@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, FileSpreadsheet, MessageSquareText, Upload, CheckCircle2, AlertTriangle, Link2, History, RotateCcw, Undo2, Smartphone } from 'lucide-react';
 import { Card, Button, Textarea } from '../../core/ui/components';
@@ -10,8 +10,7 @@ import { CatBadge } from './ui';
 import { shortDay } from './money';
 import { useBackTo } from '../../core/backTo';
 import { toCheck } from './review';
-import { waitingPhoneSms, markPhoneSmsTaken } from '../../core/phoneSms';
-import { PhoneSetup } from './Phone';
+import { PhoneSetup, PhoneReview, usePhoneSms } from './Phone';
 
 /**
  * A file's text, whatever the phone thinks it is: UTF-8 or UTF-16 (BOM), refusing what isn't
@@ -56,27 +55,10 @@ export default function ImportPage() {
   const [drag, setDrag] = useState(false);
   const [revive, setRevive] = useState(true);
   const [confirmUndo, setConfirmUndo] = useState(null);
-  // SMS the phone sent (functions/_lib/phoneSms.js): waiting, and the ones in this review.
-  const [phone, setPhone] = useState([]);
-  const [phoneIds, setPhoneIds] = useState([]);
+  // SMS the phone sent (functions/_lib/phoneSms.js): reviewed in their own sheet.
+  const phone = usePhoneSms();
+  const [phoneOpen, setPhoneOpen] = useState(false);
   const [setup, setSetup] = useState(false);
-  const loadPhone = () => waitingPhoneSms().then(setPhone, () => {});
-  useEffect(() => {
-    loadPhone();
-    // Messages arrive while the page is open in the background: look again on coming back.
-    const onShow = () => { if (document.visibilityState === 'visible') loadPhone(); };
-    document.addEventListener('visibilitychange', onShow);
-    return () => document.removeEventListener('visibilitychange', onShow);
-  }, []);
-  const phoneWaiting = phone.filter((m) => !phoneIds.includes(m.id));
-
-  const reviewPhone = () => {
-    readSms(phoneWaiting.map((m) => m.text).join('\n\n'));
-    setPhoneIds((x) => [...x, ...phoneWaiting.map((m) => m.id)]);
-  };
-  const setAsidePhone = async () => {
-    try { await markPhoneSmsTaken(phoneWaiting.map((m) => m.id)); loadPhone(); } catch (e) { setErrors((x) => [...x, e.message]); }
-  };
 
   const addStatements = async (files) => {
     const errs = [];
@@ -113,9 +95,7 @@ export default function ImportPage() {
   const add = async () => {
     setBusy(true);
     try {
-      if (hasNew) await applyPlan(fin, p, { files: read.files, sms: read.sms, revive });
-      // The phone's messages are done with either way — added, joined or already there.
-      if (phoneIds.length) { await markPhoneSmsTaken(phoneIds); setPhoneIds([]); loadPhone(); }
+      await applyPlan(fin, p, { files: read.files, sms: read.sms, revive });
       setDone({ added: p.create.length, merged: p.merged, dup: p.dup, revived: revive ? p.revive.length : 0 });
       setRows([]);
       setRead({ files: [], sms: 0, smsSkipped: 0 });
@@ -128,7 +108,7 @@ export default function ImportPage() {
   };
 
   const clear = () => {
-    setRows([]); setRead({ files: [], sms: 0, smsSkipped: 0 }); setErrors([]); setPhoneIds([]);
+    setRows([]); setRead({ files: [], sms: 0, smsSkipped: 0 }); setErrors([]);
   };
 
   return (
@@ -141,15 +121,14 @@ export default function ImportPage() {
         </div>
       </div>
 
-      {phoneWaiting.length > 0 && (
+      {phone.messages.length > 0 && (
         <Card className="fin-card fin-phone">
           <h2 className="fin-card-title"><Smartphone size={16} /> From your phone</h2>
           <p className="fin-help">
-            {phoneWaiting.length} transaction {phoneWaiting.length === 1 ? 'SMS' : 'messages'} since {dayLabel(phoneWaiting[0].receivedAt.slice(0, 10))}, waiting for review.
+            {phone.messages.length} transaction {phone.messages.length === 1 ? 'SMS' : 'messages'} since {dayLabel(phone.messages[0].receivedAt.slice(0, 10))}, waiting for review.
           </p>
           <div className="fin-actions">
-            <Button variant="primary" onClick={reviewPhone}>Review</Button>
-            <Button onClick={setAsidePhone}>Set aside</Button>
+            <Button variant="primary" onClick={() => setPhoneOpen(true)}>Review</Button>
           </div>
         </Card>
       )}
@@ -190,6 +169,10 @@ export default function ImportPage() {
       </div>
 
       {setup && <PhoneSetup />}
+      {phoneOpen && (
+        <PhoneReview fin={fin} messages={phone.messages} reload={phone.reload}
+          onClose={() => setPhoneOpen(false)} onCheck={() => nav('/finance?tab=review')} />
+      )}
 
       {errors.length > 0 && (
         <Card className="fin-card fin-errors">
@@ -269,8 +252,8 @@ export default function ImportPage() {
 
           <div className="fin-actions is-end">
             <Button onClick={clear}>Discard</Button>
-            <Button variant="primary" onClick={add} disabled={busy || (!hasNew && !phoneIds.length)}>
-              {hasNew ? 'Add to Finance' : phoneIds.length ? 'Nothing new — clear from phone list' : 'Nothing new'}
+            <Button variant="primary" onClick={add} disabled={busy || !hasNew}>
+              {hasNew ? 'Add to Finance' : 'Nothing new'}
             </Button>
           </div>
         </Card>

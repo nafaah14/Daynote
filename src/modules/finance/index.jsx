@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { PieChart, Upload, Settings2 } from 'lucide-react';
+import { PieChart, Upload, Settings2, Smartphone } from 'lucide-react';
 import { Button } from '../../core/ui/components';
 import Overview from './Overview';
 import Transactions from './Transactions';
@@ -8,6 +8,7 @@ import Subscriptions from './Subscriptions';
 import ImportPage from './Import';
 import FinanceSettings from './Settings';
 import ToCheck from './ToCheck';
+import { PhoneReview, usePhoneSms } from './Phone';
 import { useFinance, TXN, refresh, saveSettings, resetDecisions } from './store';
 import { thisMonth } from './money';
 import { MonthBar } from './ui';
@@ -39,6 +40,9 @@ function FinanceScreen() {
   const [params, setParams] = useSearchParams();
   const loc = useLocation();
   const [settings, setSettings] = useState(false);
+  // Transaction SMS from the phone: the header button shows how many wait, and opens their review.
+  const phone = usePhoneSms();
+  const [phoneOpen, setPhoneOpen] = useState(false);
   // To check isn't one of the tabs: it opens from the Summary or after an import.
   const tab = params.get('tab') === 'review' || TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview';
   const month = /^\d{4}(-\d{2})?$/.test(params.get('m') || '') ? params.get('m') : thisMonth();
@@ -95,6 +99,12 @@ function FinanceScreen() {
           <p className="page-sub">Your spending from bank statements and SMS, and what you pay for every month.</p>
         </div>
         <div className="fin-head-actions">
+          <Button variant={phone.messages.length ? 'primary' : 'outline'}
+            aria-label={`From your phone${phone.messages.length ? `, ${phone.messages.length} waiting` : ''}`}
+            title="Transaction SMS from your phone" onClick={() => setPhoneOpen(true)}>
+            <Smartphone size={15} /><span className="fin-phone-btn-label">From phone</span>
+            {phone.messages.length > 0 && <span className="fin-phone-count">{phone.messages.length}</span>}
+          </Button>
           <Button variant="outline" onClick={() => nav('/finance/import')}><Upload size={15} /> Import</Button>
           <Button aria-label="Finance settings" title="Finance settings" onClick={() => setSettings(true)}><Settings2 size={17} /></Button>
         </div>
@@ -120,6 +130,10 @@ function FinanceScreen() {
       {tab === 'subscriptions' && <Subscriptions fin={fin} />}
 
       {settings && <FinanceSettings fin={fin} onClose={() => setSettings(false)} />}
+      {phoneOpen && (
+        <PhoneReview fin={fin} messages={phone.messages} reload={phone.reload}
+          onClose={() => setPhoneOpen(false)} onCheck={() => { setPhoneOpen(false); set({ tab: 'review' }, false); }} />
+      )}
     </div>
   );
 }

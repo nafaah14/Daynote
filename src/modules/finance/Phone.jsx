@@ -1,8 +1,14 @@
-import { useEffect, useState } from 'react';
-import { Smartphone, Copy, Check, KeyRound } from 'lucide-react';
-import { Card, Button } from '../../core/ui/components';
-import { PHONE_SMS_URL, phoneKeyInfo, makePhoneKey, removePhoneKey } from '../../core/phoneSms';
-import { dayLabel } from './money';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Smartphone, Copy, Check, KeyRound, CheckCircle2, Link2 } from 'lucide-react';
+import { Card, Button, Sheet } from '../../core/ui/components';
+import {
+  PHONE_SMS_URL, phoneKeyInfo, makePhoneKey, removePhoneKey, waitingPhoneSms, markPhoneSmsTaken,
+} from '../../core/phoneSms';
+import { readSmsText } from './parse';
+import { plan as planFor, applyPlan } from './store';
+import { CAT } from './categories';
+import { CatBadge } from './ui';
+import { dayLabel, fmt, shortDay } from './money';
 
 /** "2 h ago" / "3 days ago" / a day. */
 function ago(iso) {
@@ -112,5 +118,126 @@ export function PhoneSetup() {
       )}
       {error && <p className="fin-help fin-phone-error">{error}</p>}
     </Card>
+  );
+}
+
+/** Messages the phone sent that wait for review; looked at again when the app comes back into view. */
+export function usePhoneSms() {
+  const [messages, setMessages] = useState([]);
+  const reload = useCallback(() => waitingPhoneSms().then(setMessages, () => {}), []);
+  useEffect(() => {
+    reload();
+    const onShow = () => { if (document.visibilityState === 'visible') reload(); };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
+  }, [reload]);
+  return { messages, reload };
+}
+
+/**
+ * The phone's waiting messages, read and matched like an import (new / joined to a statement
+ * row / already there), then added in one go or set aside. Either way they leave the list.
+ */
+export function PhoneReview({ fin, messages, reload, onClose, onCheck }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState(null);
+  const [revive, setRevive] = useState(true);
+  const rows = useMemo(() => readSmsText(messages.map((m) => m.text).join('\n\n')).rows, [messages]);
+  const p = rows.length ? planFor(fin, rows) : null;
+  const hasNew = !!p && (p.create.length > 0 || p.update.length > 0 || (revive && p.revive.length > 0));
+  const ids = messages.map((m) => m.id);
+
+  const finish = async (add) => {
+    setBusy(true); setError(null);
+    try {
+      if (add && hasNew) await applyPlan(fin, p, { files: [], sms: rows.length, revive });
+      await markPhoneSmsTaken(ids);
+      setDone(add
+        ? { added: p?.create.length ?? 0, merged: p?.merged ?? 0, dup: p?.dup ?? 0, revived: revive ? (p?.revive.length ?? 0) : 0 }
+        : { aside: ids.length });
+      reload();
+    } catch (e) {
+      setError(e.message || 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const footer = done ? (
+    <>
+      {onCheck && done.added > 0 && <Button variant="outline" onClick={onCheck}>Check what was added</Button>}
+      <Button variant="primary" onClick={onClose}>Close</Button>
+    </>
+  ) : messages.length ? (
+    <>
+      <Button disabled={busy} onClick={() => finish(false)}>Set aside</Button>
+      <Button variant="primary" disabled={busy} onClick={() => finish(true)}>
+        {hasNew ? 'Add to Finance' : 'Nothing new — clear'}
+      </Button>
+    </>
+  ) : <Button variant="primary" onClick={onClose}>Close</Button>;
+
+  return (
+    <Sheet open onClose={onClose} title="From your phone" footer={footer}>
+      {done ? (
+        <p className="fin-phone-done">
+          <CheckCircle2 size={17} />
+          {done.aside != null
+            ? `Set aside ${done.aside} — nothing added.`
+            : `Added ${done.added}${done.revived ? ` · brought back ${done.revived}` : ''} · joined ${done.merged} to statement rows · ${done.dup} already there.`}
+        </p>
+      ) : !messages.length ? (
+        <p className="fin-help">Nothing waiting. Transaction SMS your phone sends show here for review.</p>
+      ) : (
+        <div className="fin-phone-review">
+          <p className="fin-help">
+            {messages.length} {messages.length === 1 ? 'message' : 'messages'} since {dayLabel(messages[0].receivedAt.slice(0, 10))}.
+            Anything already in Finance — from an earlier SMS or a statement — is skipped.
+          </p>
+          {p && (
+            <div className="fin-review-counts">
+              <span><strong>{p.create.length}</strong> new</span>
+              <span><strong>{p.merged}</strong> joined to a statement row</span>
+              <span><strong>{p.dup}</strong> already there</span>
+              {p.revive.length > 0 && <span><strong>{p.revive.length}</strong> you deleted before</span>}
+            </div>
+          )}
+          {p?.revive.length > 0 && (
+            <label className="fin-half fin-revive">
+              <input type="checkbox" checked={revive} onChange={(e) => setRevive(e.target.checked)} />
+              <span className="fin-half-name">Bring back the {p.revive.length} you deleted<small>Leave unticked if you deleted them on purpose.</small></span>
+            </label>
+          )}
+          {p?.create.length > 0 && (
+            <ul className="fin-review-list">
+              {p.create.map((c, i) => (
+                <li key={i}>
+                  <CatBadge id={c.data.ownAuto ? 'own' : c.data.cat} size="sm" />
+                  <span className="fin-review-name">{c.title}<small>{CAT[c.data.ownAuto ? 'own' : c.data.cat]?.label} · {shortDay(c.data.date)}{c.data.time ? ` ${c.data.time}` : ''} · {c.data.account}</small></span>
+                  <span className={`fin-amt ${c.data.dir === 'in' ? 'is-in' : 'is-out'}`}>
+                    {c.data.dir === 'in' ? '+' : '−'}{c.data.mvr != null ? fmt(c.data.mvr) : `${c.data.cur} ${fmt(c.data.fx)}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {p?.notes.length > 0 && (
+            <ul className="fin-review-list">
+              {p.notes.map((n, i) => (
+                <li key={i}>
+                  <Link2 size={14} />
+                  <span className="fin-review-name">{n.into.title}<small>SMS {n.row.cur} {fmt(n.row.fx ?? n.row.mvr)} {shortDay(n.row.date)} → joins the statement row</small></span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {rows.length < messages.length && (
+            <p className="fin-help is-faint">{messages.length - rows.length} could not be read as a transaction and will just be cleared.</p>
+          )}
+        </div>
+      )}
+      {error && <p className="fin-help fin-phone-error">{error}</p>}
+    </Sheet>
   );
 }
