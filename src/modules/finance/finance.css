@@ -175,6 +175,20 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
 .fin-actions.is-end { justify-content: flex-end; margin-top: var(--sp-4); }
 .fin-errors, .fin-done, .fin-review { margin-top: var(--sp-3); }
+
+/* Import → SMS from the phone */
+.fin-phone { margin-bottom: var(--sp-3); border-color: color-mix(in srgb, var(--accent-finance) 40%, var(--rule)); background: color-mix(in srgb, var(--accent-finance) 5%, var(--card)); }
+.fin-phone-setup { margin-top: var(--sp-3); }
+.fin-phone-toggle { display: inline-flex; align-items: center; gap: 6px; margin-top: var(--sp-3); padding: 0; border: 0; background: none; color: var(--accent-finance); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.fin-phone-key { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }
+.fin-phone-line { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); }
+.fin-phone-label { font-size: 12.5px; color: var(--muted); }
+.fin-phone-code { min-width: 0; padding: 6px 8px; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--paper); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; color: var(--ink); }
+.fin-phone-error { color: var(--out); }
+@media (max-width: 520px) {
+  .fin-phone-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .fin-phone-label { grid-column: 1 / -1; }
+}
 .fin-errors p { display: flex; gap: 6px; align-items: center; margin: 4px 0; color: var(--out); font-size: 13.5px; }
 .fin-done { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .fin-done p { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--in); font-weight: 600; font-size: 14px; }

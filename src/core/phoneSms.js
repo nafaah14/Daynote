@@ -1,0 +1,21 @@
+/**
+ * Transaction SMS sent from the phone (functions/_lib/phoneSms.js): what waits for review, and
+ * the phone key the automation on the phone sends with each message.
+ */
+import { api } from './db/cloud';
+
+export const PHONE_SMS_URL = '/api/finance/sms';
+
+/** [{ id, text, from, receivedAt }] — messages not reviewed yet. */
+export const waitingPhoneSms = async () => (await api(PHONE_SMS_URL)).messages;
+
+/** Reviewed: added to Finance or set aside. */
+export const markPhoneSmsTaken = (ids) => api(`${PHONE_SMS_URL}/taken`, { method: 'POST', body: { ids } });
+
+/** { createdAt, lastUsedAt } or null. */
+export const phoneKeyInfo = async () => (await api('/api/finance/phone-key')).key;
+
+/** A new key (the old one stops working). Returned once — the server keeps only its hash. */
+export const makePhoneKey = async () => (await api('/api/finance/phone-key', { method: 'POST', body: {} })).key;
+
+export const removePhoneKey = () => api('/api/finance/phone-key', { method: 'DELETE' });

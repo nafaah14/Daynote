@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, FileSpreadsheet, MessageSquareText, Upload, CheckCircle2, AlertTriangle, Link2, History, RotateCcw, Undo2 } from 'lucide-react';
+import { ArrowLeft, FileSpreadsheet, MessageSquareText, Upload, CheckCircle2, AlertTriangle, Link2, History, RotateCcw, Undo2, Smartphone } from 'lucide-react';
 import { Card, Button, Textarea } from '../../core/ui/components';
 import { readStatement, readSmsText } from './parse';
 import { plan as planFor, applyPlan, useFinance, undoImport, redoImport } from './store';
@@ -10,6 +10,8 @@ import { CatBadge } from './ui';
 import { shortDay } from './money';
 import { useBackTo } from '../../core/backTo';
 import { toCheck } from './review';
+import { waitingPhoneSms, markPhoneSmsTaken } from '../../core/phoneSms';
+import { PhoneSetup } from './Phone';
 
 /**
  * A file's text, whatever the phone thinks it is: UTF-8 or UTF-16 (BOM), refusing what isn't
@@ -54,6 +56,21 @@ export default function ImportPage() {
   const [drag, setDrag] = useState(false);
   const [revive, setRevive] = useState(true);
   const [confirmUndo, setConfirmUndo] = useState(null);
+  // SMS the phone sent (functions/_lib/phoneSms.js): waiting, and the ones in this review.
+  const [phone, setPhone] = useState([]);
+  const [phoneIds, setPhoneIds] = useState([]);
+  const [setup, setSetup] = useState(false);
+  const loadPhone = () => waitingPhoneSms().then(setPhone, () => {});
+  useEffect(() => { loadPhone(); }, []);
+  const phoneWaiting = phone.filter((m) => !phoneIds.includes(m.id));
+
+  const reviewPhone = () => {
+    readSms(phoneWaiting.map((m) => m.text).join('\n\n'));
+    setPhoneIds((x) => [...x, ...phoneWaiting.map((m) => m.id)]);
+  };
+  const setAsidePhone = async () => {
+    try { await markPhoneSmsTaken(phoneWaiting.map((m) => m.id)); loadPhone(); } catch (e) { setErrors((x) => [...x, e.message]); }
+  };
 
   const addStatements = async (files) => {
     const errs = [];
@@ -85,10 +102,14 @@ export default function ImportPage() {
 
   const p = rows.length ? planFor(fin, rows) : null;
 
+  const hasNew = !!p && (p.create.length > 0 || p.update.length > 0 || (revive && p.revive.length > 0));
+
   const add = async () => {
     setBusy(true);
     try {
-      await applyPlan(fin, p, { files: read.files, sms: read.sms, revive });
+      if (hasNew) await applyPlan(fin, p, { files: read.files, sms: read.sms, revive });
+      // The phone's messages are done with either way — added, joined or already there.
+      if (phoneIds.length) { await markPhoneSmsTaken(phoneIds); setPhoneIds([]); loadPhone(); }
       setDone({ added: p.create.length, merged: p.merged, dup: p.dup, revived: revive ? p.revive.length : 0 });
       setRows([]);
       setRead({ files: [], sms: 0, smsSkipped: 0 });
@@ -101,7 +122,7 @@ export default function ImportPage() {
   };
 
   const clear = () => {
-    setRows([]); setRead({ files: [], sms: 0, smsSkipped: 0 }); setErrors([]);
+    setRows([]); setRead({ files: [], sms: 0, smsSkipped: 0 }); setErrors([]); setPhoneIds([]);
   };
 
   return (
@@ -113,6 +134,19 @@ export default function ImportPage() {
           <p className="page-sub">Anything already in Finance is skipped, so importing a statement twice, or the SMS and the statement for one payment, never counts it twice.</p>
         </div>
       </div>
+
+      {phoneWaiting.length > 0 && (
+        <Card className="fin-card fin-phone">
+          <h2 className="fin-card-title"><Smartphone size={16} /> From your phone</h2>
+          <p className="fin-help">
+            {phoneWaiting.length} transaction {phoneWaiting.length === 1 ? 'SMS' : 'messages'} since {dayLabel(phoneWaiting[0].receivedAt.slice(0, 10))}, waiting for review.
+          </p>
+          <div className="fin-actions">
+            <Button variant="primary" onClick={reviewPhone}>Review</Button>
+            <Button onClick={setAsidePhone}>Set aside</Button>
+          </div>
+        </Card>
+      )}
 
       <div className="fin-import">
         <Card className={`fin-card fin-drop ${drag ? 'is-drag' : ''}`}
@@ -143,8 +177,13 @@ export default function ImportPage() {
               }} />
             <Button onClick={() => smsFileRef.current?.click()}>Upload a text file</Button>
           </div>
+          <button type="button" className="fin-phone-toggle" onClick={() => setSetup((x) => !x)}>
+            <Smartphone size={14} /> {setup ? 'Hide phone setup' : 'Send them from your phone instead'}
+          </button>
         </Card>
       </div>
+
+      {setup && <PhoneSetup />}
 
       {errors.length > 0 && (
         <Card className="fin-card fin-errors">
@@ -224,8 +263,8 @@ export default function ImportPage() {
 
           <div className="fin-actions is-end">
             <Button onClick={clear}>Discard</Button>
-            <Button variant="primary" onClick={add} disabled={busy || (!p.create.length && !p.update.length && !(revive && p.revive.length))}>
-              {p.create.length || p.update.length || (revive && p.revive.length) ? 'Add to Finance' : 'Nothing new'}
+            <Button variant="primary" onClick={add} disabled={busy || (!hasNew && !phoneIds.length)}>
+              {hasNew ? 'Add to Finance' : phoneIds.length ? 'Nothing new — clear from phone list' : 'Nothing new'}
             </Button>
           </div>
         </Card>

@@ -405,3 +405,14 @@ describe('rent and an amount rule', () => {
     expect(autoCategory({ party: 'CURRENT ACCOUNT', dir: 'out', kind: 'transfer' })).toBe('transfers');
   });
 });
+
+// What the phone sends (functions/_lib/phoneSms.js keeps a message only when readSms reads it).
+describe('SMS from the phone', () => {
+  it('keeps a card transaction', () => {
+    const r = readSms('Transaction from 1234 on 19/12/26 at 21:00:42 for MVR22.00 at CAFE EXAMPLE was processed. Reference No:100000000001, Approval Code:111111.');
+    expect(r).toMatchObject({ date: '2026-12-19', time: '21:00', mvr: 22, cur: 'MVR', party: 'CAFE EXAMPLE', approval: '111111', dir: 'out' });
+  });
+  it('drops an OTP from the same number', () => {
+    expect(readSms('<#> BML Internet Banking: Your One Time Password is 123456. It will expire after use or after 20/12/2026 10:16:42 MVT. Do not share your OTP. abcDEF123')).toBeNull();
+  });
+});
