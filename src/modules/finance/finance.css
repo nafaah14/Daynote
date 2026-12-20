@@ -189,6 +189,9 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-phone-review { display: grid; gap: var(--sp-3); }
 .fin-phone-done { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--in); font-weight: 600; font-size: 14px; }
 @media (max-width: 640px) { .fin-phone-btn-label { display: none; } }
+.fin-phone-arrived { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-3); padding: 8px 10px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--accent-finance) 10%, var(--card)); font-size: 13px; color: var(--ink-2); }
+.fin-phone-log-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-2); }
+.fin-phone-log-tools .fin-help { margin-right: auto; }
 .fin-phone-log { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; gap: var(--sp-2); }
 .fin-phone-log li { display: grid; gap: 6px; padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r); background: var(--card); }
 .fin-phone-log-head { display: flex; align-items: center; gap: var(--sp-2); }

@@ -3,6 +3,7 @@ import { Smartphone, Copy, Check, KeyRound, CheckCircle2, Link2, History, ArrowL
 import { Card, Button, Sheet } from '../../core/ui/components';
 import {
   PHONE_SMS_URL, phoneKeyInfo, makePhoneKey, removePhoneKey, waitingPhoneSms, markPhoneSmsTaken, phoneSmsLog,
+  clearPhoneSmsLog,
 } from '../../core/phoneSms';
 import { readSmsText } from './parse';
 import { plan as planFor, applyPlan } from './store';
@@ -127,7 +128,7 @@ export function PhoneSetup() {
 /** Messages the phone sent that wait for review; looked at again when the app comes back into view. */
 export function usePhoneSms() {
   const [messages, setMessages] = useState([]);
-  const reload = useCallback(() => waitingPhoneSms().then(setMessages, () => {}), []);
+  const reload = useCallback(() => waitingPhoneSms().then((m) => { setMessages(m); return m; }, () => null), []);
   useEffect(() => {
     reload();
     const onShow = () => { if (document.visibilityState === 'visible') reload(); };
@@ -143,14 +144,30 @@ export function usePhoneSms() {
  * The phone's waiting messages, read and matched like an import (new / joined to a statement
  * row / already there), then added in one go or set aside. Either way they leave the list.
  */
-export function PhoneReview({ fin, messages, reload, onClose, onCheck }) {
+export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
+  /*
+   * What this sheet shows is fixed once it has loaded: a message arriving while it's open is
+   * offered as "1 more arrived — Show", never swapped in under a finger (a tap meant for Close
+   * once landed on Add to Finance). The buttons wake up a moment after the list changes.
+   */
+  const [shown, setShown] = useState(null);
+  const [armed, setArmed] = useState(false);
+  const messages = useMemo(() => shown || [], [shown]);
+  const shownIds = useMemo(() => new Set(messages.map((m) => m.id)), [messages]);
+  const arrived = shown ? live.filter((m) => !shownIds.has(m.id)) : [];
+  useEffect(() => {
+    if (!shown) return undefined;
+    setArmed(false);
+    const t = setTimeout(() => setArmed(true), 700);
+    return () => clearTimeout(t);
+  }, [shown]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [done, setDone] = useState(null);
   const [revive, setRevive] = useState(true);
   const [showLog, setShowLog] = useState(false);
   // Opening always shows what waits now, not what the page saw when it loaded.
-  useEffect(() => { reload(); }, [reload]);
+  useEffect(() => { reload().then((m) => setShown(m || live)); }, [reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = useMemo(() => readSmsText(messages.map((m) => m.text).join('\n\n')).rows, [messages]);
   const p = rows.length ? planFor(fin, rows) : null;
   const hasNew = !!p && (p.create.length > 0 || p.update.length > 0 || (revive && p.revive.length > 0));
@@ -177,10 +194,10 @@ export function PhoneReview({ fin, messages, reload, onClose, onCheck }) {
       {onCheck && done.added > 0 && <Button variant="outline" onClick={onCheck}>Check what was added</Button>}
       <Button variant="primary" onClick={onClose}>Close</Button>
     </>
-  ) : messages.length ? (
+  ) : !shown ? <Button disabled>Checking…</Button> : messages.length ? (
     <>
-      <Button disabled={busy} onClick={() => finish(false)}>Set aside</Button>
-      <Button variant="primary" disabled={busy} onClick={() => finish(true)}>
+      <Button disabled={busy || !armed} onClick={() => finish(false)}>Set aside</Button>
+      <Button variant="primary" disabled={busy || !armed} onClick={() => finish(true)}>
         {hasNew ? 'Add to Finance' : 'Nothing new — clear'}
       </Button>
     </>
@@ -206,6 +223,8 @@ export function PhoneReview({ fin, messages, reload, onClose, onCheck }) {
             ? `Set aside ${done.aside} — nothing added.`
             : `Added ${done.added}${done.revived ? ` · brought back ${done.revived}` : ''} · joined ${done.merged} to statement rows · ${done.dup} already there.`}
         </p>
+      ) : !shown ? (
+        <p className="fin-help is-faint">Checking for messages…</p>
       ) : !messages.length ? (
         <p className="fin-help">Nothing waiting. Transaction SMS your phone sends show here for review.</p>
       ) : (
@@ -256,6 +275,12 @@ export function PhoneReview({ fin, messages, reload, onClose, onCheck }) {
           )}
         </div>
       )}
+      {!done && arrived.length > 0 && (
+        <div className="fin-phone-arrived">
+          <span>{arrived.length} more {arrived.length === 1 ? 'message' : 'messages'} arrived while this was open.</span>
+          <Button size="sm" variant="outline" onClick={() => setShown(live)}>Show</Button>
+        </div>
+      )}
       {error && <p className="fin-help fin-phone-error">{error}</p>}
     </Sheet>
   );
@@ -290,11 +315,27 @@ function why(e) {
 export function PhoneHistory() {
   const [log, setLog] = useState(undefined);
   const [error, setError] = useState(null);
+  const [confirm, setConfirm] = useState(false);
   useEffect(() => { phoneSmsLog().then(setLog, (e) => setError(e.message)); }, []);
+  const clear = async () => {
+    try { await clearPhoneSmsLog(); setLog([]); setConfirm(false); } catch (e) { setError(e.message); }
+  };
   if (error) return <p className="fin-help fin-phone-error">{error}</p>;
   if (log === undefined) return <p className="fin-help is-faint">Loading…</p>;
-  if (!log.length) return <p className="fin-help">Nothing received yet. When the phone sends a message it shows here, with what happened to it.</p>;
+  if (!log.length) return <p className="fin-help">Nothing here. When the phone sends a message it shows here, with what happened to it.</p>;
   return (
+    <>
+    <div className="fin-phone-log-tools">
+      {confirm ? (
+        <>
+          <span className="fin-help">Clear all {log.length}? Messages waiting for review stay.</span>
+          <Button size="sm" onClick={() => setConfirm(false)}>Keep</Button>
+          <Button size="sm" variant="danger" onClick={clear}>Clear</Button>
+        </>
+      ) : (
+        <Button size="sm" variant="outline" onClick={() => setConfirm(true)}>Clear history</Button>
+      )}
+    </div>
     <ul className="fin-phone-log">
       {log.map((e, i) => {
         const r = RESULT[e.result] || { label: e.result, tone: 'is-muted' };
@@ -311,6 +352,7 @@ export function PhoneHistory() {
         );
       })}
     </ul>
+    </>
   );
 }
 

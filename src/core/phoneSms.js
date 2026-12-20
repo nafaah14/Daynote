@@ -15,6 +15,9 @@ export const markPhoneSmsTaken = (ids) => api(`${PHONE_SMS_URL}/taken`, { method
 /** [{ at, result, text, masked, contentType, length, firstAt, reviewedAt }] — newest first, 30 days. */
 export const phoneSmsLog = async () => (await api(`${PHONE_SMS_URL}/log`)).log;
 
+/** Clear History; messages waiting for review stay. */
+export const clearPhoneSmsLog = () => api(`${PHONE_SMS_URL}/log`, { method: 'DELETE' });
+
 /** { createdAt, lastUsedAt, lastResult } or null. */
 export const phoneKeyInfo = async () => (await api('/api/finance/phone-key')).key;
 

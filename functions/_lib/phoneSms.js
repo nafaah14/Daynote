@@ -8,6 +8,7 @@
  *   GET    /api/finance/sms            waiting messages (signed in)
  *   POST   /api/finance/sms/taken      {ids} reviewed — added or set aside
  *   GET    /api/finance/sms/log        History: every message sent and what happened (dropped ones digit-masked)
+ *   DELETE /api/finance/sms/log        clear History (waiting messages stay)
  *   GET    /api/finance/phone-key      is there a key, when it was made and last used
  *   POST   /api/finance/phone-key      a new key (replaces the old one), shown once
  *   DELETE /api/finance/phone-key      turn it off
@@ -132,6 +133,13 @@ export function registerPhoneSms(app, needUser) {
         firstAt: r.received_at, reviewedAt: r.taken_at,
       })),
     });
+  });
+
+  /** Clear History. Messages waiting for review stay waiting; only the log goes. */
+  app.delete('/finance/sms/log', needUser, async (c) => {
+    const u = c.get('user');
+    await c.env.DB.prepare('DELETE FROM phone_log WHERE user_id = ?').bind(u.uid).run();
+    return c.json({ ok: true });
   });
 
   app.post('/finance/sms/taken', needUser, async (c) => {
