@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Smartphone, Copy, Check, KeyRound, CheckCircle2, Link2, History, ArrowLeft } from 'lucide-react';
-import { Card, Button, Sheet } from '../../core/ui/components';
+import { Card, Button, Sheet, Select } from '../../core/ui/components';
 import {
   PHONE_SMS_URL, phoneKeyInfo, makePhoneKey, removePhoneKey, waitingPhoneSms, markPhoneSmsTaken, phoneSmsLog,
   clearPhoneSmsLog,
 } from '../../core/phoneSms';
-import { readSmsText } from './parse';
-import { plan as planFor, applyPlan } from './store';
-import { CAT } from './categories';
+import { readSms } from './parse';
+import { planImport } from './match';
+import { plan as planFor, applyPlan, setRule } from './store';
+import { PICKABLE, merchantKey } from './categories';
 import { CatBadge } from './ui';
 import { dayLabel, fmt, shortDay } from './money';
 
@@ -168,19 +169,57 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
   const [showLog, setShowLog] = useState(false);
   // Opening always shows what waits now, not what the page saw when it loaded.
   useEffect(() => { reload().then((m) => setShown(m || live)); }, [reload]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rows = useMemo(() => readSmsText(messages.map((m) => m.text).join('\n\n')).rows, [messages]);
+  // Each message → its transaction row (null when it isn't one), and the plan for all of them.
+  const msgRows = useMemo(() => messages.map((m) => ({ m, row: readSms(m.text) })), [messages]);
+  const rows = useMemo(() => msgRows.map((x) => x.row).filter(Boolean), [msgRows]);
   const p = rows.length ? planFor(fin, rows) : null;
-  const hasNew = !!p && (p.create.length > 0 || p.update.length > 0 || (revive && p.revive.length > 0));
-  const ids = messages.map((m) => m.id);
+  // New transactions one by one: the message(s) behind each, by key. The rest (joined to a
+  // statement row, already there, not a transaction) need no decision and go with any action.
+  const msgOfKey = new Map(msgRows.filter((x) => x.row).map((x) => [x.row.key, x.m.id]));
+  const newItems = (p?.create || []).map((c) => ({
+    ...c, id: c.data.keys[0], msgIds: (c.data.keys || []).map((k) => msgOfKey.get(k)).filter(Boolean),
+  }));
+  const newMsgIds = new Set(newItems.flatMap((c) => c.msgIds));
+  const otherIds = messages.map((m) => m.id).filter((id) => !newMsgIds.has(id));
+  // Left out (they stay waiting for later), and categories picked here: { cat, always }.
+  const [left, setLeft] = useState(() => new Set());
+  const [cats, setCats] = useState({});
+  const picked = newItems.filter((c) => !left.has(c.id));
+  const autoOf = (c) => (c.data.ownAuto ? 'own' : c.data.cat);
+  const catOf = (c) => cats[c.id]?.cat ?? autoOf(c);
+  // A category picked here that differs from what Finance chose (else nothing to do).
+  const pick = (c) => (cats[c.id] && cats[c.id].cat !== autoOf(c) ? cats[c.id] : null);
 
   const finish = async (add) => {
     setBusy(true); setError(null);
     try {
-      if (add && hasNew) await applyPlan(fin, p, { files: [], sms: rows.length, revive });
-      await markPhoneSmsTaken(ids);
-      setDone(add
-        ? { added: p?.create.length ?? 0, merged: p?.merged ?? 0, dup: p?.dup ?? 0, revived: revive ? (p?.revive.length ?? 0) : 0 }
-        : { aside: ids.length });
+      const take = [...otherIds, ...picked.flatMap((c) => c.msgIds)];
+      let result = { aside: take.length };
+      if (add) {
+        // "Always" makes the place's rule first, so these and every later one follow it.
+        let rules = fin.rules;
+        const ruled = new Set();
+        picked.forEach((c) => {
+          const o = pick(c);
+          if (!o?.always || ruled.has(merchantKey(c.title))) return;
+          ruled.add(merchantKey(c.title));
+          rules = setRule({ ...fin, rules }, c.title, o.cat);
+        });
+        const leftKeys = new Set(newItems.filter((c) => left.has(c.id)).flatMap((c) => c.data.keys));
+        const use = rows.filter((r) => !leftKeys.has(r.key));
+        const p2 = planImport(fin.txns, use, { settings: fin.settings, rules, deleted: fin.deletedByKey });
+        const once = new Map(picked.map((c) => [c.id, pick(c)]).filter(([, o]) => o && !o.always));
+        p2.create = p2.create.map((c) => {
+          const o = once.get(c.data.keys[0]);
+          return o ? { ...c, data: { ...c.data, cat: o.cat, catSet: true } } : c;
+        });
+        if (p2.create.length || p2.update.length || (revive && p2.revive.length)) {
+          await applyPlan(fin, p2, { files: [], sms: use.length, revive });
+        }
+        result = { added: p2.create.length, merged: p2.merged, dup: p2.dup, revived: revive ? p2.revive.length : 0 };
+      }
+      if (take.length) await markPhoneSmsTaken(take);
+      setDone({ ...result, left: newItems.length - picked.length });
       reload();
     } catch (e) {
       setError(e.message || 'Could not save.');
@@ -189,16 +228,26 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
     }
   };
 
+  const again = () => {
+    setDone(null); setLeft(new Set()); setCats({}); setShown(null);
+    reload().then((m) => setShown(m || []));
+  };
+
+  const nothingPicked = !picked.length && !otherIds.length;
   const footer = done ? (
     <>
+      {done.left > 0 && <Button variant="outline" onClick={again}>Review the {done.left} left</Button>}
       {onCheck && done.added > 0 && <Button variant="outline" onClick={onCheck}>Check what was added</Button>}
       <Button variant="primary" onClick={onClose}>Close</Button>
     </>
   ) : !shown ? <Button disabled>Checking…</Button> : messages.length ? (
     <>
-      <Button disabled={busy || !armed} onClick={() => finish(false)}>Set aside</Button>
-      <Button variant="primary" disabled={busy || !armed} onClick={() => finish(true)}>
-        {hasNew ? 'Add to Finance' : 'Nothing new — clear'}
+      <Button disabled={busy || !armed || nothingPicked} onClick={() => finish(false)}>
+        {picked.length && picked.length < newItems.length ? `Set aside ${picked.length}` : 'Set aside'}
+      </Button>
+      <Button variant="primary" disabled={busy || !armed || nothingPicked} onClick={() => finish(true)}>
+        {!picked.length ? 'Nothing to add — clear the rest'
+          : picked.length < newItems.length ? `Add ${picked.length} to Finance` : 'Add to Finance'}
       </Button>
     </>
   ) : <Button variant="primary" onClick={onClose}>Close</Button>;
@@ -222,6 +271,7 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
           {done.aside != null
             ? `Set aside ${done.aside} — nothing added.`
             : `Added ${done.added}${done.revived ? ` · brought back ${done.revived}` : ''} · joined ${done.merged} to statement rows · ${done.dup} already there.`}
+          {done.left > 0 && ` ${done.left} left out — still waiting.`}
         </p>
       ) : !shown ? (
         <p className="fin-help is-faint">Checking for messages…</p>
@@ -247,17 +297,42 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
               <span className="fin-half-name">Bring back the {p.revive.length} you deleted<small>Leave unticked if you deleted them on purpose.</small></span>
             </label>
           )}
-          {p?.create.length > 0 && (
-            <ul className="fin-review-list">
-              {p.create.map((c, i) => (
-                <li key={i}>
-                  <CatBadge id={c.data.ownAuto ? 'own' : c.data.cat} size="sm" />
-                  <span className="fin-review-name">{c.title}<small>{CAT[c.data.ownAuto ? 'own' : c.data.cat]?.label} · {shortDay(c.data.date)}{c.data.time ? ` ${c.data.time}` : ''} · {c.data.account}</small></span>
-                  <span className={`fin-amt ${c.data.dir === 'in' ? 'is-in' : 'is-out'}`}>
-                    {c.data.dir === 'in' ? '+' : '−'}{c.data.mvr != null ? fmt(c.data.mvr) : `${c.data.cur} ${fmt(c.data.fx)}`}
-                  </span>
-                </li>
-              ))}
+          {newItems.length > 0 && (
+            <ul className="fin-phone-items">
+              {newItems.map((c) => {
+                const on = !left.has(c.id);
+                const cat = catOf(c);
+                const changed = !!pick(c);
+                return (
+                  <li key={c.id} className={on ? '' : 'is-left'}>
+                    <label className="fin-phone-item-main">
+                      <input type="checkbox" checked={on} aria-label={`Add ${c.title}`}
+                        onChange={() => setLeft((x) => { const n = new Set(x); if (on) n.add(c.id); else n.delete(c.id); return n; })} />
+                      <CatBadge id={cat} size="sm" />
+                      <span className="fin-review-name">{c.title}<small>{shortDay(c.data.date)}{c.data.time ? ` ${c.data.time}` : ''} · {c.data.account}</small></span>
+                      <span className={`fin-amt ${c.data.dir === 'in' ? 'is-in' : 'is-out'}`}>
+                        {c.data.dir === 'in' ? '+' : '−'}{c.data.mvr != null ? fmt(c.data.mvr) : `${c.data.cur} ${fmt(c.data.fx)}`}
+                      </span>
+                    </label>
+                    {on && (
+                      <div className="fin-phone-item-cat">
+                        <Select value={cat} aria-label={`Category for ${c.title}`}
+                          onChange={(e) => setCats((x) => ({ ...x, [c.id]: { cat: e.target.value, always: x[c.id]?.always ?? true } }))}>
+                          {PICKABLE.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+                        </Select>
+                        {changed && (
+                          <label className="fin-phone-always">
+                            <input type="checkbox" checked={cats[c.id].always}
+                              onChange={(e) => setCats((x) => ({ ...x, [c.id]: { ...x[c.id], always: e.target.checked } }))} />
+                            Always for {c.title}
+                          </label>
+                        )}
+                      </div>
+                    )}
+                    {!on && <p className="fin-help is-faint">Left out — stays waiting under From phone.</p>}
+                  </li>
+                );
+              })}
             </ul>
           )}
           {p?.notes.length > 0 && (

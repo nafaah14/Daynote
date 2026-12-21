@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { X, Plus } from 'lucide-react';
 import { Sheet, Button, Field, Input, Select, Textarea } from '../../core/ui/components';
-import { CAT } from './categories';
+import { CAT, PICKABLE, merchantKey } from './categories';
 import { ruleKeyOf } from './match';
 import { DEFAULT_RATES, scopeOf, cardName } from './money';
-import { saveSettings, refresh } from './store';
+import { saveSettings, refresh, setRule } from './store';
 
 const RATE_CURRENCIES = ['USD', 'GBP', 'EUR', 'INR'];
 
@@ -36,6 +36,17 @@ export default function FinanceSettings({ fin, onClose }) {
   }, [fin, s.rateBy]);
   const [rateBy, setRateBy] = useState(() => Object.fromEntries(Object.entries(s.rateBy).map(([sc, r]) => [sc, Object.fromEntries(Object.entries(r).map(([c, v]) => [c, String(v)]))])));
   const [dropRules, setDropRules] = useState([]);
+  // Merchant rules: a new category for one (by rule id), and new ones (place + category).
+  const [ruleCats, setRuleCats] = useState({});
+  const [newRule, setNewRule] = useState({ place: '', cat: '' });
+  const [addRules, setAddRules] = useState([]);
+  // Every place you've paid, by its current name, for a new rule (ones with a rule left out).
+  const places = useMemo(() => {
+    const ruled = new Set(fin.ruleRecs.filter((r) => r.data.amount == null).map((r) => merchantKey(r.title)));
+    const by = new Map();
+    fin.txns.forEach((t) => { const k = merchantKey(t.title); if (k && !ruled.has(k) && !by.has(k)) by.set(k, t.title); });
+    return [...by.values()].sort((a, b) => a.localeCompare(b));
+  }, [fin]);
   const [busy, setBusy] = useState(false);
 
   const cardNos = useMemo(() => [...new Set(fin.txns.map((t) => t.data.card).filter(Boolean))].sort(), [fin]);
@@ -57,11 +68,15 @@ export default function FinanceSettings({ fin, onClose }) {
           .filter(([, r]) => Object.keys(r).length)),
       };
       saveSettings(fin, patch);
-      const rules = { ...fin.rules };
+      let rules = { ...fin.rules };
       fin.ruleRecs.filter((r) => dropRules.includes(r.id)).forEach((r) => {
         fin.repo.softDelete(r.id);
         delete rules[ruleKeyOf(r)];
       });
+      // Changed categories, then new rules — each is the place's rule for past and future ones.
+      fin.ruleRecs.filter((r) => !dropRules.includes(r.id) && ruleCats[r.id] && ruleCats[r.id] !== r.data.cat)
+        .forEach((r) => { rules = setRule({ ...fin, rules }, r.title, ruleCats[r.id], r.data.amount ?? null); });
+      addRules.forEach((r) => { rules = setRule({ ...fin, rules }, r.place, r.cat); });
       const settings = { ...s, ...patch, rates: { ...DEFAULT_RATES, ...patch.rates } };
       await refresh(fin, { settings, rules });
       onClose();
@@ -176,20 +191,46 @@ export default function FinanceSettings({ fin, onClose }) {
         </>
       )}
 
-      {fin.ruleRecs.length > 0 && (
-        <>
-          <h3 className="fin-set-h">Your merchant rules</h3>
-          <ul className="fin-rules">
-            {fin.ruleRecs.filter((r) => !dropRules.includes(r.id)).map((r) => (
-              <li key={r.id}>
-                <span>{r.title}{r.data.amount != null && <span className="fin-help"> · MVR {r.data.amount.toLocaleString('en-US')} only</span>}</span>
-                <span className="fin-help">{CAT[r.data.cat]?.label}</span>
-                <button type="button" aria-label={`Remove rule for ${r.title}`} onClick={() => setDropRules((x) => [...x, r.id])}><X size={14} /></button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      <h3 className="fin-set-h">Your merchant rules</h3>
+      <p className="fin-help">
+        A place that always goes in one category: its past transactions (except ones you set one by one) and every later
+        one. Made here, or when you change a transaction&apos;s category for every one from that place. Changes apply on Save.
+      </p>
+      <ul className="fin-rules">
+        {fin.ruleRecs.filter((r) => !dropRules.includes(r.id)).map((r) => (
+          <li key={r.id}>
+            <span>{r.title}{r.data.amount != null && <span className="fin-help"> · MVR {r.data.amount.toLocaleString('en-US')} only</span>}</span>
+            <span className="fin-rule-cat">
+              <Select value={ruleCats[r.id] ?? r.data.cat} aria-label={`Category for ${r.title}`}
+                onChange={(e) => setRuleCats((x) => ({ ...x, [r.id]: e.target.value }))}>
+                {PICKABLE.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+              </Select>
+            </span>
+            <button type="button" aria-label={`Remove rule for ${r.title}`} onClick={() => setDropRules((x) => [...x, r.id])}><X size={14} /></button>
+          </li>
+        ))}
+        {addRules.map((r, i) => (
+          <li key={`new${i}`}>
+            <span>{r.place} <span className="fin-help">· new</span></span>
+            <span className="fin-help">{CAT[r.cat]?.label}</span>
+            <button type="button" aria-label={`Remove new rule for ${r.place}`} onClick={() => setAddRules((x) => x.filter((_, j) => j !== i))}><X size={14} /></button>
+          </li>
+        ))}
+      </ul>
+      <div className="fin-rule-add">
+        <Select value={newRule.place} aria-label="Place for a new rule" onChange={(e) => setNewRule((x) => ({ ...x, place: e.target.value }))}>
+          <option value="">Pick a place…</option>
+          {places.filter((pl) => !addRules.some((r) => merchantKey(r.place) === merchantKey(pl))).map((pl) => <option key={pl} value={pl}>{pl}</option>)}
+        </Select>
+        <Select value={newRule.cat} aria-label="Category for the new rule" onChange={(e) => setNewRule((x) => ({ ...x, cat: e.target.value }))}>
+          <option value="">Category…</option>
+          {PICKABLE.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+        </Select>
+        <Button variant="outline" disabled={!newRule.place || !newRule.cat}
+          onClick={() => { setAddRules((x) => [...x, newRule]); setNewRule({ place: '', cat: '' }); }}>
+          <Plus size={15} /> Add rule
+        </Button>
+      </div>
     </Sheet>
   );
 }
