@@ -8,6 +8,7 @@ import { METHODS } from './quick';
 import { saveSettings } from './store';
 import { EMPTY, WHENS, GROUPS_BY, select, group, totals, chart, rangeOf, exportRows, accountName } from './report';
 import { TxnSheet } from './Transactions';
+import { members } from './tripmath';
 import { CatBadge, Amount } from './ui';
 
 const PAGE = 50;
@@ -34,7 +35,13 @@ export default function Reports({ fin }) {
   const [busy, setBusy] = useState(false);
   const saved = fin.settings.reports;
 
-  const list = useMemo(() => select(fin.txns, f, fin.settings, today), [fin, f, today]);
+  const trip = f.trip && fin.trips.find((t) => t.id === f.trip);
+  const list = useMemo(() => {
+    const all = select(fin.txns, f, fin.settings, today);
+    if (!trip) return all;
+    const ids = new Set(members(trip, fin.txns).inside.map((t) => t.id));
+    return all.filter((t) => ids.has(t.id));
+  }, [fin, f, today, trip]);
   const rows = useMemo(() => group(list, by, fin.settings), [list, by, fin]);
   const sum = useMemo(() => totals(list, f, fin.settings, today), [list, fin, f, today]);
   const series = useMemo(() => chart(list, f, fin.settings, today), [list, fin, f, today]);
@@ -56,6 +63,7 @@ export default function Reports({ fin }) {
     { id: 'accounts', label: 'Accounts', value: many(f.accounts, accountItems, 'All accounts', 'accounts'), on: f.accounts.length },
     { id: 'cats', label: 'Category', value: many(f.cats, catItems, 'All', 'categories'), on: f.cats.length },
     { id: 'where', label: 'Where', value: f.where === 'intl' ? 'International' : f.where === 'local' ? 'Local' : 'Anywhere', on: f.where !== 'all' },
+    ...(fin.trips.length ? [{ id: 'trip', label: 'Trip', value: trip?.title || 'Any', on: !!trip }] : []),
     { id: 'more', label: 'How and amount', value: [f.method && METHODS.find((m) => m.id === f.method)?.label, f.min && `over ${f.min}`, f.max && `under ${f.max}`].filter(Boolean).join(', ') || 'Any', on: f.method || f.min || f.max },
   ];
   const dirty = JSON.stringify(f) !== JSON.stringify({ ...EMPTY, dir: f.dir });
@@ -215,6 +223,17 @@ export default function Reports({ fin }) {
             ))}
           </div>
           <p className="fin-help">International: charged in another currency, or by a company abroad.</p>
+        </Sheet>
+      )}
+      {pick === 'trip' && (
+        <Sheet open onClose={() => setPick(null)} title="Trip" footer={<Button variant="primary" onClick={() => setPick(null)}>Done</Button>}>
+          <div className="fin-q-picks">
+            <button type="button" className={`fin-q-pick ${!trip ? 'is-on' : ''}`} onClick={() => set({ trip: '' })}>Any</button>
+            {fin.trips.map((t) => (
+              // Its own dates and earlier payments: the report's dates open up.
+              <button key={t.id} type="button" className={`fin-q-pick ${f.trip === t.id ? 'is-on' : ''}`} onClick={() => set({ trip: t.id, when: 'all', dir: 'out' })}>{t.title}</button>
+            ))}
+          </div>
         </Sheet>
       )}
       {pick === 'more' && (

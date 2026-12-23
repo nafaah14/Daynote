@@ -9,7 +9,7 @@ import { serviceOf } from './subs';
  * how they were paid, then grouped and drawn. Only counted money, as on the Summary.
  */
 
-export const EMPTY = { dir: 'out', when: 'm6', from: '', to: '', places: [], accounts: [], cats: [], where: 'all', method: '', min: '', max: '', q: '' };
+export const EMPTY = { dir: 'out', when: 'm6', from: '', to: '', places: [], accounts: [], cats: [], where: 'all', method: '', min: '', max: '', q: '', trip: '' };
 
 export const WHENS = [
   { id: 'month', label: 'This month' }, { id: 'last', label: 'Last month' }, { id: 'm3', label: 'Last 3 months' },

@@ -7,6 +7,7 @@ import Transactions from './Transactions';
 import Subscriptions from './Subscriptions';
 import Accounts from './Accounts';
 import Reports from './Reports';
+import Trips from './Trips';
 import QuickAdd from './QuickAdd';
 import ImportPage from './Import';
 import FinanceSettings from './Settings';
@@ -39,6 +40,7 @@ const TABS = [
   // `extra`: under More on a phone.
   { id: 'subscriptions', label: 'Subscriptions', extra: true },
   { id: 'reports', label: 'Reports', extra: true },
+  { id: 'trips', label: 'Trips', extra: true },
 ];
 
 function FinanceScreen() {
@@ -90,7 +92,7 @@ function FinanceScreen() {
    */
   const pickTab = (id) => {
     if (id === tab) return;
-    const clear = { q: '', cat: '', account: '', place: '', day: '', view: '' };
+    const clear = { q: '', cat: '', account: '', place: '', day: '', view: '', trip: '' };
     if (id === 'overview' && loc.state?.fromSummary) return nav(-1);
     if (tab === 'overview') return set({ ...clear, tab: id }, false, { fromSummary: true });
     set({ ...clear, tab: id === 'overview' ? '' : id });
@@ -156,6 +158,7 @@ function FinanceScreen() {
       {tab === 'accounts' && <Accounts fin={fin} picked={filters.account} onPick={(account) => set({ account })} />}
       {tab === 'subscriptions' && <Subscriptions fin={fin} />}
       {tab === 'reports' && <Reports fin={fin} />}
+      {tab === 'trips' && <Trips fin={fin} picked={params.get('trip') || ''} onPick={(trip) => set({ trip })} />}
 
       {adding && <QuickAdd fin={fin} start={adding} onClose={closeAdd} />}
       {settings && <FinanceSettings fin={fin} onClose={() => setSettings(false)} />}

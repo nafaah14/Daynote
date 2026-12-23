@@ -11,6 +11,8 @@ import { breakdown, haveText, signed } from './balance';
 import { toCheck } from './review';
 import { useSubs } from './Subscriptions';
 import { CatBadge } from './ui';
+import { Meter, tripDates } from './Trips';
+import { tripSummary, mainTrip } from './tripmath';
 import { CategoriesSheet } from './Edit';
 
 /**
@@ -234,6 +236,8 @@ export default function Overview({ fin, month, go }) {
             )}
           </Card>
 
+          <TripBrief fin={fin} onOpen={(trip) => go('trips', { trip })} />
+
           <SubsBrief fin={fin} onOpen={() => go('subscriptions')} />
         </div>
       </div>
@@ -395,6 +399,24 @@ function SubsBrief({ fin, onOpen }) {
           ))}
         </ul>
       )}
+    </Card>
+  );
+}
+
+/** The trip that is on, coming within a month, or just over: spent against its plan. */
+function TripBrief({ fin, onOpen }) {
+  const today = new Date();
+  const iso = (days) => new Date(today.getTime() + days * 864e5).toISOString().slice(0, 10);
+  const trip = mainTrip(fin.trips, iso(0));
+  if (!trip?.data.from || trip.data.from > iso(30) || (trip.data.to || trip.data.from) < iso(-14)) return null;
+  const s = tripSummary(trip, fin.txns, fin.settings);
+  return (
+    <Card className="fin-card">
+      <h2 className="fin-card-title">{trip.title}
+        <button type="button" className="fin-link" onClick={() => onOpen(trip.id)}>Open trip</button>
+      </h2>
+      <p className="fin-subs-total"><small>MVR</small> {fmt(s.spent)} <span>{s.planned ? `of ${fmt(s.planned)} planned` : tripDates(trip.data)}</span></p>
+      {s.planned > 0 && <Meter spent={s.spent} planned={s.planned} />}
     </Card>
   );
 }

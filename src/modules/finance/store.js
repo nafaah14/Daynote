@@ -19,6 +19,7 @@ export const RULE = 'finance.rule';
 export const SETTINGS = 'finance.settings';
 export const IMPORT = 'finance.import';
 export const ACCOUNT = 'finance.account';
+export const TRIP = 'finance.trip';
 
 const byWhen = (a, b) => `${b.data.date}${b.data.time || ''}`.localeCompare(`${a.data.date}${a.data.time || ''}`) || (b.data.seq ?? 0) - (a.data.seq ?? 0);
 
@@ -56,6 +57,7 @@ export function useFinance() {
       learned: learnedRates(txns),
     };
     const accountRecs = repo.query({ type: ACCOUNT });
+    const trips = repo.query({ type: TRIP });
     settings.accounts = buildAccounts(accountRecs, txns, settings);
     // Deleted transactions are kept (soft delete): listed to restore, and a statement that has them
     // again offers them back instead of adding them twice.
@@ -63,7 +65,7 @@ export function useFinance() {
     const deletedByKey = keyIndex(deleted, (r) => r.id);
     const imports = repo.query({ type: IMPORT }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const learnedNames = ownTransfers(txns, settings).learned;
-    return { repo, txns, subs, accountRecs, ruleRecs, rules: rulesFrom(ruleRecs), settingsRec, settings, deleted, deletedByKey, imports, learnedNames };
+    return { repo, txns, subs, trips, accountRecs, ruleRecs, rules: rulesFrom(ruleRecs), settingsRec, settings, deleted, deletedByKey, imports, learnedNames };
   }, [repo]);
 }
 
