@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { PieChart, Upload, Settings2, Smartphone, Plus } from 'lucide-react';
+import { PieChart, Upload, Settings2, Smartphone, Plus, ChevronDown } from 'lucide-react';
 import { Button } from '../../core/ui/components';
 import Overview from './Overview';
 import Transactions from './Transactions';
 import Subscriptions from './Subscriptions';
 import Accounts from './Accounts';
+import Reports from './Reports';
 import QuickAdd from './QuickAdd';
 import ImportPage from './Import';
 import FinanceSettings from './Settings';
@@ -35,7 +36,9 @@ const TABS = [
   { id: 'overview', label: 'Summary' },
   { id: 'transactions', label: 'Transactions' },
   { id: 'accounts', label: 'Accounts' },
-  { id: 'subscriptions', label: 'Subscriptions' },
+  // `extra`: under More on a phone.
+  { id: 'subscriptions', label: 'Subscriptions', extra: true },
+  { id: 'reports', label: 'Reports', extra: true },
 ];
 
 function FinanceScreen() {
@@ -47,6 +50,8 @@ function FinanceScreen() {
   // Transaction SMS from the phone: the header button shows how many wait, and opens their review.
   const phone = usePhoneSms();
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const [more, setMore] = useState(false);
+  const extra = TABS.find((t) => t.extra && t.id === params.get('tab'));
   // Quick add: from the header, or ?add=1 (a shortcut to here).
   const [adding, setAdding] = useState(() => (params.get('add') ? {} : null));
   const closeAdd = () => { setAdding(null); if (params.get('add')) set({ add: '' }); };
@@ -123,13 +128,26 @@ function FinanceScreen() {
         <div className="segmented fin-tabs" role="tablist" aria-label="Finance">
           {TABS.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
-              className={`segment ${tab === t.id ? 'is-on' : ''}`}
+              className={`segment ${tab === t.id ? 'is-on' : ''} ${t.extra ? 'fin-tab-extra' : ''}`}
               onClick={() => pickTab(t.id)}>
               {t.label}
             </button>
           ))}
+          <span className="fin-more-tab">
+            <button type="button" className={`segment ${extra ? 'is-on' : ''}`} aria-haspopup="menu" aria-expanded={more}
+              onClick={() => setMore((x) => !x)} onBlur={(e) => !e.currentTarget.parentNode.contains(e.relatedTarget) && setMore(false)}>
+              {extra ? extra.label : 'More'} <ChevronDown size={13} />
+            </button>
+            {more && (
+              <span className="fin-more-menu" role="menu">
+                {TABS.filter((t) => t.extra).map((t) => (
+                  <button key={t.id} type="button" role="menuitem" onClick={() => { setMore(false); pickTab(t.id); }}>{t.label}</button>
+                ))}
+              </span>
+            )}
+          </span>
         </div>
-        {tab !== 'subscriptions' && tab !== 'accounts' && <MonthBar value={month} onChange={(m) => set({ m: m === thisMonth() ? '' : m, day: '' })} />}
+        {(tab === 'overview' || tab === 'transactions') && <MonthBar value={month} onChange={(m) => set({ m: m === thisMonth() ? '' : m, day: '' })} />}
       </div>
       )}
 
@@ -137,6 +155,7 @@ function FinanceScreen() {
       {tab === 'transactions' && <Transactions fin={fin} month={month} filters={filters} setFilters={(f) => set(f)} onAdd={(name) => setAdding({ name })} />}
       {tab === 'accounts' && <Accounts fin={fin} picked={filters.account} onPick={(account) => set({ account })} />}
       {tab === 'subscriptions' && <Subscriptions fin={fin} />}
+      {tab === 'reports' && <Reports fin={fin} />}
 
       {adding && <QuickAdd fin={fin} start={adding} onClose={closeAdd} />}
       {settings && <FinanceSettings fin={fin} onClose={() => setSettings(false)} />}
