@@ -4,11 +4,12 @@ import { Repeat, Upload, Info, ListChecks, Layers, ChevronDown } from 'lucide-re
 import { Card, EmptyState, Button } from '../../core/ui/components';
 import { CAT, groupOf } from './categories';
 import {
-  monthSummary, shiftMonth, monthLabel, fmt, fmtShort, nextRenewal, subMvr, subPerMonth,
-  shortDay, chargesFor, subScope,
+  monthSummary, shiftMonth, monthLabel, fmt, fmtShort,
+  shortDay,
 } from './money';
 import { breakdown, haveText, signed } from './balance';
 import { toCheck } from './review';
+import { useSubs } from './Subscriptions';
 import { CatBadge } from './ui';
 import { CategoriesSheet } from './Edit';
 
@@ -370,28 +371,26 @@ function roundTop(x, y, w, h, r) {
   return `M${x},${y + h} V${y + rr} Q${x},${y} ${x + rr},${y} H${x + w - rr} Q${x + w},${y} ${x + w},${y + rr} V${y + h} Z`;
 }
 
+/** What renews next, in its own currency, and what the active ones cost a month. */
 function SubsBrief({ fin, onOpen }) {
-  const active = fin.subs.filter((x) => x.data.active !== false);
+  const active = useSubs(fin).filter((x) => x.s.data.active !== false);
   if (!active.length) return null;
-  const scope = (x) => subScope(x, chargesFor(x, fin.txns, fin.subs));
-  const perMonth = active.reduce((n, x) => n + subPerMonth(x, fin.settings, scope(x)), 0);
-  const next = active
-    .map((x) => ({ x, at: nextRenewal(x) }))
-    .filter((n) => n.at)
-    .sort((a, b) => a.at.localeCompare(b.at))
-    .slice(0, 3);
+  const next = active.filter((x) => x.at).slice(0, 3);
   return (
     <Card className="fin-card">
       <h2 className="fin-card-title"><Repeat size={15} /> Coming up
-        <button type="button" className="fin-link" onClick={onOpen}>All</button>
+        <button type="button" className="fin-link" onClick={onOpen}>All subscriptions</button>
       </h2>
-      <p className="fin-subs-total"><small>MVR</small> {fmt(perMonth)} <span>a month · {active.length} active</span></p>
+      <p className="fin-subs-total"><small>MVR</small> {fmt(active.reduce((n, x) => n + x.month, 0))} <span>a month · {active.length} active</span></p>
       {next.length > 0 && (
         <ul className="fin-list">
-          {next.map(({ x, at }) => (
-            <li key={x.id} className="fin-list-row is-static">
-              <span className="fin-list-name">{x.title}<small>renews {shortDay(at)}</small></span>
-              <span className="fin-list-amt">{fmt(subMvr(x, fin.settings, scope(x)).value)}</span>
+          {next.map(({ s, at, mvr }) => (
+            <li key={s.id} className="fin-list-row is-static">
+              <span className="fin-list-name">{s.title}<small>renews {shortDay(at)}</small></span>
+              <span className="fin-sub-price">
+                <strong>{s.data.currency || 'MVR'} {fmt(s.data.amount)}</strong>
+                <small>{s.data.currency && s.data.currency !== 'MVR' && `≈ MVR ${fmt(mvr)}`}</small>
+              </span>
             </li>
           ))}
         </ul>

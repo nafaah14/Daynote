@@ -49,6 +49,8 @@ export function useFinance() {
       catCustom: s.catCustom || [],
       catMerge: s.catMerge || {},
       catGroups: s.catGroups || [],
+      // Groups of charges you said aren't subscriptions: [{ service, mvr }] (subs.js).
+      notSubs: s.notSubs || [],
       learned: learnedRates(txns),
     };
     const accountRecs = repo.query({ type: ACCOUNT });

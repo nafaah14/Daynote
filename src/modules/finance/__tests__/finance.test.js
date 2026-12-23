@@ -4,7 +4,8 @@ import { planImport, keyIndex, ownTransfers, recategorise, rulesFrom, sameName }
 import { placeSuggestions, toCheck } from '../review';
 import { displayName, autoCategory, merchantKey, applyCategories } from '../categories';
 import * as cats from '../categories';
-import { monthSummary, learnedRates, nextRenewal, subMvr, chargesFor, suggestions, balances, rateFor, mvrOf, passPairs, withPairs, subScope, bankBalance, counts } from '../money';
+import { monthSummary, learnedRates, balances, rateFor, mvrOf, passPairs, withPairs, bankBalance, counts } from '../money';
+import { nextRenewal, subMvr, chargesFor, suggestions, subScope } from '../subs';
 
 // Made-up rows in the banks' own layouts (never real statements).
 const MIB = `"POSTED DATE","VALUE DATE","TRANSACTION TYPE",REFERENCE,DESCRIPTION,AMOUNT,"RUNNING BALANCE"

@@ -175,15 +175,6 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-source p { margin: 6px 0 0; word-break: break-word; }
 .fin-source strong { color: var(--ink-2); margin-right: 4px; }
 
-/* Subscriptions */
-.fin-subs-head { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); padding: var(--sp-3); margin-bottom: var(--sp-3); }
-.fin-subs-head .fin-stat { background: none; border: 0; padding: 4px 6px; }
-.fin-subs-head .fin-stat-n { font-size: 19px; }
-.fin-sub-amt { font-weight: 600; color: var(--ink-2); }
-.fin-sub-amt + span, .fin-sub-last { display: block; }
-.fin-sub-last { color: var(--muted); }
-.fin-sub-month { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.fin-sub-month small { font-size: 10.5px; color: var(--muted); }
 .fin-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 .fin-convert { margin: -4px 0 var(--sp-3); font-size: 13px; color: var(--muted); }
 .fin-convert strong { color: var(--ink); }
@@ -306,8 +297,6 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-history li.is-undone .fin-review-name { color: var(--muted); }
 .fin-history .fin-actions { margin: 0; }
 
-/* Subscriptions: the card */
-.fin-sub-card { display: block; color: var(--ink-2); }
 
 /* Settings: per card / bank */
 .fin-scope { margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3) 0; border: 1px solid var(--rule); border-radius: var(--r); }
@@ -491,3 +480,44 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-q-sum span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fin-q-say { display: flex; align-items: center; gap: 6px; min-height: 20px; margin: -4px 0; font-size: 13px; color: var(--ink-2); }
 
+/* Subscriptions: the figures, then active and stopped beside what's to sort (one at a time on a phone). */
+.fin-subs { display: flex; flex-direction: column; gap: var(--sp-3); }
+.fin-subs-top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px var(--sp-3); padding: var(--sp-4); }
+.fin-subs-top .fin-flow-n small { font-size: .7em; font-weight: 600; color: var(--muted); }
+.fin-subs-cols { display: grid; gap: var(--sp-3); align-items: start; }
+@media (min-width: 720px) { .fin-subs-top { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1000px) {
+  .fin-subs-tabs { display: none; }
+  .fin-subs-cols { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+}
+@media (max-width: 999px) {
+  .fin-subs .is-active-list, .fin-subs .is-stopped-list, .fin-subs .is-sort-list { display: none; }
+  .fin-subs.show-active .is-active-list, .fin-subs.show-stopped .is-stopped-list, .fin-subs.show-sort .is-sort-list { display: block; }
+  .fin-subs.show-sort .fin-subs-cols > .fin-col { display: none; }
+}
+.fin-sub-list { list-style: none; margin: 0; padding: 0; }
+.fin-sub-list li + li { border-top: 1px solid var(--rule); }
+.fin-sub-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fin-sub-row:hover { background: var(--hover-weak); }
+.fin-sub-row.is-off { color: var(--ink-2); }
+.fin-sub-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.fin-sub-name { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+.fin-sub-meta { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.fin-sub-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 1px; }
+.fin-sub-tag { padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 650; color: var(--accent-finance); background: color-mix(in srgb, var(--accent-finance) 12%, var(--card)); }
+.fin-sub-tag.is-warn { color: var(--gold); background: var(--gold-soft); }
+.fin-sub-price { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-sub-price strong { font-size: 14.5px; font-weight: 650; }
+.fin-sub-price small { font-size: 12.5px; color: var(--muted); }
+.fin-sorts { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }
+.fin-sort { display: flex; flex-direction: column; gap: 7px; padding: 12px 14px; border-radius: var(--r); background: var(--paper); font-size: 14px; }
+.fin-sort-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
+.fin-sort-why { font-size: 13px; color: var(--ink-2); }
+.fin-sort-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.fin-sort-hidden { margin-top: var(--sp-3); }
+.fin-sub-say { margin: 0 0 var(--sp-2); padding: 9px 12px; border-radius: var(--r); background: var(--gold-soft); font-size: 13.5px; color: var(--ink-2); }
+.fin-pay-list li { flex-wrap: wrap; align-items: center; }
+.fin-pay-list .fin-pay-day { flex: 1; }
+.fin-pay-list li > .icon-btn { flex: none; width: 32px; height: 32px; }
+.fin-pay-list li.is-moving > :last-child { flex: 1 0 100%; }
+.fin-pay-list + .field { margin-top: var(--sp-4); }
