@@ -51,3 +51,19 @@ export async function patchPushed(db, uid, recordId, dataObj, updatedAtIso) {
       WHERE user_id = ?4 AND id = ?5`,
   ).bind(data, updatedAtIso, snooze, uid, recordId).run();
 }
+
+/** Bank messages the phone sent that Finance hasn't reviewed yet (functions/_lib/phoneSms.js). */
+export async function waitingSms(db, uid) {
+  const { results } = await db.prepare(
+    'SELECT body FROM phone_sms WHERE user_id = ? AND taken_at IS NULL ORDER BY received_at DESC LIMIT 200',
+  ).bind(uid).all();
+  return results.map((r) => r.body);
+}
+
+/** Add or replace a whole record that only this Worker writes. */
+export async function saveRecord(db, uid, rec) {
+  await db.prepare(
+    `INSERT INTO records (user_id, id, type, updated_at, due_at, snooze_until, body) VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5)
+     ON CONFLICT (user_id, id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`,
+  ).bind(uid, rec.id, rec.type, rec.updatedAt, JSON.stringify(rec)).run();
+}

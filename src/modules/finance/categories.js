@@ -1,35 +1,32 @@
-import {
-  ShoppingBasket, Coffee, Fuel, Plane, Receipt, Repeat, HeartPulse, ShoppingBag, Hammer,
-  Send, ArrowDownLeft, ArrowLeftRight, CircleDashed, KeyRound, Tag, Briefcase, Clock, Undo2, TrendingUp,
-} from 'lucide-react';
-
 /**
+ * No screen code here: the server reads bank messages with this too (their icons are icons.js).
+ *
  * Spending categories and the words that put a merchant in one. Checked in order, first hit
  * wins; your own choices (rules, set from a transaction) always come first. Words are matched
  * against the merchant's name in capitals with punctuation turned into spaces.
  */
 export const CATEGORIES = [
-  { id: 'groceries', label: 'Groceries', icon: ShoppingBasket, words: ['GROCERY', 'GROCERIES', 'SUPERMART', 'SUPERMARKET', 'MART', 'STOCKMAN', 'PEOPLES CHOICE', 'UFANVELI', 'HAIYTHARI', 'YELEE', 'FRESH', 'MINI MARKET', 'STO '] },
-  { id: 'food', label: 'Food & drink', icon: Coffee, words: ['CAFE', 'COFFEE', 'BISTRO', 'BAKERY', 'RESTAURANT', 'SAIKOTARI', 'MARRY BROWN', 'BURGER', 'PIZZA', 'KFC', 'DOMINO', 'HOTAA', 'GRILL', 'KITCHEN', 'TEA', 'JUICE', 'DINER', 'EATS', 'FOOD'] },
-  { id: 'subscriptions', label: 'Subscriptions', icon: Repeat, words: ['NETFLIX', 'SPOTIFY', 'GOOGLE ONE', 'GOOGLE', 'YOUTUBE', 'APPLE COM', 'ICLOUD', 'ANTHROPIC', 'CLAUDE', 'OPENAI', 'CHATGPT', 'CLOUDFLARE', 'MICROSOFT', 'ADOBE', 'DISNEY', 'PRIME VIDEO', 'CANVA', 'NOTION', 'GITHUB', 'DROPBOX'] },
-  { id: 'bills', label: 'Bills & utilities', icon: Receipt, words: ['OOREDOO', 'DHIRAAGU', 'MWSC', 'STELCO', 'STATE ELECTRIC', 'FENAKA', 'MEDIANET', 'WAMCO', 'WATER', 'INSURANCE'] },
+  { id: 'groceries', label: 'Groceries', words: ['GROCERY', 'GROCERIES', 'SUPERMART', 'SUPERMARKET', 'MART', 'STOCKMAN', 'PEOPLES CHOICE', 'UFANVELI', 'HAIYTHARI', 'YELEE', 'FRESH', 'MINI MARKET', 'STO '] },
+  { id: 'food', label: 'Food & drink', words: ['CAFE', 'COFFEE', 'BISTRO', 'BAKERY', 'RESTAURANT', 'SAIKOTARI', 'MARRY BROWN', 'BURGER', 'PIZZA', 'KFC', 'DOMINO', 'HOTAA', 'GRILL', 'KITCHEN', 'TEA', 'JUICE', 'DINER', 'EATS', 'FOOD'] },
+  { id: 'subscriptions', label: 'Subscriptions', words: ['NETFLIX', 'SPOTIFY', 'GOOGLE ONE', 'GOOGLE', 'YOUTUBE', 'APPLE COM', 'ICLOUD', 'ANTHROPIC', 'CLAUDE', 'OPENAI', 'CHATGPT', 'CLOUDFLARE', 'MICROSOFT', 'ADOBE', 'DISNEY', 'PRIME VIDEO', 'CANVA', 'NOTION', 'GITHUB', 'DROPBOX'] },
+  { id: 'bills', label: 'Bills & utilities', words: ['OOREDOO', 'DHIRAAGU', 'MWSC', 'STELCO', 'STATE ELECTRIC', 'FENAKA', 'MEDIANET', 'WAMCO', 'WATER', 'INSURANCE'] },
   // Rent can go to the same company as a bill (STELCO): an amount rule (set from a payment)
   // tells the two apart — see autoCategory.
-  { id: 'rent', label: 'Rent', icon: KeyRound, words: ['RENT', 'RENTAL', 'HOUSE RENT', 'FLAT RENT'] },
-  { id: 'transport', label: 'Fuel & transport', icon: Fuel, words: ['FUEL', 'PETROL', 'TAXI', 'FERRY', 'MTCC', 'UBER', 'PARKING', 'SPEED'] },
-  { id: 'travel', label: 'Travel', icon: Plane, words: ['TRAVEL', 'TOURS', 'AIRLINE', 'AIRWAYS', 'MALDIVIAN', 'HOTEL', 'BOOKING', 'AGODA', 'AIRBNB', 'EXPEDIA', 'EMIRATES', 'SRILANKAN', 'INDIGO'] },
-  { id: 'health', label: 'Health', icon: HeartPulse, words: ['PHARMACY', 'OPTICAL', 'EYE CARE', 'EYECARE', 'CLINIC', 'HOSPITAL', 'ADK', 'IGMH', 'TREE TOP', 'MEDICAL', 'DENTAL', 'HEALTH'] },
-  { id: 'shopping', label: 'Shopping', icon: ShoppingBag, words: ['RELIANCE', 'BLINKIT', 'AMAZON', 'ALIEXPRESS', 'SHEIN', 'TEMU', 'STORE', 'SHOP', 'FIHAARA', 'FASHION'] },
-  { id: 'home', label: 'Home & hardware', icon: Hammer, words: ['BUILDERS', 'HARDWARE', 'ALMOZA', 'FURNITURE', 'ELECTRONICS', 'HOME'] },
-  { id: 'transfers', label: 'Sent to people', icon: Send },
+  { id: 'rent', label: 'Rent', words: ['RENT', 'RENTAL', 'HOUSE RENT', 'FLAT RENT'] },
+  { id: 'transport', label: 'Fuel & transport', words: ['FUEL', 'PETROL', 'TAXI', 'FERRY', 'MTCC', 'UBER', 'PARKING', 'SPEED'] },
+  { id: 'travel', label: 'Travel', words: ['TRAVEL', 'TOURS', 'AIRLINE', 'AIRWAYS', 'MALDIVIAN', 'HOTEL', 'BOOKING', 'AGODA', 'AIRBNB', 'EXPEDIA', 'EMIRATES', 'SRILANKAN', 'INDIGO'] },
+  { id: 'health', label: 'Health', words: ['PHARMACY', 'OPTICAL', 'EYE CARE', 'EYECARE', 'CLINIC', 'HOSPITAL', 'ADK', 'IGMH', 'TREE TOP', 'MEDICAL', 'DENTAL', 'HEALTH'] },
+  { id: 'shopping', label: 'Shopping', words: ['RELIANCE', 'BLINKIT', 'AMAZON', 'ALIEXPRESS', 'SHEIN', 'TEMU', 'STORE', 'SHOP', 'FIHAARA', 'FASHION'] },
+  { id: 'home', label: 'Home & hardware', words: ['BUILDERS', 'HARDWARE', 'ALMOZA', 'FURNITURE', 'ELECTRONICS', 'HOME'] },
+  { id: 'transfers', label: 'Sent to people' },
   // Money in (`in`): its own kinds; 'income' is whatever none of them says.
-  { id: 'salary', label: 'Salary', icon: Briefcase, in: true, words: ['SALARY', 'PAYROLL', 'WAGES'] },
-  { id: 'allowance', label: 'Overtime & allowance', icon: Clock, in: true, words: ['OVERTIME', 'ALLOWANCE', 'BONUS', 'INCENTIVE'] },
-  { id: 'refund', label: 'Refunds', icon: Undo2, in: true, words: ['REFUND', 'REVERSAL', 'CASHBACK'] },
-  { id: 'returns', label: 'Dividends & interest', icon: TrendingUp, in: true, words: ['DIVIDEND', 'INTEREST'] },
-  { id: 'income', label: 'Other money in', icon: ArrowDownLeft, in: true },
-  { id: 'own', label: 'Between my accounts', icon: ArrowLeftRight },
-  { id: 'other', label: 'Other', icon: CircleDashed },
+  { id: 'salary', label: 'Salary', in: true, words: ['SALARY', 'PAYROLL', 'WAGES'] },
+  { id: 'allowance', label: 'Overtime & allowance', in: true, words: ['OVERTIME', 'ALLOWANCE', 'BONUS', 'INCENTIVE'] },
+  { id: 'refund', label: 'Refunds', in: true, words: ['REFUND', 'REVERSAL', 'CASHBACK'] },
+  { id: 'returns', label: 'Dividends & interest', in: true, words: ['DIVIDEND', 'INTEREST'] },
+  { id: 'income', label: 'Other money in', in: true },
+  { id: 'own', label: 'Between my accounts' },
+  { id: 'other', label: 'Other' },
 ];
 
 /**
@@ -56,7 +53,7 @@ export function applyCategories(s = {}) {
   const merge = { ...(s.catMerge || {}) };
   const all = [
     ...CATEGORIES.filter((c) => c.id !== 'other'),
-    ...(s.catCustom || []).map((c) => ({ id: c.id, label: c.label, icon: Tag, custom: true })),
+    ...(s.catCustom || []).map((c) => ({ id: c.id, label: c.label, custom: true })),
     CATEGORIES.find((c) => c.id === 'other'),
   ].map((c) => (names[c.id] && !FIXED.has(c.id) ? { ...c, label: names[c.id] } : c));
   CAT = Object.fromEntries(all.map((c) => [c.id, c]));

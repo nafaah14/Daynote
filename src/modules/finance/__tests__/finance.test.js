@@ -427,3 +427,10 @@ describe('POS purchase SMS', () => {
     expect(readSmsText(`${pos('36.00', '111111')} ${pos('12.50', '222222')}`).rows).toHaveLength(2);
   });
 });
+
+describe('an ATM stamp', () => {
+  it('is read year first, never its time as a day', () => {
+    expect(dayFirst('2026-03-31 14-03-14')).toEqual({ date: '2026-03-31', time: '14:03' });
+    expect(dayFirst('31-03-2026 14-03-14')).toEqual({ date: '2026-03-31', time: '14:03' });
+  });
+});

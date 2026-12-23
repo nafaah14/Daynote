@@ -18,6 +18,7 @@ import {
 } from '../_lib/session.js';
 import { registerFiles } from '../_lib/files.js';
 import { registerPhoneSms } from '../_lib/phoneSms.js';
+import { registerPhoneAdd } from '../_lib/phoneAdd.js';
 
 const app = new Hono().basePath('/api');
 
@@ -304,6 +305,7 @@ registerFiles(app, needUser);
 /* ------------------------- Finance: SMS from the phone ------------------ */
 
 registerPhoneSms(app, needUser);
+registerPhoneAdd(app, needUser);
 
 /* ----------------------------- widgets --------------------------------- */
 

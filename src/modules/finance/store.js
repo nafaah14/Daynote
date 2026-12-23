@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { useRepo } from '../../core/db/repo';
-import { planImport, rulesFrom, ownTransfers, ruleKeyOf, keyIndex } from './match';
-import { DEFAULT_RATES, CARD_RATE, learnedRates, withPairs } from './money';
-import { merchantKey, amountKey, applyCategories, autoCategory, displayName } from './categories';
+import { planImport, ruleKeyOf } from './match';
+import { CARD_RATE } from './money';
+import { merchantKey, amountKey, autoCategory, displayName } from './categories';
 import { METHODS } from './quick';
-import { buildAccounts, movesOf, nowParts, keyFor, addDays, inMvr, CASH } from './balance';
+import { movesOf, nowParts, keyFor, addDays, inMvr, CASH } from './balance';
+import { financeFrom, planRecords, TXN, SUB, RULE, SETTINGS, IMPORT, ACCOUNT, TRIP, GOAL, WIDGET } from './load';
 
 /**
  * Finance's records. A transaction is one `finance.txn` (title = the merchant or person as
@@ -13,67 +14,11 @@ import { buildAccounts, movesOf, nowParts, keyFor, addDays, inMvr, CASH } from '
  * a `finance.account` an account you named, added or corrected (balance.js);
  * a `finance.import` per import (its files and the transactions it added, so it can be undone).
  */
-export const TXN = 'finance.txn';
-export const SUB = 'finance.sub';
-export const RULE = 'finance.rule';
-export const SETTINGS = 'finance.settings';
-export const IMPORT = 'finance.import';
-export const ACCOUNT = 'finance.account';
-export const TRIP = 'finance.trip';
-export const GOAL = 'finance.goal';
-/** The figures the phone's home screen draws (widget.js). */
-export const WIDGET = 'finance.widget';
-
-const byWhen = (a, b) => `${b.data.date}${b.data.time || ''}`.localeCompare(`${a.data.date}${a.data.time || ''}`) || (b.data.seq ?? 0) - (a.data.seq ?? 0);
+export { TXN, SUB, RULE, SETTINGS, IMPORT, ACCOUNT, TRIP, GOAL, WIDGET };
 
 export function useFinance() {
   const repo = useRepo();
-  return useMemo(() => {
-    // Same amount in and out → both cancel out (passWith), worked out fresh every time.
-    const txns = withPairs(repo.query({ type: TXN }).sort(byWhen));
-    const subs = repo.query({ type: SUB });
-    const ruleRecs = repo.query({ type: RULE });
-    const settingsRec = repo.query({ type: SETTINGS })[0] || null;
-    const s = settingsRec?.data || {};
-    // Your category names, added and combined categories, before anything reads CAT.
-    applyCategories(s);
-    const settings = {
-      rates: { ...DEFAULT_RATES, ...(s.rates || {}) },
-      userRates: s.rates || {},
-      ownNames: s.ownNames || [],
-      notOwn: s.notOwn || [],
-      cards: s.cards || {},
-      rateBy: s.rateBy || {},
-      // Ask to check anything this big (MVR) after an import; 0 = never.
-      reviewOver: s.reviewOver ?? 5000,
-      // Places you joined: key → the name they go under; pairs you said aren't one place.
-      placeAlias: s.placeAlias || {},
-      placeApart: s.placeApart || [],
-      catNames: s.catNames || {},
-      catCustom: s.catCustom || [],
-      catMerge: s.catMerge || {},
-      catGroups: s.catGroups || [],
-      // Groups of charges you said aren't subscriptions: [{ service, mvr }] (subs.js).
-      notSubs: s.notSubs || [],
-      // Reports you saved: [{ name, f, by }] (report.js).
-      reports: s.reports || [],
-      // Monthly limits: [{ cat, amount }] (savemath.js).
-      limits: s.limits || [],
-      learned: learnedRates(txns),
-    };
-    const accountRecs = repo.query({ type: ACCOUNT });
-    const trips = repo.query({ type: TRIP });
-    const goals = repo.query({ type: GOAL });
-    const widgetRec = repo.query({ type: WIDGET }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] || null;
-    settings.accounts = buildAccounts(accountRecs, txns, settings);
-    // Deleted transactions are kept (soft delete): listed to restore, and a statement that has them
-    // again offers them back instead of adding them twice.
-    const deleted = repo.all.filter((r) => r.type === TXN && r.deletedAt).sort(byWhen);
-    const deletedByKey = keyIndex(deleted, (r) => r.id);
-    const imports = repo.query({ type: IMPORT }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    const learnedNames = ownTransfers(txns, settings).learned;
-    return { repo, txns, subs, trips, goals, widgetRec, accountRecs, ruleRecs, rules: rulesFrom(ruleRecs), settingsRec, settings, deleted, deletedByKey, imports, learnedNames };
-  }, [repo]);
+  return useMemo(() => ({ repo, ...financeFrom(repo.all) }), [repo]);
 }
 
 /** Plan an import against what's stored (nothing written). */
@@ -84,25 +29,7 @@ export const plan = (fin, rows) => planImport(fin.txns, rows, { settings: fin.se
  * deleted ones it had are brought back when `revive`, and a finance.import record notes it.
  */
 export async function applyPlan(fin, p, log = null) {
-  const now = new Date().toISOString();
-  const byId = new Map([...fin.txns, ...(fin.deleted || [])].map((t) => [t.id, t]));
-  const created = p.create.map((c) => fin.repo.draft(TXN, { title: c.title, data: c.data }));
-  const revived = log?.revive ? p.revive.map((id) => ({ ...byId.get(id), deletedAt: null, updatedAt: now })) : [];
-  const list = [
-    ...created,
-    ...p.update.map((u) => ({ ...byId.get(u.id), title: u.title ?? byId.get(u.id).title, data: u.data, updatedAt: now })),
-    ...revived,
-  ];
-  if (log) {
-    list.push(fin.repo.draft(IMPORT, {
-      title: log.files.length ? log.files.join(', ') : `${log.sms} SMS`,
-      data: {
-        files: log.files, sms: log.sms, created: created.map((r) => r.id), revived: revived.map((r) => r.id),
-        merged: p.merged, dup: p.dup, undoneAt: null,
-      },
-    }));
-  }
-  return fin.repo.bulkWrite(list);
+  return fin.repo.bulkWrite(planRecords(fin, p, log, (type, fields) => fin.repo.draft(type, fields)));
 }
 
 /** Undo an import: its transactions go (soft — Bring back puts them back). Ones it joined stay joined. */

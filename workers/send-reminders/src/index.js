@@ -25,7 +25,9 @@
 import webpush from 'web-push';
 import {
   listUserIds, queryDue, querySnoozed, queryByType, patchDeletedAt, patchPushed,
+  waitingSms, saveRecord,
 } from './store.js';
+import { limitAlerts, SENT_ID, SENT_TYPE } from '../../../src/modules/finance/limitalert.js';
 
 /* Comfortably wider than the schedule, so a slow or skipped run doesn't drop a
    reminder. pushedAt prevents the overlap from sending twice. */
@@ -107,7 +109,10 @@ async function run(env) {
       });
     }
 
-    if (!due.length) continue;
+    // Finance limits: near or passed, with the card SMS not reviewed yet counted in.
+    const limits = await dueLimits(db, uid, now).catch((e) => { console.log(`limits: ${e.message}`); return null; });
+
+    if (!due.length && !limits?.alerts.length) continue;
 
     const subRecords = await queryByType(db, uid, SUB);
     const subs = subRecords.filter((r) => !r.deletedAt && r.data?.endpoint);
@@ -124,22 +129,53 @@ async function run(env) {
         alarm: !!notice.alarm,
       });
 
-      await Promise.all(subs.map((s) =>
-        webpush
-          .sendNotification({ endpoint: s.data.endpoint, keys: s.data.keys }, payload)
-          .catch(async (err) => {
-            // 404/410 means the browser dropped it — retiring dead endpoints
-            // stops us retrying them every five minutes forever
-            if (err.statusCode === 404 || err.statusCode === 410) {
-              await patchDeletedAt(db, uid, s.id, new Date().toISOString()).catch(() => {});
-            }
-          })
-      ));
+      await pushTo(db, uid, subs, payload);
 
       await patchPushed(db, uid, rec.id, mark || { ...rec.data, pushedAt: now }, now);
       sent++;
     }
+
+    if (limits?.alerts.length) {
+      for (const a of limits.alerts) {
+        await pushTo(db, uid, subs, JSON.stringify({ title: a.title, body: a.body, tag: `finance-limit-${a.cat}`, url: '/finance?tab=savings' }));
+        sent++;
+      }
+      await saveRecord(db, uid, limits.record);
+    }
   }
 
   console.log(`Pushed ${sent} notification(s).`);
+}
+
+/** One notification to every device; ones the browser dropped are retired. */
+const pushTo = (db, uid, subs, payload) => Promise.all(subs.map((s) =>
+  webpush
+    .sendNotification({ endpoint: s.data.endpoint, keys: s.data.keys }, payload)
+    .catch(async (err) => {
+      // 404/410 means the browser dropped it — retiring dead endpoints
+      // stops us retrying them every five minutes forever
+      if (err.statusCode === 404 || err.statusCode === 410) {
+        await patchDeletedAt(db, uid, s.id, new Date().toISOString()).catch(() => {});
+      }
+    })
+));
+
+/** Which limits to tell about now, and the record of what was told (src/modules/finance/limitalert.js). */
+async function dueLimits(db, uid, now) {
+  const live = (l) => l.filter((r) => !r.deletedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const figures = live(await queryByType(db, uid, 'finance.widget'))[0]?.data;
+  if (!figures?.limits?.length) return null;
+  const settings = live(await queryByType(db, uid, 'finance.settings'))[0]?.data || {};
+  if (settings.limitNotify === false) return null;
+  const waiting = await waitingSms(db, uid);
+  const rules = waiting.length ? live(await queryByType(db, uid, 'finance.rule')) : [];
+  const before = (await queryByType(db, uid, SENT_TYPE))[0];
+  const { alerts, sent } = limitAlerts({ figures, settings, rules, waiting, sent: before?.data, now });
+  return {
+    alerts,
+    record: {
+      id: SENT_ID, type: SENT_TYPE, title: 'Limits told about', createdAt: before?.createdAt || now, updatedAt: now, deletedAt: null, dueAt: null,
+      doneAt: null, home: 'auto', tags: [], links: [], notes: '', schemaVersion: 1, data: sent,
+    },
+  };
 }

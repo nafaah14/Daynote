@@ -22,7 +22,7 @@ describe('the home screen figures', () => {
   it('match the page: balance, spent, limits and the trip', () => {
     expect(f).toMatchObject({ month: '2026-12', spent: 300, came: 0, total: 700, oldest: '2026-12-05' });
     expect(f.accounts).toEqual([{ name: 'MIB ··1000', kind: 'bank', cur: 'MVR', balance: 700, mvr: 700, to: '2026-12-05' }]);
-    expect(f.limits).toEqual([{ name: 'Food & drink', spent: 300, amount: 500 }, { name: 'All spending', spent: 300, amount: 1000 }]);
+    expect(f.limits).toEqual([{ cat: 'food', name: 'Food & drink', spent: 300, amount: 500 }, { cat: 'all', name: 'All spending', spent: 300, amount: 1000 }]);
     expect(f.trip).toMatchObject({ id: 't', spent: 300, planned: 900 });
   });
   it('list the renewals ahead of running subscriptions', () => {

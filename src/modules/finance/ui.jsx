@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { CAT } from './categories';
+import { iconOf } from './icons';
 import { fmt, monthLabel, shiftMonth, thisMonth, isYear } from './money';
 
 /**
@@ -35,7 +36,7 @@ export function MonthBar({ value, onChange }) {
 /** A category's icon in its round badge. */
 export function CatBadge({ id, size = 'md' }) {
   const c = CAT[id] || CAT.other;
-  const Icon = c.icon;
+  const Icon = iconOf(c.id);
   return (
     <span className={`fin-cat-badge is-${size} cat-${c.in ? 'income' : c.id}`} title={c.label} aria-hidden>
       <Icon size={size === 'sm' ? 14 : 16} strokeWidth={2} />

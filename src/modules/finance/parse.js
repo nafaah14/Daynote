@@ -55,6 +55,9 @@ const round2 = (n) => Math.round(n * 100) / 100;
  * there is one (19-34-08, 07:39:41, 02:21).
  */
 export function dayFirst(str) {
+  // An ATM's stamp is year first (2026-03-31 14-03-14): read it whole, or its time looks like a day.
+  const atm = String(str || '').match(/\b(\d{4})-(\d{2})-(\d{2}) (\d{2})-(\d{2})-\d{2}\b/);
+  if (atm) return { date: `${atm[1]}-${atm[2]}-${atm[3]}`, time: `${atm[4]}:${atm[5]}` };
   const m = String(str || '').match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b(?:\s+(?:at\s+)?(\d{1,2})[-:.](\d{2})(?:[-:.](\d{2}))?)?/);
   if (!m) return null;
   const [, d, mo, y, hh, mm] = m;
@@ -218,7 +221,7 @@ const isAmount = (s) => /^-?[\d,]+\.\d{2}$/.test(s);
 const isBankDay = (s) => /^\d{4}\/\d{2}\/\d{2}$/.test(s);
 /** The bank's own numbers under a row's type: FT26001FJ4ZX\B26, then BLAZ… / MADVIPS… / RB… / an ATM's. */
 const isFtRef = (s) => /^FT\w+\\\w+$/i.test(s);
-const isRef = (s) => /^[A-Z0-9]{12,}$/i.test(s) && /\d{4}/.test(s);
+const isRef = (s) => /^[A-Z0-9]{12,}$/i.test(s) && /\d/.test(s);
 
 /**
  * BML's account statement (PDF): the same rows as its CSV, so it is read by the same code and

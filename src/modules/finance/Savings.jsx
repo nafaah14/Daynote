@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { PiggyBank, Plus, Pencil } from 'lucide-react';
-import { Card, EmptyState, Sheet, Button, Field, Input, Select } from '../../core/ui/components';
+import { Card, EmptyState, Sheet, Button, Field, Input, Select, Toggle, OptionRow } from '../../core/ui/components';
 import { CAT, GROUPS, pickableFor } from './categories';
 import { fmt, monthLabel, shortDay, thisMonth } from './money';
 import { nowParts, positions } from './balance';
 import { goalsOf, savedTotals, limitsOf, ideas, usual } from './savemath';
 import { saveSettings, GOAL } from './store';
 import { Meter } from './Trips';
+import { permission } from '../../core/notifications/push';
 
 const num = (v) => Number(String(v).replace(/,/g, '')) || 0;
 export const limitName = (cat) => (cat === 'all' ? 'All spending' : cat.startsWith('g-') ? GROUPS.find((g) => g.id === cat)?.label || 'A group' : CAT[cat]?.label || 'Other');
@@ -89,7 +90,10 @@ export default function Savings({ fin }) {
           {limits.length ? <LimitList list={limits} onPick={(l) => setLimit({ cat: l.cat })} /> : (
             <EmptyState icon={PiggyBank} title="No limits yet" body="Set what you want to stay under in a month: all spending, or one category like Food and drink." />
           )}
-          {limits.length > 0 && <p className="fin-help">The same every month. The Summary shows them, marked when 80% is used.</p>}
+          {limits.length > 0 && (
+            <OptionRow title="Notify me" hint={`At 80% of a limit, and when it is passed. Card SMS from your phone count within minutes, before you review them.${fin.settings.limitNotify && permission() !== 'granted' ? ' Notifications are off on this device: turn them on in Settings.' : ''}`}
+              control={<Toggle checked={fin.settings.limitNotify} onChange={(on) => saveSettings(fin, { limitNotify: on })} label="Notify me about limits" />} />
+          )}
         </Card>
       </div>
 
