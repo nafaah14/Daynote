@@ -21,6 +21,8 @@ export const IMPORT = 'finance.import';
 export const ACCOUNT = 'finance.account';
 export const TRIP = 'finance.trip';
 export const GOAL = 'finance.goal';
+/** The figures the phone's home screen draws (widget.js). */
+export const WIDGET = 'finance.widget';
 
 const byWhen = (a, b) => `${b.data.date}${b.data.time || ''}`.localeCompare(`${a.data.date}${a.data.time || ''}`) || (b.data.seq ?? 0) - (a.data.seq ?? 0);
 
@@ -62,6 +64,7 @@ export function useFinance() {
     const accountRecs = repo.query({ type: ACCOUNT });
     const trips = repo.query({ type: TRIP });
     const goals = repo.query({ type: GOAL });
+    const widgetRec = repo.query({ type: WIDGET }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] || null;
     settings.accounts = buildAccounts(accountRecs, txns, settings);
     // Deleted transactions are kept (soft delete): listed to restore, and a statement that has them
     // again offers them back instead of adding them twice.
@@ -69,7 +72,7 @@ export function useFinance() {
     const deletedByKey = keyIndex(deleted, (r) => r.id);
     const imports = repo.query({ type: IMPORT }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const learnedNames = ownTransfers(txns, settings).learned;
-    return { repo, txns, subs, trips, goals, accountRecs, ruleRecs, rules: rulesFrom(ruleRecs), settingsRec, settings, deleted, deletedByKey, imports, learnedNames };
+    return { repo, txns, subs, trips, goals, widgetRec, accountRecs, ruleRecs, rules: rulesFrom(ruleRecs), settingsRec, settings, deleted, deletedByKey, imports, learnedNames };
   }, [repo]);
 }
 

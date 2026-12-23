@@ -9,6 +9,7 @@ import Accounts from './Accounts';
 import Reports from './Reports';
 import Trips from './Trips';
 import Savings from './Savings';
+import { useWidgetFigures } from './widget';
 import QuickAdd from './QuickAdd';
 import ImportPage from './Import';
 import FinanceSettings from './Settings';
@@ -47,6 +48,7 @@ const TABS = [
 
 function FinanceScreen() {
   const fin = useFinance();
+  useWidgetFigures(fin);
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const loc = useLocation();
@@ -56,9 +58,16 @@ function FinanceScreen() {
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [more, setMore] = useState(false);
   const extra = TABS.find((t) => t.extra && t.id === params.get('tab'));
-  // Quick add: from the header, or ?add=1 (a shortcut to here).
-  const [adding, setAdding] = useState(() => (params.get('add') ? {} : null));
-  const closeAdd = () => { setAdding(null); if (params.get('add')) set({ add: '' }); };
+  // Quick add: from the header, or ?add=1 (the phone's ＋ widget), which leaves the address at
+  // once: before the sheet takes its Back step, and so a reload doesn't open it again.
+  const [adding, setAdding] = useState(null);
+  useEffect(() => {
+    if (!params.get('add')) return;
+    const next = new URLSearchParams(params);
+    next.delete('add');
+    setParams(next, { replace: true });
+    setAdding({});
+  }, [params, setParams]);
   // To check isn't one of the tabs: it opens from the Summary or after an import.
   const tab = params.get('tab') === 'review' || TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview';
   const month = /^\d{4}(-\d{2})?$/.test(params.get('m') || '') ? params.get('m') : thisMonth();
@@ -163,7 +172,7 @@ function FinanceScreen() {
       {tab === 'savings' && <Savings fin={fin} />}
       {tab === 'trips' && <Trips fin={fin} picked={params.get('trip') || ''} onPick={(trip) => set({ trip })} />}
 
-      {adding && <QuickAdd fin={fin} start={adding} onClose={closeAdd} />}
+      {adding && <QuickAdd fin={fin} start={adding} onClose={() => setAdding(null)} />}
       {settings && <FinanceSettings fin={fin} onClose={() => setSettings(false)} />}
       {phoneOpen && (
         <PhoneReview fin={fin} messages={phone.messages} reload={phone.reload}

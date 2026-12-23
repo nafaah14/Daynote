@@ -10,6 +10,7 @@ import { CatBadge } from './ui';
 import { shortDay } from './money';
 import { useBackTo } from '../../core/backTo';
 import { toCheck } from './review';
+import { useWidgetFigures } from './widget';
 import { PhoneSetup, PhoneReview, usePhoneSms } from './Phone';
 
 /**
@@ -58,6 +59,7 @@ async function pdfWords(f) {
  */
 export default function ImportPage() {
   const fin = useFinance();
+  useWidgetFigures(fin);
   const backTo = useBackTo();
   const nav = useNavigate();
   // Opened from an account's Upload: files whose name doesn't say are that account's.
