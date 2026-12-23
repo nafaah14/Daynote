@@ -38,9 +38,9 @@ self.addEventListener('message', (event) => {
 
 /**
  * Fetch strategy:
- *   - Navigations (opening the app / any route): network first so you get the
- *     freshest deploy, falling back to the cached shell when offline. SPA
- *     routes all resolve to index.html.
+ *   - Navigations (opening the app / any route): the saved page first so the app
+ *     opens at once, refreshed in the background. SPA routes all resolve to
+ *     index.html.
  *   - Same-origin GET assets (hashed JS/CSS/icons): cache first — they're
  *     immutable by hash, so once cached they're safe to serve instantly, and
  *     we still update the cache in the background.
@@ -57,16 +57,18 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/drive-')) return;
 
   if (request.mode === 'navigate') {
+    // The saved page at once; the network's copy is kept for next time (a new deploy also
+    // installs a new worker, which shows the Update toast).
     event.respondWith((async () => {
-      try {
-        const fresh = await fetch(request);
-        const cache = await caches.open(CACHE);
-        cache.put('/index.html', fresh.clone());
-        return fresh;
-      } catch {
-        const cache = await caches.open(CACHE);
-        return (await cache.match('/index.html')) || (await cache.match('/')) || Response.error();
-      }
+      const cache = await caches.open(CACHE);
+      const saved = await cache.match('/index.html');
+      const fresh = fetch(request).then(async (res) => {
+        if (res.ok) await cache.put('/index.html', res.clone());
+        return res;
+      });
+      if (!saved) return fresh.catch(async () => (await cache.match('/')) || Response.error());
+      event.waitUntil(fresh.catch(() => {}));
+      return saved;
     })());
     return;
   }
@@ -76,7 +78,9 @@ self.addEventListener('fetch', (event) => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(request);
     const network = fetch(request).then((res) => {
-      if (res && res.ok) cache.put(request, res.clone());
+      // A file gone after a deploy answers with the app page: never keep that as the file.
+      const page = res.headers.get('content-type')?.includes('text/html');
+      if (res.ok && !page) cache.put(request, res.clone());
       return res;
     }).catch(() => null);
     return hit || (await network) || Response.error();

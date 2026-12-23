@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { RepoProvider } from './core/db/repo';
 import { SettingsProvider } from './core/settings/settings';
@@ -6,7 +5,6 @@ import SettingsSync from './core/settings/SettingsSync';
 import { EditorHost } from './core/ui/editors';
 import AppShell from './core/shell/AppShell';
 import { ErrorBoundary } from './core/shell/ErrorBoundary';
-import SplashScreen from './core/splash/SplashScreen';
 import SettingsPage from './settings/Settings';
 import { allRoutes } from './registry';
 import { ModuleEditors } from './registry-editors';
@@ -15,11 +13,8 @@ import UpdatePrompt from './core/pwa/UpdatePrompt';
 import { NavLog } from './core/backTo';
 
 export default function App() {
-  const [showSplash, setShowSplash] = useState(true);
-
   return (
     <>
-      {showSplash && <SplashScreen onFinish={() => setShowSplash(false)} />}
       <UpdatePrompt />
       <SettingsProvider>
         <RepoProvider>

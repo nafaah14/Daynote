@@ -14,6 +14,14 @@ const ready = Promise.race([
 ready.then(() => createRoot(document.getElementById('root')).render(
   <StrictMode><App /></StrictMode>
 ));
+// A screen's code that is gone after a deploy (an older saved page): load the new version, once.
+window.addEventListener('vite:preloadError', (e) => {
+  if (Date.now() - Number(sessionStorage.getItem('daybook.reloaded') || 0) < 60_000) return;
+  sessionStorage.setItem('daybook.reloaded', String(Date.now()));
+  e.preventDefault();
+  window.location.reload();
+});
+
 // PWA: register the service worker for install + notifications.
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
