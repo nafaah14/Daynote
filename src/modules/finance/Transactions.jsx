@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Search, ReceiptText, X, RotateCcw, Trash2, Pencil } from 'lucide-react';
 import { Card, EmptyState, Sheet, Button, Field, Input, Select, Toggle, OptionRow } from '../../core/ui/components';
-import { Section, Cards, ItemCard, AddBar } from '../../core/ui/kit';
-import { CAT, PICKABLE, GROUPS, groupOf, autoCategory, displayName, words, merchantKey, resolveCat } from './categories';
+import { Section, Cards, ItemCard } from '../../core/ui/kit';
+import { CAT, PICKABLE, pickableFor, GROUPS, groupOf, autoCategory, displayName, words, merchantKey, resolveCat } from './categories';
 import {
   catOf, isOwn, mvrOf, inPeriod, isYear, fmt, scopeOf, scopeLabel, rateFor, counts, isPassed, leftOutWhy,
 } from './money';
-import { TXN, setRule, refresh, restore, saveSettings, setPassOk, ensureCash } from './store';
+import { setRule, refresh, restore, saveSettings, setPassOk, ensureCash } from './store';
 import { CASH, OUTSIDE, isWithdrawal, keyOf, otherOf } from './balance';
 import { CatBadge, Amount } from './ui';
 import { dayLabel, shortDay } from './money';
@@ -18,10 +18,9 @@ import { PlaceSheet } from './Edit';
  * Filters: words (merchant, person, note, account), category, account, place, one day. Deleted ones are
  * kept and listed at the foot to restore.
  */
-export default function Transactions({ fin, month, filters, setFilters }) {
+export default function Transactions({ fin, month, filters, setFilters, onAdd }) {
   const [open, setOpen] = useState(null);
   const [editPlace, setEditPlace] = useState(null);
-  const [draft, setDraft] = useState('');
   const [showDeleted, setShowDeleted] = useState(false);
   const { q = '', cat = '', account = '', day = '', place = '' } = filters;
   // The view is in the URL, and the last one picked is kept on this device as the default.
@@ -94,29 +93,6 @@ export default function Transactions({ fin, month, filters, setFilters }) {
     return list;
   }, [rows, fin.settings, view]);
 
-  /** "Coffee 45" → a cash spend of MVR 45 today. */
-  const quickAdd = () => {
-    const s = draft.trim();
-    let name; let amount; let m;
-    if ((m = s.match(/^(.+?)\s+(\d+(?:[.,]\d{1,2})?)$/))) [, name, amount] = m;
-    else if ((m = s.match(/^(\d+(?:[.,]\d{1,2})?)\s+(.+)$/))) [, amount, name] = m;
-    else return;
-    const value = Number(amount.replace(',', '.'));
-    if (!name || !value) return;
-    const d = new Date();
-    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const data = {
-      date, time: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
-      dir: 'out', mvr: value, cur: 'MVR', fx: null, kind: 'cash', party: name, note: '', type: 'Cash',
-      bank: null, account: 'Cash', card: null, balance: null, seq: 0, ref: '',
-      keys: [`cash:${Date.now()}`], sources: ['manual'], cat: null, catSet: false, own: null, ownAuto: false, skip: false,
-    };
-    const title = displayName(name);
-    data.cat = autoCategory({ ...data, title }, fin.rules);
-    fin.repo.create(TXN, { title, data });
-    setDraft('');
-  };
-
   const filterOn = cat || account || day || q || place;
 
   // Totals of what is listed (so they follow the filters). Only counted money, as on Summary —
@@ -183,7 +159,8 @@ export default function Transactions({ fin, month, filters, setFilters }) {
       {groups.length === 0 ? (
         <Card>
           <EmptyState icon={ReceiptText} title={filterOn ? 'Nothing matches' : `No transactions this ${isYear(month) ? 'year' : 'month'}`}
-            body={filterOn ? 'Try another word or category.' : 'Import a statement or paste SMS, or add a cash spend below.'} />
+            body={filterOn ? 'Try another word or category.' : 'Import a statement or paste SMS, or add one.'}
+            action={!filterOn && <Button variant="primary" onClick={() => onAdd('')}>Add</Button>} />
         </Card>
       ) : groups.map((g) => {
         const cards = (
@@ -234,9 +211,6 @@ export default function Transactions({ fin, month, filters, setFilters }) {
           </Cards>
         </Section>
       )}
-
-      <AddBar value={draft} onChange={setDraft} onSubmit={quickAdd}
-        placeholder="Add a cash spend — e.g. Coffee 45" accent="var(--accent-finance)" />
 
       {open && <TxnSheet fin={fin} id={open} onClose={() => setOpen(null)} />}
       {editPlace && <PlaceSheet fin={fin} placeKey={editPlace} onClose={() => setEditPlace(null)} />}
@@ -412,7 +386,8 @@ export function TxnSheet({ fin, id, onClose }) {
           if (next === 'rent' && d.mvr != null) setApplyTo('amount');
           else if (applyTo === 'amount' && cat === 'rent') setApplyTo('all');
         }}>
-          {PICKABLE.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          {pickableFor(d.dir).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          {!pickableFor(d.dir).some((c) => c.id === cat) && <option value={cat}>{CAT[cat]?.label}</option>}
         </Select>
       </Field>
       {catChanged && !(d.unknown && !name.trim()) && (

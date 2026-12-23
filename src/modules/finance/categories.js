@@ -1,6 +1,6 @@
 import {
   ShoppingBasket, Coffee, Fuel, Plane, Receipt, Repeat, HeartPulse, ShoppingBag, Hammer,
-  Send, ArrowDownLeft, ArrowLeftRight, CircleDashed, KeyRound, Tag,
+  Send, ArrowDownLeft, ArrowLeftRight, CircleDashed, KeyRound, Tag, Briefcase, Clock, Undo2, TrendingUp,
 } from 'lucide-react';
 
 /**
@@ -22,7 +22,12 @@ export const CATEGORIES = [
   { id: 'shopping', label: 'Shopping', icon: ShoppingBag, words: ['RELIANCE', 'BLINKIT', 'AMAZON', 'ALIEXPRESS', 'SHEIN', 'TEMU', 'STORE', 'SHOP', 'FIHAARA', 'FASHION'] },
   { id: 'home', label: 'Home & hardware', icon: Hammer, words: ['BUILDERS', 'HARDWARE', 'ALMOZA', 'FURNITURE', 'ELECTRONICS', 'HOME'] },
   { id: 'transfers', label: 'Sent to people', icon: Send },
-  { id: 'income', label: 'Money in', icon: ArrowDownLeft },
+  // Money in (`in`): its own kinds; 'income' is whatever none of them says.
+  { id: 'salary', label: 'Salary', icon: Briefcase, in: true, words: ['SALARY', 'PAYROLL', 'WAGES'] },
+  { id: 'allowance', label: 'Overtime & allowance', icon: Clock, in: true, words: ['OVERTIME', 'ALLOWANCE', 'BONUS', 'INCENTIVE'] },
+  { id: 'refund', label: 'Refunds', icon: Undo2, in: true, words: ['REFUND', 'REVERSAL', 'CASHBACK'] },
+  { id: 'returns', label: 'Dividends & interest', icon: TrendingUp, in: true, words: ['DIVIDEND', 'INTEREST'] },
+  { id: 'income', label: 'Other money in', icon: ArrowDownLeft, in: true },
   { id: 'own', label: 'Between my accounts', icon: ArrowLeftRight },
   { id: 'other', label: 'Other', icon: CircleDashed },
 ];
@@ -71,6 +76,9 @@ export function applyCategories(s = {}) {
   }));
   return all;
 }
+
+/** The categories to offer for money going `dir`: its own, yours, and Other. */
+export const pickableFor = (dir) => PICKABLE.filter((c) => c.custom || c.id === 'other' || (dir === 'in' ? c.in : !c.in));
 
 /** The group a category is in, or null. */
 export const groupOf = (id) => GROUPS.find((g) => g.cats.includes(id)) || null;
@@ -143,11 +151,13 @@ export const amountKey = (key, mvr) => `${key}@${(Math.round(mvr * 100) / 100).t
 export function autoCategory(t, rules = {}) {
   const key = merchantKey(t.title || displayName(t.party));
   // An amount rule first (rent to STELCO vs its electricity bill), then the merchant's rule.
-  if (t.mvr != null && rules[amountKey(key, t.mvr)]) return rules[amountKey(key, t.mvr)];
-  if (rules[key]) return rules[key];
-  if (t.dir === 'in') return 'income';
-  const hay = words(`${t.party} ${t.title || ''}`);
-  const hit = CATEGORIES.find((c) => c.words?.some((w) => has(hay, w)));
+  // A shop's rule is for what you pay there, not for money it sends back.
+  const fits = (id) => id && (t.dir !== 'in' || CAT[id]?.in || CAT[id]?.custom);
+  if (t.mvr != null && fits(rules[amountKey(key, t.mvr)])) return rules[amountKey(key, t.mvr)];
+  if (fits(rules[key])) return rules[key];
+  const hay = words(`${t.party} ${t.title || ''}${t.dir === 'in' ? ` ${t.type || ''} ${t.note || ''}` : ''}`);
+  const hit = CATEGORIES.find((c) => !c.in === (t.dir !== 'in') && c.words?.some((w) => has(hay, w)));
+  if (t.dir === 'in') return hit?.id || 'income';
   // A transfer is to a person unless it pays a bill (the electricity company, the telco).
   if (t.kind === 'transfer') return hit?.id === 'bills' || hit?.id === 'rent' ? hit.id : 'transfers';
   return hit ? hit.id : 'other';

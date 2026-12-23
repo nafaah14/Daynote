@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { PieChart, Upload, Settings2, Smartphone } from 'lucide-react';
+import { PieChart, Upload, Settings2, Smartphone, Plus } from 'lucide-react';
 import { Button } from '../../core/ui/components';
 import Overview from './Overview';
 import Transactions from './Transactions';
 import Subscriptions from './Subscriptions';
 import Accounts from './Accounts';
+import QuickAdd from './QuickAdd';
 import ImportPage from './Import';
 import FinanceSettings from './Settings';
 import ToCheck from './ToCheck';
@@ -25,8 +26,9 @@ import './finance.css';
  * Bumped when how transactions are worked out changes: the stored ones are worked out again
  * once. v1.16: own account marking. v1.17: own transfers marked without asking, same amount in
  * and out left out — so the earlier To check answers about them are cleared first (calc < 3).
+ * v1.25 (4): money in gets its own kinds (salary, refunds…).
  */
-const CALC = 3;
+const CALC = 4;
 const OPENED = new Date().toISOString();
 
 const TABS = [
@@ -45,6 +47,9 @@ function FinanceScreen() {
   // Transaction SMS from the phone: the header button shows how many wait, and opens their review.
   const phone = usePhoneSms();
   const [phoneOpen, setPhoneOpen] = useState(false);
+  // Quick add: from the header, or ?add=1 (a shortcut to here).
+  const [adding, setAdding] = useState(() => (params.get('add') ? {} : null));
+  const closeAdd = () => { setAdding(null); if (params.get('add')) set({ add: '' }); };
   // To check isn't one of the tabs: it opens from the Summary or after an import.
   const tab = params.get('tab') === 'review' || TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview';
   const month = /^\d{4}(-\d{2})?$/.test(params.get('m') || '') ? params.get('m') : thisMonth();
@@ -107,7 +112,8 @@ function FinanceScreen() {
             <Smartphone size={15} /><span className="fin-phone-btn-label">From phone</span>
             {phone.messages.length > 0 && <span className="fin-phone-count">{phone.messages.length}</span>}
           </Button>
-          <Button variant="outline" onClick={() => nav('/finance/import')}><Upload size={15} /> Import</Button>
+          <Button variant="outline" aria-label="Import" title="Import" onClick={() => nav('/finance/import')}><Upload size={15} /><span className="fin-phone-btn-label">Import</span></Button>
+          <Button variant="primary" onClick={() => setAdding({})}><Plus size={15} /> Add</Button>
           <Button aria-label="Finance settings" title="Finance settings" onClick={() => setSettings(true)}><Settings2 size={17} /></Button>
         </div>
       </div>
@@ -128,10 +134,11 @@ function FinanceScreen() {
       )}
 
       {tab === 'overview' && <Overview fin={fin} month={month} go={go} />}
-      {tab === 'transactions' && <Transactions fin={fin} month={month} filters={filters} setFilters={(f) => set(f)} />}
+      {tab === 'transactions' && <Transactions fin={fin} month={month} filters={filters} setFilters={(f) => set(f)} onAdd={(name) => setAdding({ name })} />}
       {tab === 'accounts' && <Accounts fin={fin} picked={filters.account} onPick={(account) => set({ account })} />}
       {tab === 'subscriptions' && <Subscriptions fin={fin} />}
 
+      {adding && <QuickAdd fin={fin} start={adding} onClose={closeAdd} />}
       {settings && <FinanceSettings fin={fin} onClose={() => setSettings(false)} />}
       {phoneOpen && (
         <PhoneReview fin={fin} messages={phone.messages} reload={phone.reload}
@@ -157,6 +164,6 @@ export default {
         sub: `${shortDay(t.data.date)} · MVR ${t.data.mvr ?? '—'}`,
         to: `/finance?tab=transactions&m=${t.data.date.slice(0, 7)}&q=${encodeURIComponent(t.title)}`,
       })),
-  quickActions: [{ id: 'finance-import', label: 'Import statement or SMS', icon: Upload, to: '/finance/import' }],
+  quickActions: [{ id: 'finance-add', label: 'Add a transaction', icon: Plus, to: '/finance?add=1' }, { id: 'finance-import', label: 'Import statement or SMS', icon: Upload, to: '/finance/import' }],
 };
 

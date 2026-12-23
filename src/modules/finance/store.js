@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import { useRepo } from '../../core/db/repo';
 import { planImport, rulesFrom, ownTransfers, ruleKeyOf, keyIndex } from './match';
-import { DEFAULT_RATES, learnedRates, withPairs } from './money';
+import { DEFAULT_RATES, CARD_RATE, learnedRates, withPairs } from './money';
 import { merchantKey, amountKey, applyCategories, autoCategory, displayName } from './categories';
+import { METHODS } from './quick';
 import { buildAccounts, movesOf, nowParts, keyFor, addDays, inMvr, CASH } from './balance';
 
 /**
@@ -291,9 +292,29 @@ export function addMissing(fin, acc, { dir, amount, date, name }) {
   return fin.repo.create(TXN, { title, data });
 }
 
+/** One you added by tapping (QuickAdd). A statement or SMS that shows it joins it (match.js). */
+export function addTxn(fin, { dir, amount, cur, date, name, cat, method, account, note }) {
+  const acc = fin.settings.accounts.byKey.get(account);
+  const foreign = cur !== 'MVR';
+  // On a card billed in USD, dollars are what it will bill, at the rate you pay it at.
+  const billed = acc?.currency === 'USD' && cur === 'USD' ? amount : null;
+  const now = nowParts();
+  const data = manual({
+    date, time: date === now.date ? now.time : null, dir, method, kind: METHODS.find((m) => m.id === method).kind,
+    mvr: !foreign ? amount : billed != null ? Math.round(billed * CARD_RATE * 100) / 100 : null,
+    cur, fx: foreign ? amount : null, ...(billed != null ? { billed } : {}),
+    party: name, note: note.trim(), account, bank: acc?.bank || null, keys: [`manual:${Date.now()}`],
+  });
+  const auto = autoCategory({ ...data, title: name }, fin.rules);
+  Object.assign(data, { cat, catSet: cat !== auto });
+  return fin.repo.create(TXN, { title: name, data });
+}
+
 /** Money you moved between two of your accounts. The statements' own rows join it when they come. */
 export async function addMove(fin, { from, to, amount, date }) {
+  if (to === CASH) await ensureCash(fin, date);
   const at = fin.settings.accounts.byKey;
+  // Cash made just now isn't in this `fin` yet; its key is its name.
   const rec = fin.repo.draft(TXN, {
     title: `To ${at.get(to)?.name || to}`,
     data: manual({ date, dir: 'out', mvr: amount, kind: 'transfer', party: at.get(to)?.name || to, account: from, bank: at.get(from)?.bank || null, own: true, other: to, cat: 'transfers', keys: [`manual:${Date.now()}`] }),

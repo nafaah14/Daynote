@@ -37,7 +37,7 @@ export function CatBadge({ id, size = 'md' }) {
   const c = CAT[id] || CAT.other;
   const Icon = c.icon;
   return (
-    <span className={`fin-cat-badge is-${size} cat-${c.id}`} title={c.label} aria-hidden>
+    <span className={`fin-cat-badge is-${size} cat-${c.in ? 'income' : c.id}`} title={c.label} aria-hidden>
       <Icon size={size === 'sm' ? 14 : 16} strokeWidth={2} />
     </span>
   );

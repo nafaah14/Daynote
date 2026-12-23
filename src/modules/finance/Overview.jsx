@@ -202,6 +202,15 @@ export default function Overview({ fin, month, go }) {
         </div>
 
         <div className="fin-col">
+          {s.incomeCats.length > 0 && (
+            <Card className="fin-card">
+              <h2 className="fin-card-title">Where it came from</h2>
+              <ul className="fin-bars">
+                {s.incomeCats.map((c) => <CatRow key={c.id} c={c} go={go} />)}
+              </ul>
+            </Card>
+          )}
+
           <Card className="fin-card">
             <h2 className="fin-card-title">Top places
               <button type="button" className="fin-link" onClick={() => go('transactions', { view: 'place' })}>All</button>

@@ -67,14 +67,32 @@ export function couldMatch(sms, st, settings = {}) {
   return sameMerchant(sms, st) && sameAmount(sms, st, settings);
 }
 
-/** One you added by hand and this statement row: the same account and amount, close by. */
-export function couldBeManual(m, st) {
-  if (m.dir !== st.dir || m.account !== st.account || m.mvr == null || Math.abs(m.mvr - st.mvr) > (st.billed != null ? CARD_CENT : 0.01)) return false;
+/**
+ * One you added by hand and this statement row: the same account and amount, close by. One you
+ * typed in another currency has no MVR yet, so it goes by the rate.
+ */
+export function couldBeManual(m, st, settings = {}) {
+  if (m.dir !== st.dir || m.account !== st.account) return false;
+  if (m.mvr != null ? Math.abs(m.mvr - st.mvr) > (st.billed != null ? CARD_CENT : 0.01) : !sameAmount(m, st, settings)) return false;
   const late = days(st.statementDate || st.date, m.date);
   return late >= -WINDOW.before && late <= WINDOW.after;
 }
 
+/**
+ * One you added by hand and this SMS: the same money within a day, and the SMS's card on that
+ * account (or a card not known yet, when you said you paid by card).
+ */
+export function couldBeTyped(sms, m, settings = {}) {
+  if (sms.dir !== m.dir || Math.abs(days(sms.date, m.date)) > 1 || m.kind === 'cash') return false;
+  const key = settings.accounts ? keyOf(sms, settings.accounts) : null;
+  if (key ? key !== m.account : m.kind !== 'card') return false;
+  if (sms.fx != null && m.fx == null) return sameAmount(sms, m, settings);
+  return sms.fx != null ? sms.cur === m.cur && Math.abs(sms.fx - m.fx) <= 0.01 : m.mvr != null && Math.abs(sms.mvr - m.mvr) <= 0.01;
+}
+
 const isManual = (d) => (d.sources || []).length === 1 && d.sources[0] === 'manual';
+/** You added it: your name for it stays, whatever joins it. */
+const typed = (d) => (d.sources || []).includes('manual');
 
 /** The stored shape of a transaction (a record's `data`) from a freshly read row. */
 export function fromRow(r) {
@@ -96,12 +114,13 @@ function mergeInto(d, r) {
   const next = { ...d, keys: [...new Set([...(d.keys || []), r.key])], sources: [...new Set([...(d.sources || []), r.source])] };
   if (r.source === 'sms') {
     Object.assign(next, { date: r.date, time: r.time, card: r.card, sms: r.raw });
+    if (typed(d) && r.mvr != null) next.mvr = r.mvr;
     if (r.fx != null) Object.assign(next, { cur: r.cur, fx: r.fx });
     else if (d.billed != null && r.mvr != null) next.mvr = r.mvr;
-  } else if (isManual(d)) {
+  } else if (typed(d)) {
     // Your day, name, category and account at the other end stay; the bank's own details come in.
     Object.assign(next, {
-      time: d.time && d.date === r.date ? d.time : r.time, party: d.unknown ? r.party : d.party, unknown: false,
+      mvr: r.billed != null && d.mvr != null ? d.mvr : r.mvr, time: d.time && d.date === r.date ? d.time : r.time, party: d.unknown ? r.party : d.party, unknown: false,
       date: d.unknown ? r.date : d.date, type: r.type || d.type, bank: r.bank, balance: r.balance, seq: r.seq ?? 0,
       ref: r.ref || d.ref, raw: r.raw, statementDate: r.date, book: r.book, kind: r.kind,
     });
@@ -271,6 +290,18 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
     const gone = seenAs(deleted, r.key, r);
     if (gone) { revive.add(gone.v); return; }
     keys.set(r.key, [...(keys.get(r.key) || []), { d: r }]);
+    // One you added yourself: this SMS or statement row is it.
+    const mine = pool.filter((p) => typed(p.data) && !(p.data.sources || []).includes(r.source)
+      && (r.source === 'sms' ? couldBeTyped(r, p.data, settings) : couldBeManual(p.data, r, settings)))
+      .sort((a, b) => (sameMerchant(b.data, r) - sameMerchant(a.data, r)) || (Math.abs(days(a.data.date, r.date)) - Math.abs(days(b.data.date, r.date))))[0];
+    if (mine) {
+      if (mine.data.unknown) mine.title = placeName(r.party, settings);
+      mine.data = mergeInto(mine.data, r);
+      mine.changed = true;
+      merged++;
+      notes.push({ row: r, into: mine });
+      return;
+    }
     if (r.kind === 'card') {
       const candidates = pool.filter((p) => {
         if ((p.data.sources || []).includes(r.source) || isManual(p.data)) return false;
@@ -282,18 +313,6 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
         best.changed = true;
         merged++;
         notes.push({ row: r, into: best });
-        return;
-      }
-    }
-    if (r.source === 'statement') {
-      const mine = pool.filter((p) => isManual(p.data) && couldBeManual(p.data, r))
-        .sort((a, b) => (sameMerchant(b.data, r) - sameMerchant(a.data, r)) || (Math.abs(days(a.data.date, r.date)) - Math.abs(days(b.data.date, r.date))))[0];
-      if (mine) {
-        if (mine.data.unknown) mine.title = placeName(r.party, settings);
-        mine.data = mergeInto(mine.data, r);
-        mine.changed = true;
-        merged++;
-        notes.push({ row: r, into: mine });
         return;
       }
     }

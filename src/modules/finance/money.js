@@ -138,6 +138,7 @@ export function monthSummary(txns, period, settings) {
   const inside = txns.filter((t) => inPeriod(t.data.date, period));
   let spent = 0; let income = 0; let estimated = 0;
   const byCat = new Map();
+  const byIncome = new Map();
   const byMerchant = new Map();
   const buckets = Array.from({ length: year ? 12 : daysIn(period) }, () => 0);
   // Not counted, for the summary's note: moved between your accounts, cancelled out in pairs.
@@ -151,7 +152,7 @@ export function monthSummary(txns, period, settings) {
       return;
     }
     const { value, est } = mvrOf(d, settings);
-    if (d.dir === 'in') { income += value; return; }
+    if (d.dir === 'in') { income += value; byIncome.set(catOf(d), (byIncome.get(catOf(d)) || 0) + value); return; }
     spent += value;
     if (est) estimated += value;
     const cat = catOf(d);
@@ -164,13 +165,14 @@ export function monthSummary(txns, period, settings) {
     if (at >= 1 && at <= buckets.length) buckets[at - 1] += value;
   });
   const cats = [...byCat.entries()].map(([id, total]) => ({ id, total, share: spent ? total / spent : 0 })).sort((a, b) => b.total - a.total);
+  const incomeCats = [...byIncome.entries()].map(([id, total]) => ({ id, total, share: income ? total / income : 0 })).sort((a, b) => b.total - a.total);
   const merchants = [...byMerchant.values()].sort((a, b) => b.total - a.total);
   const today = new Date();
   const current = year ? Number(period) === today.getFullYear() : period === thisMonth();
   const elapsed = current ? (year ? today.getMonth() + 1 : today.getDate()) : buckets.length;
   return {
     period, year, spent, income, net: income - spent, estimated, moved: Math.max(moved.in, moved.out), passed, count: inside.filter((t) => counts(t.data)).length,
-    cats, merchants, buckets, daily: buckets, perUnit: elapsed ? spent / elapsed : 0, perDay: elapsed ? spent / elapsed : 0, current,
+    cats, incomeCats, merchants, buckets, daily: buckets, perUnit: elapsed ? spent / elapsed : 0, perDay: elapsed ? spent / elapsed : 0, current,
   };
 }
 

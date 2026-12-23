@@ -8,7 +8,7 @@ import {
 import { readSms } from './parse';
 import { planImport } from './match';
 import { plan as planFor, applyPlan, setRule } from './store';
-import { PICKABLE, merchantKey } from './categories';
+import { pickableFor, merchantKey } from './categories';
 import { CatBadge } from './ui';
 import { dayLabel, fmt, shortDay } from './money';
 
@@ -318,7 +318,7 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
                       <div className="fin-phone-item-cat">
                         <Select value={cat} aria-label={`Category for ${c.title}`}
                           onChange={(e) => setCats((x) => ({ ...x, [c.id]: { cat: e.target.value, always: x[c.id]?.always ?? true } }))}>
-                          {PICKABLE.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+                          {pickableFor(c.data.dir).map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
                         </Select>
                         {changed && (
                           <label className="fin-phone-always">

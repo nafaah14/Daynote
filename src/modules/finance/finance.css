@@ -446,3 +446,27 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-acc-n .fin-in-mvr, .fin-in-usd { display: block; font-size: 12.5px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 639px) { .fin-acc-n { text-align: right; } }
 .fin-in-usd { text-align: right; }
+
+/* Quick add */
+.fin-q { display: flex; flex-direction: column; gap: 10px; }
+.fin-q > * { min-width: 0; }
+.fin-q-amount { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: 8px 14px; border: 1px solid var(--rule); border-radius: var(--r-lg); }
+.fin-q-cur { flex: 0 0 104px; }
+.fin-q-num { display: flex; flex-direction: column; align-items: flex-end; flex: 1; min-width: 0; }
+.fin-q-num input { width: 100%; border: 0; outline: 0; padding: 0; background: none; color: var(--ink); font: inherit; font-size: 34px; font-weight: 700; line-height: 1.2; text-align: right; font-variant-numeric: tabular-nums; }
+.fin-q-amount:focus-within { border-color: var(--accent-finance); }
+.fin-q-num small { min-height: 18px; font-size: 12.5px; color: var(--muted); }
+.fin-q-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.fin-q-keys button { display: grid; place-items: center; height: 42px; border: 0; border-radius: var(--r); background: var(--paper); color: var(--ink); font: inherit; font-size: 20px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.fin-q-keys button:active { background: var(--hover); }
+.fin-q-group { display: flex; flex-direction: column; gap: 6px; }
+.fin-q-picks, .fin-q-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.fin-q-days .input { width: auto; }
+.fin-q-pick { min-height: 40px; max-width: 100%; padding: 0 13px; border: 1px solid var(--rule-strong); border-radius: var(--r); background: none; color: var(--ink-2); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fin-q-pick.is-on { border-color: var(--accent-finance); color: var(--accent-finance); background: color-mix(in srgb, var(--accent-finance) 12%, transparent); }
+.fin-q-pick.is-new { border-style: dashed; }
+.fin-q .field { margin: 0; }
+.fin-q-sum { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: 13.5px; color: var(--ink-2); }
+.fin-q-sum span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fin-q-say { display: flex; align-items: center; gap: 6px; min-height: 20px; margin: -4px 0; font-size: 13px; color: var(--ink-2); }
+
