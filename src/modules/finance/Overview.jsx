@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowDownLeft, ArrowUpRight, Landmark, Repeat, Upload, Info, ListChecks, Layers, ChevronDown } from 'lucide-react';
+import { Repeat, Upload, Info, ListChecks, Layers, ChevronDown } from 'lucide-react';
 import { Card, EmptyState, Button } from '../../core/ui/components';
 import { CAT, groupOf } from './categories';
 import {
   monthSummary, shiftMonth, monthLabel, fmt, fmtShort, nextRenewal, subMvr, subPerMonth,
-  shortDay, chargesFor, subScope, periodEnd,
+  shortDay, chargesFor, subScope,
 } from './money';
-import { positions, haveText } from './balance';
+import { breakdown, haveText, signed } from './balance';
 import { toCheck } from './review';
 import { CatBadge } from './ui';
 import { CategoriesSheet } from './Edit';
@@ -73,13 +73,9 @@ export default function Overview({ fin, month, go }) {
   const nav = useNavigate();
   const s = useMemo(() => monthSummary(fin.txns, month, fin.settings), [fin, month]);
   const prev = useMemo(() => monthSummary(fin.txns, shiftMonth(month, -1), fin.settings), [fin, month]);
-  // Each account as it stood at the end of the period (now, for this one), and before it began.
   const ctx = fin.settings.accounts;
-  const pos = useMemo(() => positions(ctx, fin.txns, fin.settings, s.current ? null : periodEnd(month)), [ctx, fin, month, s.current]);
-  const before = useMemo(() => positions(ctx, fin.txns, fin.settings, periodEnd(shiftMonth(month, -1))), [ctx, fin, month]);
-  const accounts = pos.accounts.filter((a) => a.balance != null);
-  // Only comparable when the same accounts were known then.
-  const moved = pos.known > 0 && before.known === pos.known ? pos.total - before.total : null;
+  const acc = useMemo(() => breakdown(ctx, fin.txns, fin.settings, month, s.current), [ctx, fin, month, s.current]);
+  const [byAccount, setByAccount] = useState(false);
   const check = useMemo(() => toCheck(fin), [fin]);
   const [editCats, setEditCats] = useState(false);
   const [openGroups, setOpenGroups] = useState(() => new Set());
@@ -97,39 +93,45 @@ export default function Overview({ fin, month, go }) {
 
   const change = prev.spent ? (s.spent - prev.spent) / prev.spent : null;
   const prevName = s.year ? shiftMonth(month, -1) : monthLabel(shiftMonth(month, -1), { month: 'long' });
+  const periodName = s.year ? month : monthLabel(month, { month: 'long' });
+  const startDay = shortDay(s.year ? `${month}-01-01` : `${month}-01`);
 
   return (
     <div className="fin-overview">
       <Card className="fin-hero">
-        <div className="fin-hero-main">
-          <span className="fin-eyebrow">Spent in {s.year ? month : monthLabel(month, { month: 'long' })}</span>
-          <span className="fin-hero-n"><small>MVR</small> {fmt(s.spent)}</span>
-          <span className="fin-hero-sub">
-            {change == null ? `${s.count} transactions` : (
+        <div className="fin-hero-top">
+          <div className="fin-hero-main">
+            {acc.total.end != null ? (
               <>
-                <span className={change > 0 ? 'fin-up' : 'fin-down'}>
-                  {change > 0 ? <ArrowUpRight size={14} /> : <ArrowDownLeft size={14} />}
-                  {Math.abs(Math.round(change * 100))}%
-                </span>
-                {' '}vs {prevName} (MVR {fmtShort(prev.spent)})
+                <span className="fin-eyebrow">{s.current ? 'You have now' : `You had at the end of ${periodName}`}</span>
+                <span className="fin-hero-n"><small>MVR</small> {signed(acc.total.end)}</span>
+                <span className="fin-hero-sub">{haveText(acc.now)}</span>
+              </>
+            ) : (
+              <>
+                <span className="fin-eyebrow">Spent in {periodName}</span>
+                <span className="fin-hero-n"><small>MVR</small> {fmt(s.spent)}</span>
+                <span className="fin-hero-sub">No balance yet: upload a statement, or type one under Accounts.</span>
               </>
             )}
-          </span>
+          </div>
+          {acc.rows.length > 0 && (
+            <Button variant="outline" aria-expanded={byAccount} onClick={() => setByAccount((x) => !x)}>
+              By account <ChevronDown size={15} className={byAccount ? 'fin-turned' : ''} />
+            </Button>
+          )}
         </div>
-        <div className="fin-hero-stats">
-          <Stat label="Money in" value={s.income} tone="in" />
-          <Stat label={`${s.year ? 'A month' : 'A day'}${s.current ? ' so far' : ''}`} value={s.perUnit} />
-          {pos.known > 0 && <Stat label={s.current ? 'You have now' : 'You had'} value={pos.total} minus />}
+        <div className="fin-flow">
+          <Flow label={`On ${startDay}`} value={acc.total.start == null ? '—' : signed(acc.total.start)}
+            sub={acc.total.start != null && acc.total.noStart ? `without ${acc.total.noStart} account${acc.total.noStart > 1 ? 's' : ''}` : ''} />
+          <Flow label="Came in" value={`${s.income > 0 ? '+' : ''}${fmt(s.income)}`} tone="in" />
+          <Flow label="Spent" value={`${s.spent > 0 ? '−' : ''}${fmt(s.spent)}`} tone="out"
+            sub={change == null ? `${fmtShort(s.perUnit)} ${s.year ? 'a month' : 'a day'}` : (
+              <><span className={change > 0 ? 'fin-up' : 'fin-down'}>{Math.abs(Math.round(change * 100))}% {change > 0 ? 'more' : 'less'}</span> than {prevName}</>
+            )} />
+          <Flow label={`Left from this ${s.year ? 'year' : 'month'}`} value={`${s.net > 0 ? '+' : ''}${signed(s.net)}`} tone={s.net < 0 ? 'out' : 'in'} />
         </div>
-        {pos.known > 0 && (
-          <p className="fin-note fin-carry">
-            <Info size={13} />
-            <span>
-              {s.current ? 'You have' : `At the end of ${s.year ? month : monthLabel(month, { month: 'long' })} you had`} {haveText(pos)}
-              {moved ? <>: <strong>{sign(moved)}</strong> on the end of {prevName}</> : ''}.
-            </span>
-          </p>
-        )}
+        {byAccount && <ByAccount acc={acc} startDay={startDay} endLabel={s.current ? 'Now' : 'At the end'} open={(key) => go('accounts', { account: key })} />}
         {(s.moved > 0 || s.passed > 0) && (
           <p className="fin-note">
             <Info size={13} />
@@ -231,24 +233,6 @@ export default function Overview({ fin, month, go }) {
             )}
           </Card>
 
-          {accounts.length > 0 && (
-            <Card className="fin-card">
-              <h2 className="fin-card-title"><Landmark size={15} /> Accounts
-                <button type="button" className="fin-link" onClick={() => go('accounts')}>Check a balance</button>
-              </h2>
-              <ul className="fin-list">
-                {accounts.map((a) => (
-                  <li key={a.key}>
-                    <button type="button" className="fin-list-row" onClick={() => go('accounts', { account: a.key })}>
-                      <span className="fin-list-name">{a.name}<small>{a.statementTo ? `statement to ${shortDay(a.statementTo)}` : 'no statement'}{s.current && a.since.length ? `, ${a.since.length} since` : ''}</small></span>
-                      <span className={`fin-list-amt is-strong ${a.balance < 0 ? 'fin-neg' : ''}`}>{a.balance < 0 ? '−' : ''}MVR {fmt(Math.abs(a.mvr))}{a.currency !== 'MVR' && <small className="fin-in-usd">{a.currency} {fmt(Math.abs(a.balance))}</small>}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
-
           <SubsBrief fin={fin} onOpen={() => go('subscriptions')} />
         </div>
       </div>
@@ -257,14 +241,53 @@ export default function Overview({ fin, month, go }) {
   );
 }
 
-const sign = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmtShort(Math.abs(n))}`;
-
-function Stat({ label, value, tone, signed, minus }) {
+function Flow({ label, value, sub, tone }) {
   return (
-    <span className={`fin-stat ${tone ? `is-${tone}` : ''}`}>
-      <span className="fin-stat-l">{label}</span>
-      <span className="fin-stat-n">{signed && value > 0 ? '+' : (signed || minus) && value < 0 ? '−' : ''}{fmtShort(Math.abs(value))}</span>
+    <span className={`fin-flow-item ${tone ? `is-${tone}` : ''}`}>
+      <span className="fin-flow-l">{label}</span>
+      <span className="fin-flow-n">{value}</span>
+      {sub ? <span className="fin-flow-s">{sub}</span> : null}
     </span>
+  );
+}
+
+/** Start, in, out, moved and end of each account: a table on a computer, a block each on a phone. */
+function ByAccount({ acc, startDay, endLabel, open }) {
+  const heads = [`On ${startDay}`, 'Came in', 'Spent', 'Moved', endLabel];
+  const num = (v) => (v == null ? '—' : signed(v));
+  const cells = (r) => [num(r.start), fmt(r.came), fmt(r.spent), `${r.moved > 0 ? '+' : ''}${signed(r.moved)}`, num(r.end)];
+  const loose = acc.loose.came > 0 || acc.loose.spent > 0;
+  const gaps = acc.rows.filter((r) => Math.abs(r.gap) >= 0.01);
+  const row = (key, name, values, cls = '') => (
+    <tr key={key} className={cls}>
+      <th scope="row">{cls ? name : <button type="button" className="fin-by-name" onClick={() => open(key)}>{name}</button>}</th>
+      {values.map((v, i) => <td key={heads[i]} data-label={heads[i]}>{v}</td>)}
+    </tr>
+  );
+  return (
+    <div className="fin-by">
+      <table>
+        <thead><tr><th scope="col">Account</th>{heads.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+        <tbody>
+          {acc.rows.map((r) => row(r.key, r.name, cells(r)))}
+          {loose && row('loose', 'Not on an account', ['—', fmt(acc.loose.came), fmt(acc.loose.spent), '—', '—'], 'is-loose')}
+        </tbody>
+        <tfoot>{row('total', 'All together', cells(acc.total), 'is-total')}</tfoot>
+      </table>
+      <p className="fin-help">Moved is money between your own accounts, and amounts not counted: it changes a balance, not what you spent. Tap an account to check it.</p>
+      {loose && (
+        <p className="fin-note">
+          <Info size={13} />
+          <span>Not on an account: counted as spent or come in, but in no balance. Cards from your SMS get an account under Accounts.</span>
+        </p>
+      )}
+      {gaps.map((r) => (
+        <p key={r.key} className="fin-note">
+          <Info size={13} />
+          <span>{r.name}: MVR {signed(r.gap)} of the change isn’t in its transactions. A statement covering the whole period fills it.</span>
+        </p>
+      ))}
+    </div>
   );
 }
 
@@ -359,7 +382,7 @@ function SubsBrief({ fin, onOpen }) {
     .slice(0, 3);
   return (
     <Card className="fin-card">
-      <h2 className="fin-card-title"><Repeat size={15} /> Subscriptions
+      <h2 className="fin-card-title"><Repeat size={15} /> Coming up
         <button type="button" className="fin-link" onClick={onOpen}>All</button>
       </h2>
       <p className="fin-subs-total"><small>MVR</small> {fmt(perMonth)} <span>a month · {active.length} active</span></p>

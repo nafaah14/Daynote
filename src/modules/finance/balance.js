@@ -1,4 +1,4 @@
-import { mvrOf, isOwn, fmt, CARD_RATE } from './money';
+import { mvrOf, isOwn, fmt, CARD_RATE, counts, inPeriod, periodEnd, shiftMonth } from './money';
 
 /**
  * Your accounts and what each holds now.
@@ -312,6 +312,48 @@ export function looseCards(ctx, txns) {
     by.set(d.card, c);
   });
   return [...by.values()].sort((a, b) => b.count - a.count);
+}
+
+/**
+ * A month or a year, account by account, in MVR: what it held before (`start`), what came in,
+ * what was spent, what moved without counting, and what it holds at the end (`end`; now, while
+ * the period is running). `gap` is what the transactions don't explain (a statement not there
+ * yet). `loose` is counted money on no account, so the columns add up to the Summary's.
+ */
+export function breakdown(ctx, txns, settings, period, current) {
+  const before = positions(ctx, txns, settings, periodEnd(shiftMonth(period, -1)));
+  const after = positions(ctx, txns, settings, current ? null : periodEnd(period));
+  const by = movements(ctx, txns, settings);
+  const shown = new Set(after.accounts.map((a) => a.key));
+  const rows = after.accounts.map((a) => {
+    const start = before.accounts.find((x) => x.key === a.key)?.mvr ?? null;
+    let came = 0; let spent = 0; let moved = 0; let n = 0;
+    by.get(a.key).forEach((r) => {
+      if (!inPeriod(r.date, period)) return;
+      n++;
+      if (r.virtual || !counts(r.t.data)) moved += inMvr(r.delta, a.currency);
+      else if (r.t.data.dir === 'in') came += mvrOf(r.t.data, settings).value;
+      else spent += mvrOf(r.t.data, settings).value;
+    });
+    const gap = start == null || a.mvr == null ? 0 : round2(a.mvr - start - came + spent - moved);
+    return { key: a.key, name: a.name, start, came: round2(came), spent: round2(spent), moved: round2(moved), end: a.mvr, gap, n };
+  }).filter((r) => r.start != null || r.end != null || r.n);
+
+  const loose = { came: 0, spent: 0 };
+  txns.forEach((t) => {
+    const d = t.data;
+    if (!inPeriod(d.date, period) || !counts(d) || shown.has(keyOf(d, ctx))) return;
+    loose[d.dir === 'in' ? 'came' : 'spent'] += mvrOf(d, settings).value;
+  });
+  const sum = (k) => round2(rows.reduce((t, r) => t + (r[k] || 0), 0));
+  const total = {
+    start: rows.some((r) => r.start != null) ? sum('start') : null,
+    came: round2(sum('came') + loose.came), spent: round2(sum('spent') + loose.spent), moved: sum('moved'),
+    end: rows.some((r) => r.end != null) ? sum('end') : null,
+    // Accounts in the end total that the start total can't include.
+    noStart: rows.filter((r) => r.start == null && r.end != null).length,
+  };
+  return { rows, loose: { came: round2(loose.came), spent: round2(loose.spent) }, total, now: after };
 }
 
 /** 1,234.50 / −1,234.50. */

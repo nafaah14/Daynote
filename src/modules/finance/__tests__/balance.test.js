@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAccounts, positions, movesOf, compare, looseCards, isWithdrawal, isCardPayment, keyFor } from '../balance';
+import { buildAccounts, positions, movesOf, compare, looseCards, breakdown, isWithdrawal, isCardPayment, keyFor } from '../balance';
 import { planImport } from '../match';
 import { readStatement, readCardStatement, readPdfStatement, readSms } from '../parse';
 import { counts, monthSummary } from '../money';
@@ -291,5 +291,31 @@ describe('a transfer between two accounts of one bank', () => {
     const stored = p.create.map((c, i) => ({ id: 'x' + i, ...c }));
     expect(planImport(stored, rows)).toMatchObject({ fresh: 0, dup: 2 });
     expect(planImport([stored[0]], rows)).toMatchObject({ fresh: 1, dup: 1 });
+  });
+});
+
+describe('a month, account by account', () => {
+  const card = acc({ key: K, kind: 'card', bank: 'BML', last4: '3456', anchor: { date: '2026-11-30', time: '23:00', at: '2026-11-30T18:00:00Z', balance: -100 } });
+  const ts = [
+    st(A, '2026-11-28', 'in', 10, 1000),
+    st(A, '2026-12-02', 'in', 500, 1500), st(A, '2026-12-03', 'out', 200, 1300),
+    st(A, '2026-12-04', 'out', 300, 1000, { ownAuto: true, kind: 'transfer' }), st(S, '2026-12-04', 'in', 300, 800, { ownAuto: true, kind: 'transfer' }),
+    sms('3456', '2026-12-10', 50), sms('9999', '2026-12-11', 7),
+  ];
+  const b = () => breakdown(buildAccounts([card], ts), ts, {}, '2026-12', true);
+
+  it('has start, in, spent, moved and end for each, and they add up', () => {
+    const r = b().rows.find((x) => x.key === A);
+    expect(r).toMatchObject({ start: 1000, came: 500, spent: 200, moved: -300, end: 1000, gap: 0 });
+    expect(b().rows.find((x) => x.key === K)).toMatchObject({ start: -100, spent: 50, end: -150, gap: 0 });
+  });
+  it('counts money on no account apart, so the total spent is the month’s', () => {
+    expect(b().loose).toEqual({ came: 0, spent: 7 });
+    expect(b().total.spent).toBe(257);
+    expect(monthSummary(ts, '2026-12', {}).spent).toBe(257);
+  });
+  it('says what the transactions don’t explain', () => {
+    const gappy = [st(A, '2026-11-28', 'in', 10, 1000), st(A, '2026-12-20', 'out', 100, 600)];
+    expect(breakdown(buildAccounts([], gappy), gappy, {}, '2026-12', true).rows[0].gap).toBe(-300);
   });
 });
