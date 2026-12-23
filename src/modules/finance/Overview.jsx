@@ -13,6 +13,8 @@ import { useSubs } from './Subscriptions';
 import { CatBadge } from './ui';
 import { Meter, tripDates } from './Trips';
 import { tripSummary, mainTrip } from './tripmath';
+import { LimitList } from './Savings';
+import { limitsOf } from './savemath';
 import { CategoriesSheet } from './Edit';
 
 /**
@@ -235,6 +237,15 @@ export default function Overview({ fin, month, go }) {
               </ol>
             )}
           </Card>
+
+          {!s.year && fin.settings.limits.length > 0 && (
+            <Card className="fin-card">
+              <h2 className="fin-card-title">Limits
+                <button type="button" className="fin-link" onClick={() => go('savings')}>Savings</button>
+              </h2>
+              <LimitList list={limitsOf(fin.settings.limits, fin.txns, month, fin.settings)} />
+            </Card>
+          )}
 
           <TripBrief fin={fin} onOpen={(trip) => go('trips', { trip })} />
 

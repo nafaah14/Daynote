@@ -8,6 +8,7 @@ import Subscriptions from './Subscriptions';
 import Accounts from './Accounts';
 import Reports from './Reports';
 import Trips from './Trips';
+import Savings from './Savings';
 import QuickAdd from './QuickAdd';
 import ImportPage from './Import';
 import FinanceSettings from './Settings';
@@ -41,6 +42,7 @@ const TABS = [
   { id: 'subscriptions', label: 'Subscriptions', extra: true },
   { id: 'reports', label: 'Reports', extra: true },
   { id: 'trips', label: 'Trips', extra: true },
+  { id: 'savings', label: 'Savings', extra: true },
 ];
 
 function FinanceScreen() {
@@ -158,6 +160,7 @@ function FinanceScreen() {
       {tab === 'accounts' && <Accounts fin={fin} picked={filters.account} onPick={(account) => set({ account })} />}
       {tab === 'subscriptions' && <Subscriptions fin={fin} />}
       {tab === 'reports' && <Reports fin={fin} />}
+      {tab === 'savings' && <Savings fin={fin} />}
       {tab === 'trips' && <Trips fin={fin} picked={params.get('trip') || ''} onPick={(trip) => set({ trip })} />}
 
       {adding && <QuickAdd fin={fin} start={adding} onClose={closeAdd} />}

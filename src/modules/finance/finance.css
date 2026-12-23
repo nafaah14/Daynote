@@ -614,3 +614,18 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-plan-picks { grid-column: 1 / -1; }
 .fin-plan-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-variant-numeric: tabular-nums; }
 .fin-ticks label .fin-list-name { flex: 1; }
+
+/* Savings */
+.fin-savings { display: flex; flex-direction: column; gap: var(--sp-3); }
+.fin-goals { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--sp-3); }
+.fin-goal { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+.fin-goal > .fin-meter, .fin-goal-top { align-self: stretch; }
+.fin-goal-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.fin-goal-top .fin-list-name { white-space: normal; font-size: 15px; font-weight: 600; }
+.fin-goal-top .fin-list-name small { font-weight: 400; }
+.fin-goal-n { font-size: 18px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-goal-top .icon-btn { flex: none; width: 30px; height: 30px; margin-top: -3px; }
+.fin-goal-add { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 92px; border: 1px dashed var(--rule-strong); border-radius: var(--r-lg); background: none; color: var(--ink-2); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.fin-goal-add:hover { border-color: var(--accent-finance); color: var(--accent-finance); }
+.fin-list-name.fin-wrap { white-space: normal; }
+.fin-limit-name { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
