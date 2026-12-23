@@ -5,6 +5,7 @@ import { Button } from '../../core/ui/components';
 import Overview from './Overview';
 import Transactions from './Transactions';
 import Subscriptions from './Subscriptions';
+import Accounts from './Accounts';
 import ImportPage from './Import';
 import FinanceSettings from './Settings';
 import ToCheck from './ToCheck';
@@ -31,6 +32,7 @@ const OPENED = new Date().toISOString();
 const TABS = [
   { id: 'overview', label: 'Summary' },
   { id: 'transactions', label: 'Transactions' },
+  { id: 'accounts', label: 'Accounts' },
   { id: 'subscriptions', label: 'Subscriptions' },
 ];
 
@@ -96,7 +98,7 @@ function FinanceScreen() {
       <div className="page-head">
         <div>
           <h1 className="page-title serif">Finance</h1>
-          <p className="page-sub">Your spending from bank statements and SMS, and what you pay for every month.</p>
+          <p className="page-sub">What you have, what you spend and what you pay for every month.</p>
         </div>
         <div className="fin-head-actions">
           <Button variant={phone.messages.length ? 'primary' : 'outline'}
@@ -121,12 +123,13 @@ function FinanceScreen() {
             </button>
           ))}
         </div>
-        {tab !== 'subscriptions' && <MonthBar value={month} onChange={(m) => set({ m: m === thisMonth() ? '' : m, day: '' })} />}
+        {tab !== 'subscriptions' && tab !== 'accounts' && <MonthBar value={month} onChange={(m) => set({ m: m === thisMonth() ? '' : m, day: '' })} />}
       </div>
       )}
 
       {tab === 'overview' && <Overview fin={fin} month={month} go={go} />}
       {tab === 'transactions' && <Transactions fin={fin} month={month} filters={filters} setFilters={(f) => set(f)} />}
+      {tab === 'accounts' && <Accounts fin={fin} picked={filters.account} onPick={(account) => set({ account })} />}
       {tab === 'subscriptions' && <Subscriptions fin={fin} />}
 
       {settings && <FinanceSettings fin={fin} onClose={() => setSettings(false)} />}

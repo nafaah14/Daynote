@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readStatement, readSms, readSmsText, splitMessages, dayFirst } from '../parse';
-import { planImport, ownTransfers, recategorise, rulesFrom, sameName } from '../match';
+import { planImport, keyIndex, ownTransfers, recategorise, rulesFrom, sameName } from '../match';
 import { placeSuggestions, toCheck } from '../review';
 import { displayName, autoCategory, merchantKey, applyCategories } from '../categories';
 import * as cats from '../categories';
@@ -381,7 +381,7 @@ describe('deleted transactions', () => {
     const rows = readStatement(MIB, 'a.csv').rows;
     const stored = asRecords(planImport([], rows));
     const gone = stored[0];
-    const plan = planImport(stored.slice(1), rows, { deleted: new Map(gone.data.keys.map((k) => [k, gone.id])) });
+    const plan = planImport(stored.slice(1), rows, { deleted: keyIndex([gone], (r) => r.id) });
     expect(plan.create).toHaveLength(0);
     expect(plan.revive).toEqual([gone.id]);
   });

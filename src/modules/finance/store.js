@@ -1,13 +1,15 @@
 import { useMemo } from 'react';
 import { useRepo } from '../../core/db/repo';
-import { planImport, rulesFrom, ownTransfers, ruleKeyOf } from './match';
+import { planImport, rulesFrom, ownTransfers, ruleKeyOf, keyIndex } from './match';
 import { DEFAULT_RATES, learnedRates, withPairs } from './money';
-import { merchantKey, amountKey, applyCategories } from './categories';
+import { merchantKey, amountKey, applyCategories, autoCategory, displayName } from './categories';
+import { buildAccounts, movesOf, nowParts, keyFor, addDays, inMvr, CASH } from './balance';
 
 /**
  * Finance's records. A transaction is one `finance.txn` (title = the merchant or person as
  * shown, data = match.js's stored shape); `finance.sub` a subscription; `finance.rule` "this
  * merchant is always that category"; one `finance.settings` holds rates, your names and cards;
+ * a `finance.account` an account you named, added or corrected (balance.js);
  * a `finance.import` per import (its files and the transactions it added, so it can be undone).
  */
 export const TXN = 'finance.txn';
@@ -15,6 +17,7 @@ export const SUB = 'finance.sub';
 export const RULE = 'finance.rule';
 export const SETTINGS = 'finance.settings';
 export const IMPORT = 'finance.import';
+export const ACCOUNT = 'finance.account';
 
 const byWhen = (a, b) => `${b.data.date}${b.data.time || ''}`.localeCompare(`${a.data.date}${a.data.time || ''}`) || (b.data.seq ?? 0) - (a.data.seq ?? 0);
 
@@ -47,13 +50,15 @@ export function useFinance() {
       catGroups: s.catGroups || [],
       learned: learnedRates(txns),
     };
+    const accountRecs = repo.query({ type: ACCOUNT });
+    settings.accounts = buildAccounts(accountRecs, txns, settings);
     // Deleted transactions are kept (soft delete): listed to restore, and a statement that has them
     // again offers them back instead of adding them twice.
     const deleted = repo.all.filter((r) => r.type === TXN && r.deletedAt).sort(byWhen);
-    const deletedByKey = new Map(deleted.flatMap((r) => (r.data?.keys || []).map((k) => [k, r.id])));
+    const deletedByKey = keyIndex(deleted, (r) => r.id);
     const imports = repo.query({ type: IMPORT }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const learnedNames = ownTransfers(txns, settings).learned;
-    return { repo, txns, subs, ruleRecs, rules: rulesFrom(ruleRecs), settingsRec, settings, deleted, deletedByKey, imports, learnedNames };
+    return { repo, txns, subs, accountRecs, ruleRecs, rules: rulesFrom(ruleRecs), settingsRec, settings, deleted, deletedByKey, imports, learnedNames };
   }, [repo]);
 }
 
@@ -232,3 +237,89 @@ export async function editPlace(fin, key, { name, cat }) {
 export function saveCategories(fin, { catNames, catCustom, catMerge, catGroups }) {
   return saveSettings(fin, { catNames, catCustom, catMerge, catGroups });
 }
+
+/* ------------------------------ accounts -------------------------------- */
+
+/** The accounts as they'd be with this record, for working transactions out before it is read back. */
+const withRecord = (fin, rec, txns = fin.txns) => ({
+  ...fin.settings, accounts: buildAccounts([...fin.accountRecs.filter((r) => r.id !== rec.id), rec], txns, fin.settings),
+});
+
+/**
+ * Add or change an account by its key, then work own transfers out again (a credit card's
+ * payments become moves once the card is here). Returns the record.
+ */
+export async function saveAccount(fin, key, { name, ...patch }) {
+  const now = new Date().toISOString();
+  const cur = fin.accountRecs.find((r) => r.data.key === key);
+  const seen = fin.settings.accounts.byKey.get(key);
+  const rec = cur
+    ? { ...cur, title: name ?? cur.title, data: { ...cur.data, ...patch }, updatedAt: now }
+    : fin.repo.draft(ACCOUNT, { title: name || seen?.name || key, data: { key, kind: seen?.kind || 'bank', bank: seen?.bank || null, last4: seen?.last4 || null, currency: seen?.currency || 'MVR', cards: [], anchor: null, ...patch } });
+  await fin.repo.bulkWrite([rec]);
+  await refresh(fin, { settings: withRecord(fin, rec) });
+  return rec;
+}
+
+export const addAccount = (fin, { kind, bank, last4, name, balance, currency = 'MVR' }) => {
+  const key = keyFor(kind, bank, last4);
+  return saveAccount(fin, key, {
+    name: name || key, kind, currency, bank: kind === 'cash' ? null : bank, last4: kind === 'cash' ? null : last4, closed: false,
+    ...(balance != null ? { anchor: { ...nowParts(), balance } } : {}),
+  });
+};
+
+/** "The bank shows this": the balance counts from here. */
+export const correctBalance = (fin, key, balance) => saveAccount(fin, key, { anchor: { ...nowParts(), balance }, checkedAt: new Date().toISOString() });
+/** It matched: only when that was is kept. */
+export const markBalanceChecked = (fin, key) => saveAccount(fin, key, { checkedAt: new Date().toISOString() });
+
+const manual = (d) => ({
+  time: null, cur: 'MVR', fx: null, note: '', type: 'Added by you', bank: null, card: null, balance: null, seq: 0, ref: '',
+  sources: ['manual'], cat: null, catSet: false, own: null, ownAuto: false, skip: false, ...d,
+});
+
+/** What a balance check found missing: one transaction on that account. No name = not known yet. */
+export function addMissing(fin, acc, { dir, amount, date, name }) {
+  const known = !!name?.trim();
+  const title = known ? displayName(name) : 'Not known yet';
+  const data = manual({
+    date, dir, mvr: inMvr(amount, acc.currency), ...(acc.currency === 'USD' ? { cur: 'USD', fx: amount, billed: amount } : {}), kind: acc.kind === 'cash' ? 'cash' : 'other', party: known ? name.trim() : '', unknown: !known,
+    account: acc.key, bank: acc.bank, keys: [`manual:${Date.now()}`],
+  });
+  data.cat = known ? autoCategory({ ...data, title }, fin.rules) : dir === 'in' ? 'income' : 'other';
+  return fin.repo.create(TXN, { title, data });
+}
+
+/** Money you moved between two of your accounts. The statements' own rows join it when they come. */
+export async function addMove(fin, { from, to, amount, date }) {
+  const at = fin.settings.accounts.byKey;
+  const rec = fin.repo.draft(TXN, {
+    title: `To ${at.get(to)?.name || to}`,
+    data: manual({ date, dir: 'out', mvr: amount, kind: 'transfer', party: at.get(to)?.name || to, account: from, bank: at.get(from)?.bank || null, own: true, other: to, cat: 'transfers', keys: [`manual:${Date.now()}`] }),
+  });
+  await fin.repo.bulkWrite([rec]);
+  await refresh(fin, { txns: [rec, ...fin.txns] });
+}
+
+/** The account at the other end of a move (null = not known). */
+export async function setOther(fin, t, other) {
+  const data = { ...t.data, own: true, other };
+  await fin.repo.bulkWrite([{ ...t, data, updatedAt: new Date().toISOString() }]);
+  await refresh(fin, { txns: fin.txns.map((x) => (x.id === t.id ? { ...x, data } : x)) });
+}
+
+/** Cash is an account from the first money put in it: empty the day before. */
+export async function ensureCash(fin, date) {
+  if (fin.settings.accounts.byKey.has(CASH)) return;
+  await saveAccount(fin, CASH, { name: CASH, kind: 'cash', anchor: { date: addDays(date, -1), time: '23:59', at: new Date().toISOString(), balance: 0 } });
+}
+
+/** Whether a name on your transfers is you: moves from now on (yes), or someone else (no). */
+export async function answerName(fin, party, yes) {
+  const patch = yes ? { ownNames: [...fin.settings.ownNames, party] } : { notOwn: [...fin.settings.notOwn, party] };
+  saveSettings(fin, patch);
+  if (yes) await refresh(fin, { settings: { ...fin.settings, ...patch } });
+}
+
+export const moves = (fin) => movesOf(fin.settings.accounts, fin.txns);

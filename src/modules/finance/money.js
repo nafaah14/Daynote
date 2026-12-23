@@ -11,6 +11,9 @@ import { words, merchantKey, resolveCat } from './categories';
 /** MVR for one unit, as a starting point; Settings changes them. USD is the pegged rate. */
 export const DEFAULT_RATES = { USD: 15.42, EUR: 17.5, GBP: 20.5, INR: 0.18, LKR: 0.052, SGD: 11.9, MYR: 3.5, AED: 4.2, THB: 0.45 };
 
+/** A credit card billed in USD is paid in MVR at this rate. */
+export const CARD_RATE = 15.42;
+
 export const CURRENCY_LIST = ['MVR', 'USD', 'GBP', 'EUR', 'INR', 'LKR', 'SGD', 'MYR', 'AED', 'THB'];
 
 const nf = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -60,6 +63,8 @@ export function learnedRates(txns) {
     const d = t.data;
     const scope = scopeOf(d);
     if (!scope || !d.fx || !d.mvr || !d.cur || d.cur === 'MVR') return;
+    // A USD card bills USD as it is, always at the pegged rate: nothing to learn from cents.
+    if (d.billed != null && d.cur === 'USD') return;
     const k = `${scope}|${d.cur}`;
     if (when[k] && when[k] >= d.date) return;
     when[k] = d.date;

@@ -1,5 +1,6 @@
-import { merchantKey } from './categories';
+import { merchantKey, words } from './categories';
 import { mvrOf, counts } from './money';
+import { sameName } from './match';
 
 /**
  * To check: only what can't be worked out. Transfers between your own accounts and money that
@@ -15,6 +16,8 @@ export const OWN_WHY = {
   pair: 'Left one of your accounts and reached another at the same time, with your name on both',
   name: 'Your name, from Settings',
   learned: 'Your name, as seen on a transfer between your accounts',
+  card: 'Paying your credit card',
+  move: 'The other side of a move between your accounts',
 };
 
 export function toCheck(fin) {
@@ -24,6 +27,29 @@ export function toCheck(fin) {
     : [];
   const places = placeSuggestions(fin.txns, fin.settings);
   return { big, places, total: big.length + places.length };
+}
+
+const longWords = (s) => words(s).trim().split(' ').filter((w) => w.length >= 4 && !/\d/.test(w));
+
+/**
+ * People you moved money with whose name shares a word with yours but isn't quite it: maybe
+ * your account, maybe a relative. One per name, the biggest first; yes or no is remembered.
+ */
+export function maybeYours(fin) {
+  const { ownNames = [], notOwn = [] } = fin.settings;
+  const mine = new Set([...ownNames, ...(fin.learnedNames || [])].flatMap(longWords));
+  if (!mine.size) return [];
+  const by = new Map();
+  fin.txns.forEach((t) => {
+    const d = t.data;
+    if (d.kind !== 'transfer' || !d.party || !counts(d) || d.own === false || notOwn.some((n) => sameName(n, d.party))) return;
+    if (!longWords(d.party).some((w) => mine.has(w))) return;
+    const g = by.get(d.party) || { party: d.party, count: 0, total: 0, last: t };
+    g.count++;
+    g.total += mvrOf(d, fin.settings).value;
+    by.set(d.party, g);
+  });
+  return [...by.values()].sort((a, b) => b.total - a.total);
 }
 
 /** Is one place's key another's, cut short by the bank, or the same words run together? */

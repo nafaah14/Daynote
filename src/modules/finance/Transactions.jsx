@@ -6,7 +6,8 @@ import { CAT, PICKABLE, GROUPS, groupOf, autoCategory, displayName, words, merch
 import {
   catOf, isOwn, mvrOf, inPeriod, isYear, fmt, scopeOf, scopeLabel, rateFor, counts, isPassed, leftOutWhy,
 } from './money';
-import { TXN, setRule, refresh, restore, saveSettings, setPassOk } from './store';
+import { TXN, setRule, refresh, restore, saveSettings, setPassOk, ensureCash } from './store';
+import { CASH, OUTSIDE, isWithdrawal, keyOf, otherOf } from './balance';
 import { CatBadge, Amount } from './ui';
 import { dayLabel, shortDay } from './money';
 import { OWN_WHY } from './review';
@@ -296,6 +297,12 @@ export function TxnSheet({ fin, id, onClose }) {
   // this amount (rent and the electricity bill both go to STELCO).
   const [applyTo, setApplyTo] = useState('all');
   const [own, setOwn] = useState(t ? isOwn(t.data) : false);
+  // Where a move's other end is (balance.js): the one picked, or worked out for a card payment.
+  const ctx = fin.settings.accounts;
+  const otherNow = t ? t.data.other || otherOf(t.data, ctx) || '' : '';
+  const [other, setOther] = useState(otherNow);
+  // One added from a balance check without knowing what it was.
+  const [name, setName] = useState('');
   const [skip, setSkipOn] = useState(!!t?.data.skip);
   const [note, setNote] = useState(t?.data.note || '');
   const [mvr, setMvr] = useState(t?.data.mvr != null ? String(t.data.mvr) : '');
@@ -312,13 +319,21 @@ export function TxnSheet({ fin, id, onClose }) {
   const scope = scopeOf(d);
   const typed = Number(String(mvr).replace(/,/g, '')) || null;
   const mvrChanged = d.fx != null && typed != null && Math.abs(typed - (d.mvr ?? -1)) > 0.004;
+  const cash = isWithdrawal(d);
+  const toCash = own && other === CASH;
   const rateNow = d.fx ? (typed || value) / d.fx : null;
 
   const save = async () => {
     setBusy(true);
     try {
       // Saving is looking at it: To check stops asking.
-      let data = { ...d, note: note.trim(), skip, own: own === !!d.ownAuto ? null : own, checked: true };
+      let data = { ...d, note: note.trim(), skip, own: own === !!d.ownAuto && !(own && other !== otherNow) ? null : own, checked: true };
+      if (own && (other || d.other)) data.other = other || null;
+      else if (!own && d.other) data.other = null;
+      if (toCash) await ensureCash(fin, d.date);
+      const named = d.unknown && name.trim();
+      const title = named ? displayName(named) : t.title;
+      if (named) data = { ...data, party: named, unknown: false, cat: d.catSet ? d.cat : autoCategory({ ...data, party: named, title }, fin.rules) };
       // Count both halves (each keeps the other's id), or leave both out again.
       const pairChanged = partner && cancel !== isPassed(d);
       if (pairChanged) data.passOk = cancel ? false : partner.id;
@@ -329,14 +344,14 @@ export function TxnSheet({ fin, id, onClose }) {
           saveSettings(fin, { rateBy });
         }
       }
-      if (catChanged && applyTo !== 'one') {
+      if (catChanged && applyTo !== 'one' && !(d.unknown && !named)) {
         // The merchant's rule decides from now on, for this one and every other.
-        const rules = setRule(fin, t.title, cat, applyTo === 'amount' ? data.mvr : null);
-        fin.repo.update(t.id, { data: { ...data, cat, catSet: false } });
-        const txns = fin.txns.map((x) => (x.id === t.id ? { ...x, data: { ...data, cat, catSet: false } } : x));
+        const rules = setRule(fin, title, cat, applyTo === 'amount' ? data.mvr : null);
+        fin.repo.update(t.id, { title, data: { ...data, cat, catSet: false } });
+        const txns = fin.txns.map((x) => (x.id === t.id ? { ...x, title, data: { ...data, cat, catSet: false } } : x));
         await refresh(fin, { rules, txns });
       } else {
-        fin.repo.update(t.id, { data: catChanged ? { ...data, cat, catSet: true } : data });
+        fin.repo.update(t.id, { title, data: catChanged ? { ...data, cat, catSet: true } : data });
       }
       if (pairChanged) await setPassOk(fin, partner, cancel ? false : t.id);
       onClose();
@@ -383,6 +398,12 @@ export function TxnSheet({ fin, id, onClose }) {
         </>
       )}
 
+      {d.unknown && (
+        <Field label={d.dir === 'in' ? 'Where it came from' : 'Where it went'} hint="Added from a balance check. When a statement shows it, the two join.">
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Not known yet" />
+        </Field>
+      )}
+
       <Field label="Category">
         <Select value={cat} onChange={(e) => {
           const next = e.target.value;
@@ -394,7 +415,7 @@ export function TxnSheet({ fin, id, onClose }) {
           {PICKABLE.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
         </Select>
       </Field>
-      {catChanged && (
+      {catChanged && !(d.unknown && !name.trim()) && (
         <Field label="Apply to" hint={applyTo === 'amount'
           ? `Past and future payments to ${t.title} of MVR ${fmt(d.mvr)} go in ${CAT[cat]?.label}; other amounts stay as they are.`
           : applyTo === 'all' ? `Past and future transactions from ${t.title} go in ${CAT[cat]?.label} too.` : 'Only this transaction changes.'}>
@@ -405,9 +426,24 @@ export function TxnSheet({ fin, id, onClose }) {
           </Select>
         </Field>
       )}
+      {cash && (
+        <OptionRow title="Put in Cash"
+          hint="Cash you take out counts as spent. Turn this on to keep it in your Cash account instead, and add what you buy with it as you go."
+          control={<Toggle checked={toCash} onChange={(on) => { setOwn(on); setOther(on ? CASH : ''); }} label="Put in Cash" />} />
+      )}
       <OptionRow title="Between my accounts"
         hint={`Money moved to or from yourself: not spending, not money in.${d.ownAuto && d.ownWhy && d.own == null ? ` Marked automatically: ${OWN_WHY[d.ownWhy]?.toLowerCase() || 'your name'}.` : ''}`}
         control={<Toggle checked={own} onChange={setOwn} label="Between my accounts" />} />
+      {own && ctx.list.length > 0 && (
+        <Field label={d.dir === 'in' ? 'Came from' : 'Went to'}>
+          <Select value={other} onChange={(e) => setOther(e.target.value)}>
+            <option value="">Matched on its own</option>
+            {ctx.list.filter((a) => a.key !== keyOf(d, ctx)).map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
+            {cash && !ctx.byKey.has(CASH) && <option value={CASH}>Cash</option>}
+            <option value={OUTSIDE}>An account that isn&apos;t here</option>
+          </Select>
+        </Field>
+      )}
       {partner && !own && (
         <OptionRow title="Cancels out"
           hint={`The same amount ${d.dir === 'in' ? 'went out to' : 'came in from'} ${partner.title} (${dayLabel(partner.data.date)}${partner.data.account ? ` · ${partner.data.account}` : ''}), so neither is spending or money in. Turn off to count both.`}

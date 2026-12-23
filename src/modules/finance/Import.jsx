@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, FileSpreadsheet, MessageSquareText, Upload, CheckCircle2, AlertTriangle, Link2, History, RotateCcw, Undo2, Smartphone } from 'lucide-react';
 import { Card, Button, Textarea } from '../../core/ui/components';
-import { readStatement, readSmsText } from './parse';
+import { readStatement, readPdfStatement, readSmsText } from './parse';
 import { plan as planFor, applyPlan, useFinance, undoImport, redoImport } from './store';
 import { CAT } from './categories';
 import { fmt, dayLabel } from './money';
@@ -33,6 +33,23 @@ async function fileText(f) {
   return text;
 }
 
+/** Is it a PDF? */
+const isPdf = async (f) => new TextDecoder('latin1').decode(await f.slice(0, 5).arrayBuffer()) === '%PDF-';
+
+/** A PDF's words and where they are on the page, for readPdfStatement. */
+async function pdfWords(f) {
+  if (f.size > 10 * 1024 * 1024) throw new Error('too big for a statement (over 10 MB).');
+  const pdfjs = await import('pdfjs-dist');
+  pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+  const pdf = await pdfjs.getDocument({ data: await f.arrayBuffer() }).promise;
+  const words = [];
+  for (let page = 1; page <= pdf.numPages; page++) {
+    const { items } = await (await pdf.getPage(page)).getTextContent();
+    items.forEach((i) => i.str && words.push({ page, x: i.transform[4], y: i.transform[5], s: i.str }));
+  }
+  return words;
+}
+
 /**
  * Statements (CSV, several at once) and SMS (pasted or a text file) → a review of what is new,
  * what joined an SMS to its statement row, what was already there and what you'd deleted —
@@ -43,6 +60,9 @@ export default function ImportPage() {
   const fin = useFinance();
   const backTo = useBackTo();
   const nav = useNavigate();
+  // Opened from an account's Upload: files whose name doesn't say are that account's.
+  const [params] = useSearchParams();
+  const forAcc = fin.settings.accounts.byKey.get(params.get('account')) || null;
   const check = useMemo(() => toCheck(fin), [fin]);
   const fileRef = useRef(null);
   const smsFileRef = useRef(null);
@@ -66,7 +86,10 @@ export default function ImportPage() {
     const names = [];
     for (const f of files) {
       try {
-        const { bank, rows: r } = readStatement(await fileText(f), f.name);
+        const { bank, rows: r } = await isPdf(f) ? readPdfStatement(await pdfWords(f), f.name, forAcc) : readStatement(await fileText(f), f.name, forAcc);
+        // A file with no number in its name can't say which of two accounts at a bank it is.
+        const at = fin.settings.accounts.list.filter((a) => a.bank === bank && (a.kind === 'bank' || a.kind === 'savings') && !a.closed);
+        if (r.length && r[0].account === bank && at.length > 1) throw new Error(`its name doesn't say which ${bank} account it is. Open it from that account's Upload, under Accounts.`);
         got.push(...r);
         names.push(`${f.name} — ${bank}, ${r.length} rows`);
       } catch (e) {
@@ -138,12 +161,12 @@ export default function ImportPage() {
           onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
           onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); addStatements([...e.dataTransfer.files]); }}>
-          <h2 className="fin-card-title"><FileSpreadsheet size={16} /> Bank statement</h2>
-          <p className="fin-help">The CSV from MIB or BML internet banking. Several files at once is fine, overlapping dates too.</p>
+          <h2 className="fin-card-title"><FileSpreadsheet size={16} /> {forAcc ? `Statement of ${forAcc.name}` : 'Bank statement'}</h2>
+          <p className="fin-help">The CSV from MIB or BML internet banking, or BML's PDF (account or credit card). Several files at once is fine, overlapping dates too.</p>
           {/* No accept filter: phones grey out a CSV whose name or type they don't know — the contents decide. */}
           <input ref={fileRef} type="file" multiple hidden
             onChange={(e) => { addStatements([...e.target.files]); e.target.value = ''; }} />
-          <Button variant="outline" onClick={() => fileRef.current?.click()}><Upload size={15} /> Choose CSV files</Button>
+          <Button variant="outline" onClick={() => fileRef.current?.click()}><Upload size={15} /> Choose files</Button>
           <span className="fin-help is-faint">or drop them here</span>
         </Card>
 

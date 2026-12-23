@@ -1,5 +1,7 @@
 import { amountKey, autoCategory, words, merchantKey, placeName } from './categories';
 import { rateFor, scopeOf } from './money';
+import { NO_ACCOUNTS, buildAccounts, keyOf, otherOf, isCardPayment, isCardReceipt, isOtherSide } from './balance';
+import { CARD_CENT } from './parse';
 
 /**
  * Putting new rows in with what's already there, so nothing is counted twice:
@@ -9,7 +11,8 @@ import { rateFor, scopeOf } from './money';
  *     number and a statement often posts days late, so it goes by merchant, a date window
  *     and the amount — in MVR, or an SMS in USD / GBP against the MVR the bank charged.
  *     The SMS's day and time win (they're when you paid); the statement's MVR amount wins.
- *  3. Anything else → new.
+ *  3. One you added yourself on that account and its statement row (same amount, close by): one.
+ *  4. Anything else → new.
  *
  * Then transfers between your own accounts are marked (both sides seen with your name on them,
  * or a name you gave in Settings or seen that way), and categories are worked out again for
@@ -39,7 +42,8 @@ const sameMerchant = (a, b) => {
 
 /** Do these two amounts describe the same charge? */
 export function sameAmount(a, b, settings) {
-  if (a.mvr != null && b.mvr != null) return Math.abs(a.mvr - b.mvr) <= 0.01;
+  // A card's statement has the MVR worked back from USD cents.
+  if (a.mvr != null && b.mvr != null) return Math.abs(a.mvr - b.mvr) <= (a.billed != null || b.billed != null ? CARD_CENT : 0.01);
   if (a.fx != null && b.fx != null) return a.cur === b.cur && Math.abs(a.fx - b.fx) <= 0.01;
   const foreign = a.fx != null ? a : b;
   const local = a.fx != null ? b : a;
@@ -55,10 +59,22 @@ export function couldMatch(sms, st, settings = {}) {
   if (sms.dir !== st.dir || st.kind !== 'card') return false;
   const bank = sms.card && settings.cards?.[sms.card];
   if (bank && st.bank && bank !== st.bank) return false;
+  // A credit card's SMS is on that card's statement, and no other's.
+  const known = settings.accounts?.byKey;
+  if ((st.billed != null || known?.has(sms.account)) && sms.card && sms.account !== st.account) return false;
   const late = days(st.statementDate || st.date, sms.date);
   if (late < -WINDOW.before || late > WINDOW.after) return false;
   return sameMerchant(sms, st) && sameAmount(sms, st, settings);
 }
+
+/** One you added by hand and this statement row: the same account and amount, close by. */
+export function couldBeManual(m, st) {
+  if (m.dir !== st.dir || m.account !== st.account || m.mvr == null || Math.abs(m.mvr - st.mvr) > (st.billed != null ? CARD_CENT : 0.01)) return false;
+  const late = days(st.statementDate || st.date, m.date);
+  return late >= -WINDOW.before && late <= WINDOW.after;
+}
+
+const isManual = (d) => (d.sources || []).length === 1 && d.sources[0] === 'manual';
 
 /** The stored shape of a transaction (a record's `data`) from a freshly read row. */
 export function fromRow(r) {
@@ -69,6 +85,7 @@ export function fromRow(r) {
     keys: [r.key], sources: [r.source],
     cat: null, catSet: false, own: null, ownAuto: false, skip: false,
   };
+  if (r.billed != null) Object.assign(base, { billed: r.billed, stTo: r.stTo });
   if (r.source === 'sms') base.sms = r.raw;
   else Object.assign(base, { raw: r.raw, statementDate: r.date, book: r.book });
   return base;
@@ -80,12 +97,21 @@ function mergeInto(d, r) {
   if (r.source === 'sms') {
     Object.assign(next, { date: r.date, time: r.time, card: r.card, sms: r.raw });
     if (r.fx != null) Object.assign(next, { cur: r.cur, fx: r.fx });
+    else if (d.billed != null && r.mvr != null) next.mvr = r.mvr;
+  } else if (isManual(d)) {
+    // Your day, name, category and account at the other end stay; the bank's own details come in.
+    Object.assign(next, {
+      time: d.time && d.date === r.date ? d.time : r.time, party: d.unknown ? r.party : d.party, unknown: false,
+      date: d.unknown ? r.date : d.date, type: r.type || d.type, bank: r.bank, balance: r.balance, seq: r.seq ?? 0,
+      ref: r.ref || d.ref, raw: r.raw, statementDate: r.date, book: r.book, kind: r.kind,
+    });
   } else {
     Object.assign(next, {
-      mvr: r.mvr, bank: r.bank, account: r.account, balance: r.balance, seq: r.seq ?? 0,
+      mvr: r.billed != null && d.mvr != null ? d.mvr : r.mvr, bank: r.bank, account: r.account, balance: r.balance, seq: r.seq ?? 0,
       ref: r.ref || d.ref, raw: r.raw, statementDate: r.date, book: r.book, kind: 'card',
     });
   }
+  if (r.billed != null) Object.assign(next, { billed: r.billed, stTo: r.stTo });
   return next;
 }
 
@@ -137,6 +163,7 @@ function isPair(o, i) {
  *    the same name — yours, sending to yourself;
  *  - a transfer to or from a name you gave in Settings, or a name seen on such a pair (your
  *    account at another bank, whose statement you didn't import).
+ *  - paying a credit card you've added, and the other side of a move whose accounts you picked.
  * A pair whose names differ isn't marked here; it's the same amount in and out, so money.js's
  * passPairs leaves it out anyway. `notOwn` names are never marked. Returns id → reason, and the
  * names learned from pairs (`learned`).
@@ -167,6 +194,22 @@ export function ownTransfers(items, settings = {}) {
     if (mine(p)) own.set(t.id, 'name');
     else if ([...learned].some((n) => sameName(n, p))) own.set(t.id, 'learned');
   });
+  // Paying your credit card, once it's one of your accounts; then the other side of every move
+  // whose other account is known (the card's own statement shows the payment coming in).
+  const ctx = settings.accounts || NO_ACCOUNTS;
+  items.forEach((t) => {
+    const d = t.data;
+    if (!own.has(t.id) && d.own == null && (isCardReceipt(d) || (isCardPayment(d) && otherOf(d, ctx)))) own.set(t.id, 'card');
+  });
+  const taken = new Set();
+  items.forEach((t) => {
+    const other = (own.has(t.id) || t.data.own) && t.data.own !== false ? otherOf(t.data, ctx) : null;
+    if (!other) return;
+    const side = items.find((x) => !taken.has(x.id) && x.id !== t.id && keyOf(x.data, ctx) === other && isOtherSide(t.data, x.data));
+    if (!side) return;
+    taken.add(side.id);
+    if (!own.has(side.id)) own.set(side.id, 'move');
+  });
   own.learned = [...learned];
   return own;
 }
@@ -179,13 +222,28 @@ export const ruleKeyOf = (r) => (r.data.amount != null ? amountKey(merchantKey(r
 export const rulesFrom = (ruleRecords) => Object.fromEntries(ruleRecords.map((r) => [ruleKeyOf(r), r.data.cat]));
 
 /**
+ * What has already been seen, by key. A bank gives both sides of a transfer between your
+ * accounts the same reference, so a statement key only repeats a row of the same account,
+ * direction and amount. (An account without its number, from a renamed file, fits any.)
+ */
+export function keyIndex(records, value = () => true) {
+  const by = new Map();
+  records.forEach((t) => (t.data?.keys || []).forEach((k) => by.set(k, [...(by.get(k) || []), { d: t.data, v: value(t) }])));
+  return by;
+}
+
+const sameRow = (a, b) => a.dir === b.dir && (a.billed ?? a.mvr) === (b.billed ?? b.mvr)
+  && (a.account === b.account || !a.account?.includes('··') || !b.account?.includes('··'));
+const seenAs = (index, key, d) => (index.get(key) || []).find((s) => !key.startsWith('st:') || sameRow(s.d, d));
+
+/**
  * The plan for an import, without writing anything.
- * `existing` are finance.txn records; `rows` come from parse.js; `deleted` maps a deleted
- * transaction's keys to its id. Returns { create: [{ title, data }], update: [{ id, title, data }],
+ * `existing` are finance.txn records; `rows` come from parse.js; `deleted` is the keyIndex
+ * of the deleted transactions, giving their ids. Returns { create: [{ title, data }], update: [{ id, title, data }],
  * dup, merged, fresh, notes, revive: ids of deleted ones this import has again }.
  */
 export function planImport(existing, rows, { settings = {}, rules = {}, deleted = new Map() } = {}) {
-  const keys = new Set(existing.flatMap((t) => t.data.keys || []));
+  const keys = keyIndex(existing);
   // Rows you deleted before: not added again, but offered back (deleted id by key).
   const revive = new Set();
   // Everything a row can merge into: stored ones (by id) and ones made in this import.
@@ -195,13 +253,27 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
   let fresh = 0;
   const notes = [];
 
+  // One statement row is also known by where it left the balance, so the same month as CSV and
+  // as PDF can't go in twice. Stored rows a key already names are not available to another.
+  const spot = (d) => (d.balance == null || d.billed != null || !(d.sources || [d.source]).includes('statement')
+    ? null : `${d.account}|${d.book}|${d.dir}|${d.mvr}|${d.balance}`);
+  const named = keyIndex(rows.map((r) => ({ data: { ...r, keys: [r.key] } })));
+  const spots = new Map();
+  existing.forEach((t) => {
+    const s = spot(t.data);
+    if (s && !(t.data.keys || []).some((k) => seenAs(named, k, t.data))) spots.set(s, (spots.get(s) || 0) + 1);
+  });
+
   rows.forEach((r) => {
-    if (keys.has(r.key)) { dup++; return; }
-    if (deleted.has(r.key)) { revive.add(deleted.get(r.key)); return; }
-    keys.add(r.key);
+    if (seenAs(keys, r.key, r)) { dup++; return; }
+    const at = spot(r);
+    if (spots.get(at) > 0) { spots.set(at, spots.get(at) - 1); dup++; return; }
+    const gone = seenAs(deleted, r.key, r);
+    if (gone) { revive.add(gone.v); return; }
+    keys.set(r.key, [...(keys.get(r.key) || []), { d: r }]);
     if (r.kind === 'card') {
       const candidates = pool.filter((p) => {
-        if ((p.data.sources || []).includes(r.source)) return false;
+        if ((p.data.sources || []).includes(r.source) || isManual(p.data)) return false;
         return r.source === 'sms' ? couldMatch(r, p.data, settings) : couldMatch(p.data, r, settings);
       });
       if (candidates.length) {
@@ -213,12 +285,26 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
         return;
       }
     }
+    if (r.source === 'statement') {
+      const mine = pool.filter((p) => isManual(p.data) && couldBeManual(p.data, r))
+        .sort((a, b) => (sameMerchant(b.data, r) - sameMerchant(a.data, r)) || (Math.abs(days(a.data.date, r.date)) - Math.abs(days(b.data.date, r.date))))[0];
+      if (mine) {
+        if (mine.data.unknown) mine.title = placeName(r.party, settings);
+        mine.data = mergeInto(mine.data, r);
+        mine.changed = true;
+        merged++;
+        notes.push({ row: r, into: mine });
+        return;
+      }
+    }
     pool.push({ id: null, title: placeName(r.party, settings), data: fromRow(r), stored: false, changed: true });
     fresh++;
   });
 
-  // Own transfers and categories, across everything (a new row can pair with an old one).
-  const own = ownTransfers(pool.map((p, i) => ({ id: p.id || `new${i}`, data: p.data })), settings);
+  // Own transfers and categories, across everything (a new row can pair with an old one), with
+  // the accounts this import brings (a card's first statement makes its past payments moves).
+  const items = pool.map((p, i) => ({ id: p.id || `new${i}`, data: p.data }));
+  const own = ownTransfers(items, { ...settings, accounts: buildAccounts(settings.accounts?.recs || [], items, settings) });
   pool.forEach((p, i) => {
     const id = p.id || `new${i}`;
     const ownAuto = own.has(id);

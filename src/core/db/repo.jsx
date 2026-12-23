@@ -430,9 +430,13 @@ export function RepoProvider({ children }) {
         try {
           if (adapter.bulkPut) await adapter.bulkPut(list);
           else for (const r of list) await adapter.put(r);
-          const merged = mergeRecords(recordsRef.current, list);
-          setRecords(merged.records);
-          if (uid) saveMirror(uid, merged.records);
+          // From the latest state, like echo: two writes in a row, before a render, must
+          // both stay (recordsRef only follows a render).
+          setRecords((cur) => {
+            const next = mergeRecords(cur || [], list).records;
+            if (uid) saveMirror(uid, next);
+            return next;
+          });
           if (cloud) {
             setPending((n) => n + list.length);
             // Same reasoning as single writes, and it matters far more here:

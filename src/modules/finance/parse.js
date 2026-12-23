@@ -10,6 +10,8 @@
  * share no number) is match.js's job.
  */
 
+import { CARD_RATE } from './money';
+
 /* ------------------------------- CSV ------------------------------------ */
 
 /** RFC 4180-ish: quoted fields, doubled quotes, commas and newlines inside quotes. */
@@ -175,9 +177,10 @@ function readBml(rows, h, acct) {
 
 /**
  * Any statement this knows: picks the layout from the header row. Returns { bank, rows } or
- * throws with a message for the screen.
+ * throws with a message for the screen. `account` ({ bank, last4 }) is the one it was uploaded for:
+ * used when the file's name doesn't say, and refused when the file is another bank's or account's.
  */
-export function readStatement(text, fileName = '') {
+export function readStatement(text, fileName = '', account = null) {
   const all = parseCsv(text);
   const at = all.findIndex((r) => {
     const h = header(r);
@@ -186,9 +189,148 @@ export function readStatement(text, fileName = '') {
   if (at < 0) throw new Error(`${fileName || 'This file'}: not a statement layout Finance knows yet (MIB or BML CSV).`);
   const h = header(all[at]);
   const body = all.slice(at + 1);
-  const acct = accountFromName(fileName);
-  const rows = h.includes('debit amount') ? readBml(body, h, acct) : readMib(body, h, acct);
+  const named = accountFromName(fileName);
+  const isBml = h.includes('debit amount');
+  if (account && ((account.bank && account.bank !== (isBml ? 'BML' : 'MIB')) || (named && account.last4 && named !== account.last4))) {
+    throw new Error(`this is a statement of ${isBml ? 'BML' : 'MIB'}${named ? ` ··${named}` : ''}, not ${account.key}. Upload it from Import instead.`);
+  }
+  const acct = named || account?.last4 || null;
+  const rows = isBml ? readBml(body, h, acct) : readMib(body, h, acct);
   return { bank: rows[0]?.bank || (h.includes('debit amount') ? 'BML' : 'MIB'), rows: rows.map(withKey) };
+}
+
+/* ------------------------ credit card statement -------------------------- */
+
+const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** A PDF's words ([{ page, x, y, s }]) as lines of words, top to bottom. */
+function pdfLines(items) {
+  const lines = [];
+  [...items].filter((i) => i.s.trim()).sort((a, b) => a.page - b.page || b.y - a.y || a.x - b.x).forEach((i) => {
+    const l = lines[lines.length - 1];
+    if (l && l.page === i.page && Math.abs(l.y - i.y) <= 2) l.parts.push(i);
+    else lines.push({ page: i.page, y: i.y, parts: [i] });
+  });
+  return lines.map((l) => l.parts.sort((a, b) => a.x - b.x));
+}
+
+const isAmount = (s) => /^-?[\d,]+\.\d{2}$/.test(s);
+const isBankDay = (s) => /^\d{4}\/\d{2}\/\d{2}$/.test(s);
+/** The bank's own numbers under a row's type: FT26001FJ4ZX\B26, then BLAZ… / MADVIPS… / RB… / an ATM's. */
+const isFtRef = (s) => /^FT\w+\\\w+$/i.test(s);
+const isRef = (s) => /^[A-Z0-9]{12,}$/i.test(s) && /\d{4}/.test(s);
+
+/**
+ * BML's account statement (PDF): the same rows as its CSV, so it is read by the same code and
+ * gets the same keys. A row is "posted | type | value date | debit or credit | balance" with the
+ * reference and description lines under it. Every balance must follow from the one before.
+ */
+function readAccountPdf(items, account) {
+  const lines = pdfLines(items);
+  const all = lines.map((l) => l.map((p) => p.s.trim()).join(' ')).join('\n');
+  const no = (all.match(/Account Number:?\s*(\d{8,})/i) || [])[1];
+  const credit = lines.flat().find((p) => p.s.trim() === 'Credit');
+  const debit = lines.flat().find((p) => p.s.trim() === 'Debit');
+  if (!/account statement/i.test(all) || !no || !credit || !debit) return null;
+  const currency = (all.match(/Currency:?\s*([A-Z]{3})\b/i) || [])[1];
+  if (currency !== 'MVR') throw new Error(`this account is in ${currency || 'another currency'}; only MVR accounts are read.`);
+  const last4 = no.slice(-4);
+  if (account && ((account.bank && account.bank !== 'BML') || (account.last4 && account.last4 !== last4))) {
+    throw new Error(`this is a statement of BML ··${last4}, not ${account.key}. Upload it from Import instead.`);
+  }
+
+  const found = [];
+  let row = null;
+  lines.forEach((parts) => {
+    const cells = parts.map((p) => p.s.trim());
+    if (isBankDay(cells[0]) && cells.length >= 5 && isAmount(cells[cells.length - 1]) && isAmount(cells[cells.length - 2])) {
+      // Which of the two money columns: the one the number sits nearer.
+      const amount = parts[parts.length - 2];
+      const isIn = Math.abs(amount.x - credit.x) < Math.abs(amount.x - debit.x);
+      row = { posted: cells[0], type: cells[1], value: cells[cells.length - 3], amount: num(cells[cells.length - 2]), isIn, balance: num(cells[cells.length - 1]), under: [] };
+      found.push(row);
+    } else if (row && parts.length === 1 && parts[0].x > 100 && parts[0].x < 200) row.under.push(cells[0]);
+    else row = null;
+  });
+
+  // Every page ends with its own; the last is the statement's.
+  const end = num([...all.matchAll(/End Balance\s*:?\s*(-?[\d,]+\.\d{2})/gi)].pop()?.[1]);
+  const follows = found.every((r, i) => !i || Math.abs(found[i - 1].balance + (r.isIn ? r.amount : -r.amount) - r.balance) < 0.005);
+  if (!found.length || !follows || Math.abs(found[found.length - 1].balance - end) > 0.005) {
+    throw new Error("its rows don't add up to its balances, so nothing was read.");
+  }
+
+  const h = ['posted date', 'effective date', 'transaction code description', 'reference number', 'ft reference number',
+    'transaction description 1', 'transaction description 2', 'transaction description 3', 'debit amount', 'credit amount', 'running balance'];
+  const rows = found.map((r) => {
+    const rest = [...r.under];
+    const ft = isFtRef(rest[0] || '') ? rest.shift() : '';
+    const ref = isRef(rest[0] || '') ? rest.shift() : '';
+    return [r.posted, r.value, r.type, ref, ft, rest[0] || '', rest[1] || '', rest.slice(2).join(' '),
+      r.isIn ? '' : String(r.amount), r.isIn ? String(r.amount) : '', String(r.balance)];
+  });
+  return { bank: 'BML', rows: readBml(rows, h, last4).map(withKey) };
+}
+
+/** A PDF statement: BML's account statement or its credit card statement. */
+export function readPdfStatement(items, fileName = '', account = null) {
+  return readAccountPdf(items, account) || readCardStatement(items, fileName, account);
+}
+
+/** BML prints the shop in 25 letters, then the town: one that fills them runs into the town. */
+function shopName(parts) {
+  const text = parts[0].replace(/\s+/g, ' ').trim();
+  if (parts.length > 2 || text.length <= 25) return text;
+  return text[25] === ' ' || text[24] === ' ' ? text.slice(0, 25).trim() : text.slice(0, text.lastIndexOf(' ', 25)).trim();
+}
+
+/** USD at the card's rate in MVR. Shops here charge whole rufiyaa, so one within the rounding of a cent is it. */
+function cardMvr(usd) {
+  const v = usd * CARD_RATE;
+  const whole = Math.round(v);
+  return whole > 0 && Math.abs(v - whole) <= CARD_CENT ? whole : round2(v);
+}
+/** How far a cent of rounding on the card can move the MVR amount. */
+export const CARD_CENT = 0.08;
+
+/**
+ * BML's credit card statement (PDF), from its words with their places: [{ page, x, y, s }].
+ * A row is "date | shop, town, country (original amount) | USD amount", payments with a minus.
+ * Rows carry `billed` (the USD on the bill), `balance` (USD, minus = owed) and `stTo` (the
+ * statement's date: it covers up to there). The rows must add up to its total.
+ */
+export function readCardStatement(items, fileName = '', account = null) {
+  const rows = pdfLines(items).map((l) => l.map((p) => p.s.trim()));
+  const all = rows.map((r) => r.join(' ')).join('\n');
+  const last4 = (all.match(/\b\d{6}X{4,}(\d{4})\b/i) || [])[1];
+  const when = all.match(/\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* (\d{4})\b/i);
+  if (!/credit card statement/i.test(all) || !last4 || !when) throw new Error('this PDF isn\'t a statement Finance knows yet (BML account or credit card). MIB needs the CSV.');
+  if (!/Amount\s*\(USD\)/i.test(all)) throw new Error('this card isn\'t billed in USD, which Finance can\'t read yet.');
+  if (account && account.last4 && account.last4 !== last4) throw new Error(`this is a statement of Card ··${last4}, not ${account.key}. Upload it from Import instead.`);
+  const stTo = `${when[3]}-${String(MON.indexOf(when[2].toLowerCase()) + 1).padStart(2, '0')}-${when[1].padStart(2, '0')}`;
+  const figure = (re) => { const r = rows.find((x) => re.test(x[0]) && isAmount(x[x.length - 1])); return r ? num(r[r.length - 1]) : null; };
+  let owed = figure(/^Opening Balance/i);
+  const total = figure(/^Total$/i);
+  const out = [];
+  rows.forEach((r) => {
+    const at = /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(r[0]) && r.length > 2 && isAmount(r[r.length - 1]) && dayFirst(r[0]);
+    if (!at || owed == null) return;
+    const usd = num(r[r.length - 1]);
+    const raw = r.slice(1, -1).join(' ').replace(/\s+/g, ' ');
+    // "(GBP9.99)": what it was charged in, when that wasn't rufiyaa.
+    const orig = raw.match(/\(([A-Z]{3})\s?([\d,]+(?:\.\d+)?)\)/);
+    const paid = usd < 0 && /payment received/i.test(raw);
+    const foreign = !paid && orig && orig[1] !== 'MVR';
+    owed = round2(owed + usd);
+    out.push({
+      date: at.date, time: null, dir: usd < 0 ? 'in' : 'out', mvr: foreign ? round2(Math.abs(usd) * CARD_RATE) : cardMvr(Math.abs(usd)), cur: foreign ? orig[1] : 'MVR', fx: foreign ? num(orig[2]) : null,
+      kind: paid ? 'other' : 'card', party: paid ? 'Card payment received' : cleanMerchant(shopName(r.slice(1, -1))), note: '',
+      bank: 'BML', account: `Card ··${last4}`, card: last4, balance: -owed || 0, billed: Math.abs(usd), stTo, seq: out.length, book: at.date, ref: '',
+      type: paid ? 'Card payment received' : 'Credit card', raw, source: 'statement',
+    });
+  });
+  if (total == null || owed == null || Math.abs(owed - total) > 0.005) throw new Error(`${fileName ? '' : 'This statement: '}its rows don't add up to its total, so nothing was read.`);
+  return { bank: `BML card ··${last4}`, rows: out.map(withKey) };
 }
 
 /* -------------------------------- SMS ----------------------------------- */

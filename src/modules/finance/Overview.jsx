@@ -5,8 +5,9 @@ import { Card, EmptyState, Button } from '../../core/ui/components';
 import { CAT, groupOf } from './categories';
 import {
   monthSummary, shiftMonth, monthLabel, fmt, fmtShort, nextRenewal, subMvr, subPerMonth,
-  shortDay, chargesFor, subScope, bankBalance,
+  shortDay, chargesFor, subScope, periodEnd,
 } from './money';
+import { positions, haveText } from './balance';
 import { toCheck } from './review';
 import { CatBadge } from './ui';
 import { CategoriesSheet } from './Edit';
@@ -72,9 +73,13 @@ export default function Overview({ fin, month, go }) {
   const nav = useNavigate();
   const s = useMemo(() => monthSummary(fin.txns, month, fin.settings), [fin, month]);
   const prev = useMemo(() => monthSummary(fin.txns, shiftMonth(month, -1), fin.settings), [fin, month]);
-  const bal = useMemo(() => bankBalance(fin.txns, month), [fin, month]);
-  // Each account as it stood at the end of the period (now, for this one).
-  const accounts = bal?.accounts || [];
+  // Each account as it stood at the end of the period (now, for this one), and before it began.
+  const ctx = fin.settings.accounts;
+  const pos = useMemo(() => positions(ctx, fin.txns, fin.settings, s.current ? null : periodEnd(month)), [ctx, fin, month, s.current]);
+  const before = useMemo(() => positions(ctx, fin.txns, fin.settings, periodEnd(shiftMonth(month, -1))), [ctx, fin, month]);
+  const accounts = pos.accounts.filter((a) => a.balance != null);
+  // Only comparable when the same accounts were known then.
+  const moved = pos.known > 0 && before.known === pos.known ? pos.total - before.total : null;
   const check = useMemo(() => toCheck(fin), [fin]);
   const [editCats, setEditCats] = useState(false);
   const [openGroups, setOpenGroups] = useState(() => new Set());
@@ -114,15 +119,14 @@ export default function Overview({ fin, month, go }) {
         <div className="fin-hero-stats">
           <Stat label="Money in" value={s.income} tone="in" />
           <Stat label={`${s.year ? 'A month' : 'A day'}${s.current ? ' so far' : ''}`} value={s.perUnit} />
-          {bal && <Stat label="In your accounts" value={bal.total} />}
+          {pos.known > 0 && <Stat label={s.current ? 'You have now' : 'You had'} value={pos.total} minus />}
         </div>
-        {bal && (
+        {pos.known > 0 && (
           <p className="fin-note fin-carry">
             <Info size={13} />
             <span>
-              {s.current ? 'In your accounts now' : `At the end of ${s.year ? month : monthLabel(month, { month: 'long' })}`}, from your statements
-              {bal.asOf ? ` (to ${shortDay(bal.asOf)})` : ''}
-              {bal.change != null && bal.change !== 0 ? <>: <strong>{sign(bal.change)}</strong> on {prevName}</> : ''}.
+              {s.current ? 'You have' : `At the end of ${s.year ? month : monthLabel(month, { month: 'long' })} you had`} {haveText(pos)}
+              {moved ? <>: <strong>{sign(moved)}</strong> on the end of {prevName}</> : ''}.
             </span>
           </p>
         )}
@@ -220,12 +224,16 @@ export default function Overview({ fin, month, go }) {
 
           {accounts.length > 0 && (
             <Card className="fin-card">
-              <h2 className="fin-card-title"><Landmark size={15} /> Accounts</h2>
+              <h2 className="fin-card-title"><Landmark size={15} /> Accounts
+                <button type="button" className="fin-link" onClick={() => go('accounts')}>Check a balance</button>
+              </h2>
               <ul className="fin-list">
                 {accounts.map((a) => (
-                  <li key={a.account} className="fin-list-row is-static">
-                    <span className="fin-list-name">{a.account}<small>as of {shortDay(a.day)}</small></span>
-                    <span className="fin-list-amt is-strong">MVR {fmt(a.balance)}</span>
+                  <li key={a.key}>
+                    <button type="button" className="fin-list-row" onClick={() => go('accounts', { account: a.key })}>
+                      <span className="fin-list-name">{a.name}<small>{a.statementTo ? `statement to ${shortDay(a.statementTo)}` : 'no statement'}{s.current && a.since.length ? `, ${a.since.length} since` : ''}</small></span>
+                      <span className={`fin-list-amt is-strong ${a.balance < 0 ? 'fin-neg' : ''}`}>{a.balance < 0 ? '−' : ''}MVR {fmt(Math.abs(a.mvr))}{a.currency !== 'MVR' && <small className="fin-in-usd">{a.currency} {fmt(Math.abs(a.balance))}</small>}</span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -242,11 +250,11 @@ export default function Overview({ fin, month, go }) {
 
 const sign = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${fmtShort(Math.abs(n))}`;
 
-function Stat({ label, value, tone, signed }) {
+function Stat({ label, value, tone, signed, minus }) {
   return (
     <span className={`fin-stat ${tone ? `is-${tone}` : ''}`}>
       <span className="fin-stat-l">{label}</span>
-      <span className="fin-stat-n">{signed && value > 0 ? '+' : signed && value < 0 ? '−' : ''}{fmtShort(Math.abs(value))}</span>
+      <span className="fin-stat-n">{signed && value > 0 ? '+' : (signed || minus) && value < 0 ? '−' : ''}{fmtShort(Math.abs(value))}</span>
     </span>
   );
 }
