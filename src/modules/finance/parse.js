@@ -395,7 +395,7 @@ export function readCardStatement(items, fileName = '', account = null) {
 export function splitMessages(text) {
   return String(text || '')
     .split(/\n\s*\n/)
-    .flatMap((b) => b.split(/(?=\bYour [A-Za-z -]+? (?:TRX|PURCHASE) from\b|\bTransaction from\b)/))
+    .flatMap((b) => b.split(/(?=\bYour [A-Za-z -]+? (?:TRX|PURCHASE) from\b|\bTransaction from\b|\b[A-Za-z]+ Transfer (?:to|from) your account\b)/))
     .map((m) => m.replace(/\s+/g, ' ').trim())
     .filter((m) => m.length > 15);
 }
@@ -407,12 +407,38 @@ const CURRENCIES = new Set(['MVR', 'USD', 'GBP', 'EUR', 'INR', 'LKR', 'SGD', 'MY
 const cleanMerchant = (s) => String(s || '').replace(/,\s*[A-Z]{2}\s*$/, '').replace(/\s+/g, ' ').trim();
 
 /**
+ * MIB's account messages: "Favara Transfer to your account 90400***01234 for MVR 200.00 was processed on
+ * 30/11/2026 17:50:38. Ref. no. 710000000-820000001" (also Salary, and Fund Transfer from your account). They name
+ * nobody; the end of the number is the one on the statement's row (`bankRef`), so the two are joined for sure.
+ */
+function readTransferSms(t) {
+  const m = t.match(/\b([A-Za-z]+) Transfer (to|from) your account \d*\*+(\d{4,}) for ([A-Z]{3}) ?([\d,]+(?:\.\d+)?) was processed on (\d{1,2}\/\d{1,2}\/\d{4} \d{1,2}:\d{2})(?::\d{2})?\.?(?: Ref\. ?no\.? ?([\d-]+))?/i);
+  if (!m) return null;
+  const when = dayFirst(m[6]);
+  const value = round2(num(m[5]));
+  const cur = m[4].toUpperCase();
+  if (!when || !value) return null;
+  const salary = /^salary$/i.test(m[1]);
+  const type = salary ? 'Salary' : `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} transfer`;
+  const bankRef = (m[7] || '').match(/(\d{6,})$/)?.[1] || null;
+  return withKey({
+    date: when.date, time: when.time, dir: m[2].toLowerCase() === 'to' ? 'in' : 'out',
+    mvr: cur === 'MVR' ? value : null, cur, fx: cur === 'MVR' ? null : value,
+    kind: 'transfer', party: type, note: '', bank: 'MIB', account: `MIB ··${m[3].slice(-4)}`, card: null,
+    balance: null, seq: 0, ref: bankRef || '', bankRef, unknown: !salary, type, raw: t, source: 'sms',
+  });
+}
+
+/**
  * One transaction SMS → a transaction, or null when it isn't one (OTPs, declines).
  * Knows the two card formats seen so far and falls back to "amount CUR … at MERCHANT … date".
  */
 export function readSms(text) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
   if (!t || /declin|unsuccessful|not processed|failed|insufficient|\bOTP\b|one[- ]time/i.test(t)) return null;
+
+  const moved = readTransferSms(t);
+  if (moved) return moved;
 
   let card = null; let amount = null; let cur = null; let party = null; let when = null; let approval = null;
 

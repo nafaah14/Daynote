@@ -265,7 +265,8 @@ function afterStatement(r, day, kind) {
   if (r.statement) return false;
   // A payment to a card that its statement doesn't show yet: it left the bank, so it's paid here.
   if (r.virtual && kind === 'card') return r.date >= addDays(day, -PENDING_DAYS);
-  if (!r.virtual && r.t.data.sources?.includes('manual')) return r.date >= day;
+  // A transfer's message is joined to its row by number: not on the statement, it came after it.
+  if (!r.virtual && (r.t.data.sources?.includes('manual') || r.t.data.bankRef)) return r.date >= day;
   if (r.virtual || r.t.data.kind !== 'card') return r.date > day;
   return r.date >= addDays(day, -PENDING_DAYS);
 }

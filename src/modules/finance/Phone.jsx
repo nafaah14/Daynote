@@ -317,10 +317,10 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
                     {on && (
                       <div className="fin-phone-item-cat">
                         <Select value={cat} aria-label={`Category for ${c.title}`}
-                          onChange={(e) => setCats((x) => ({ ...x, [c.id]: { cat: e.target.value, always: x[c.id]?.always ?? true } }))}>
+                          onChange={(e) => setCats((x) => ({ ...x, [c.id]: { cat: e.target.value, always: x[c.id]?.always ?? !c.data.unknown } }))}>
                           {pickableFor(c.data.dir).map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
                         </Select>
-                        {changed && (
+                        {changed && !c.data.unknown && (
                           <label className="fin-phone-always">
                             <input type="checkbox" checked={cats[c.id].always}
                               onChange={(e) => setCats((x) => ({ ...x, [c.id]: { ...x[c.id], always: e.target.checked } }))} />

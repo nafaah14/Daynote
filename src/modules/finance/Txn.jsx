@@ -300,7 +300,7 @@ export function TxnSheet({ fin, id: startId, onClose }) {
         <div className="fin-txn-col">
           <section className="fin-txn-sec is-details">
             <h3>Details</h3>
-            <Field label={d.dir === 'in' ? 'From' : 'To'} hint={d.unknown ? 'Added from a balance check. When a statement shows it, the two join.' : undefined}>
+            <Field label={d.dir === 'in' ? 'From' : 'To'} hint={!d.unknown ? undefined : d.sms ? 'The bank’s message names nobody. The statement fills it in, or pick one.' : 'Added from a balance check. When a statement shows it, the two join.'}>
               <Picker allowNew value={name} onChange={(e) => set({ name: e.target.value })} placeholder="Not known yet" aria-label={d.dir === 'in' ? 'From' : 'To'}
                 options={[...(name && !names.includes(name) ? [name] : []), ...names].map((n) => ({ value: n, label: n }))} />
             </Field>

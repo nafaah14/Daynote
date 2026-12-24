@@ -105,13 +105,33 @@ export function fromRow(r) {
     cat: null, catSet: false, own: null, ownAuto: false, skip: false,
   };
   if (r.billed != null) Object.assign(base, { billed: r.billed, stTo: r.stTo });
+  if (r.bankRef) Object.assign(base, { bankRef: r.bankRef, unknown: !!r.unknown });
   if (r.source === 'sms') base.sms = r.raw;
   else Object.assign(base, { raw: r.raw, statementDate: r.date, book: r.book });
   return base;
 }
 
+/** The bank's own number for a transfer, as its message and its statement both end it (parse.js). */
+const bankRefOf = (d) => d.bankRef || (d.bank === 'MIB' && String(d.ref || '').match(/-(\d{6,})$/)?.[1]) || null;
+/** A transfer's message and its statement row: the same number, account, way and amount. */
+const sameTransfer = (d, r) => {
+  const ref = bankRefOf(r);
+  return !!ref && (!!r.bankRef || !!d.bankRef) && ref === bankRefOf(d) && d.account === r.account && (d.readDir || d.dir) === r.dir && Math.abs(d.mvr - r.mvr) <= 0.01;
+};
+/** The message named nobody, and you haven't either. */
+const nameless = (d) => !!d.unknown || d.party === d.type;
+
 /** Fold a row into the transaction it matched. */
 function mergeInto(d, r) {
+  if (sameTransfer(d, r)) {
+    const both = { ...d, keys: [...new Set([...(d.keys || []), r.key])], sources: [...new Set([...(d.sources || []), r.source])], bankRef: bankRefOf(r) };
+    if (r.source === 'sms') return { ...both, sms: r.raw };
+    return {
+      ...both, ...(nameless(d) ? { party: r.party, unknown: false } : {}), ...(d.dateSet ? {} : { date: r.date, time: r.time ?? d.time }),
+      kind: r.kind, type: r.type, bank: r.bank, balance: r.balance, seq: r.seq ?? 0, ref: r.ref || d.ref, raw: r.raw, statementDate: r.date, book: r.book,
+      ...(d.readDir ? { readDir: null, turnedAt: null, turnOk: false } : {}),
+    };
+  }
   const next = { ...d, keys: [...new Set([...(d.keys || []), r.key])], sources: [...new Set([...(d.sources || []), r.source])] };
   if (r.source === 'sms') {
     // A day you set stays; the bank's is kept beside it.
@@ -200,19 +220,21 @@ export function ownTransfers(items, settings = {}) {
   const tied = tiedPairs(items);
   const used = new Set(tied.keys());
   const learned = new Set();
+  // A bank message without a name says nothing about whose it is.
+  const nameOf = (t) => (t.data.unknown ? '' : t.data.party);
   const never = (settings.notOwn || []);
   const isNever = (p) => never.some((n) => normName(n) === normName(p) || sameName(n, p));
   const mine = (p) => p && !isNever(p) && (settings.ownNames || []).some((n) => sameName(n, p));
   tied.forEach((o, id) => own.set(id, 'tied'));
   tied.forEach((o) => {
     const t = tied.get(o.id);
-    const names = [o.data.party, t.data.party];
+    const names = [nameOf(o), nameOf(t)];
     if (!names.some((p) => !p || isNever(p)) && (sameName(...names) || names.some(mine))) names.forEach((p) => learned.add(p));
   });
   transfers.filter((t) => t.data.dir === 'in' && !tied.has(t.id)).forEach((tin) => {
     const pair = outs.find((o) => !used.has(o.id) && isPair(o, tin));
     if (!pair) return;
-    const names = [pair.data.party, tin.data.party];
+    const names = [nameOf(pair), nameOf(tin)];
     if (names.some((p) => p && isNever(p))) return;
     if (!(sameName(names[0], names[1]) || names.some(mine))) return;
     used.add(pair.id);
@@ -221,7 +243,7 @@ export function ownTransfers(items, settings = {}) {
   });
   transfers.forEach((t) => {
     if (own.has(t.id)) return;
-    const p = t.data.party;
+    const p = nameOf(t);
     if (!p || isNever(p)) return;
     if (mine(p)) own.set(t.id, 'name');
     else if ([...learned].some((n) => sameName(n, p))) own.set(t.id, 'learned');
@@ -354,6 +376,16 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
     const gone = seenAs(deleted, r.key, r);
     if (gone) { revive.add(gone.v); return; }
     keys.set(r.key, [...(keys.get(r.key) || []), { d: r }]);
+    // A transfer's message and its statement row carry the same number.
+    const same = pool.find((p) => !(p.data.sources || []).includes(r.source) && sameTransfer(p.data, r));
+    if (same) {
+      if (r.source === 'statement' && nameless(same.data)) same.title = placeName(r.party, settings);
+      same.data = mergeInto(same.data, r);
+      same.changed = true;
+      merged++;
+      notes.push({ row: r, into: same });
+      return;
+    }
     // One you added yourself: this SMS or statement row is it.
     const mine = pool.filter((p) => typed(p.data) && !(p.data.sources || []).includes(r.source)
       && (r.source === 'sms' ? couldBeTyped(r, p.data, settings) : couldBeManual(p.data, r, settings)))

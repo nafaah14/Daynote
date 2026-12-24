@@ -27,7 +27,8 @@ function spentInSms(texts, month, saved, ruleRecs) {
   const rules = rulesFrom(ruleRecs);
   const seen = new Set();
   return texts.map(readSms).filter((r) => {
-    if (!r || r.dir !== 'out' || !r.date.startsWith(month) || seen.has(r.key)) return false;
+    // A transfer may be to yourself: it counts once you've reviewed it.
+    if (!r || r.dir !== 'out' || r.kind === 'transfer' || !r.date.startsWith(month) || seen.has(r.key)) return false;
     seen.add(r.key);
     return true;
   }).map((r) => ({
