@@ -26,6 +26,11 @@ import { makeRecord, migrate } from './schema';
  * a rounding error, and it repairs anything a delta could have dropped.
  */
 const RECONCILE_DAYS = 30;
+/**
+ * Bumped to make every device read everything once. 2: until v1.33.1 a device's own write moved
+ * its watermark past other devices' changes it hadn't read, so its copy could stay behind.
+ */
+const SYNC_VERSION = 2;
 
 const RepoCtx = createContext(null);
 
@@ -238,7 +243,7 @@ export function RepoProvider({ children }) {
       lastSyncedAt: nowIso,
       lastReads: reads,
       totalReads: (loadMeta(uid).totalReads || 0) + reads,
-      ...(full ? { lastFullSyncAt: nowIso } : {}),
+      ...(full ? { lastFullSyncAt: nowIso, syncVersion: SYNC_VERSION } : {}),
     });
     setMeta(next);
     setPending(0);
@@ -250,7 +255,7 @@ export function RepoProvider({ children }) {
     if (!silent) setSyncing(true);
     try {
       const m = loadMeta(uid);
-      const dueForFull = !m.lastFullSyncAt
+      const dueForFull = !m.lastFullSyncAt || m.syncVersion !== SYNC_VERSION
         || (Date.now() - Date.parse(m.lastFullSyncAt)) > RECONCILE_DAYS * 864e5;
       const since = dueForFull ? null : m.watermark;
 
@@ -308,11 +313,10 @@ export function RepoProvider({ children }) {
         () => {
           setSyncError(null);
           if (cloud) {
+            // The watermark stays where the last read left it: moving it up to our own write
+            // would skip what other devices wrote before it and we haven't read yet. The next
+            // sync reads our write back, which costs next to nothing.
             setPending((n) => n + 1);
-            // We wrote it, so we already have it. Advancing past our own
-            // write stops the next sync paying to read it back.
-            const cur = loadMeta(uid).watermark || '';
-            if ((rec.updatedAt || '') > cur) setMeta(saveMeta(uid, { watermark: rec.updatedAt }));
           }
         },
         (e) => setSyncError(e?.message || 'Could not save to the cloud.')
