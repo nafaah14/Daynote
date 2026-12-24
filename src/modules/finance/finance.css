@@ -47,6 +47,16 @@ html:has(.fin-page) { scrollbar-gutter: stable; }
 .fin-by thead th { font-size: 12px; font-weight: 600; color: var(--muted); }
 .fin-by th:first-child { text-align: left; white-space: normal; font-weight: 600; }
 .fin-by tfoot th, .fin-by tfoot td { border-bottom: 0; font-weight: 700; }
+.fin-by thead th:nth-child(3) { color: var(--in); }
+.fin-by thead th:nth-child(4) { color: var(--out); }
+.fin-by thead th:nth-child(5) { color: var(--accent-finance); }
+.fin-by td.is-came { color: color-mix(in srgb, var(--in) 85%, var(--ink)); }
+.fin-by td.is-spent { color: color-mix(in srgb, var(--out) 85%, var(--ink)); }
+.fin-by td.is-moved { color: color-mix(in srgb, var(--accent-finance) 85%, var(--ink)); }
+.fin-by td.is-now { font-weight: 700; }
+.fin-by td.is-zero { color: var(--muted); }
+.fin-by tbody tr:nth-child(even), .fin-by tfoot tr { background: color-mix(in srgb, var(--accent-finance) 5%, transparent); }
+.fin-by tfoot tr { background: color-mix(in srgb, var(--accent-finance) 12%, transparent); }
 .fin-by-name { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .fin-by-name:hover { color: var(--accent-finance); }
 @media (max-width: 640px) {

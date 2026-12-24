@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { financeFrom } from '../load';
 import { monthSummary, counts, leftOutWhy } from '../money';
 import { saveSplit } from '../store';
+import { paybacksFor, splittable } from '../split';
 
 /** Made-up records. */
 const txn = (id, dir, mvr, party, day, more = {}) => ({
@@ -57,5 +58,16 @@ describe('split bills and paying for someone', () => {
     expect(sum(store.read())).toMatchObject({ spent: 0, income: 95 });
     await saveSplit(store.read(), bill(), null, []);
     expect(sum(store.read())).toMatchObject({ spent: 900, income: 995 });
+  });
+
+  it('takes an advance that came first, and what you sent back of it later', async () => {
+    const store = load([txn('advance', 'in', 1000, 'Company', '2026-03-01', { kind: 'transfer' }),
+      txn('spent', 'out', 700, 'Sample Shop', '2026-03-03'), txn('returned', 'out', 300, 'Company', '2026-03-20')]);
+    const get = (id) => store.read().txns.find((t) => t.id === id);
+    await saveSplit(store.read(), [get('spent')], 'theirs', ['advance']);
+    expect(paybacksFor(store.read().txns, get('returned')).map((t) => t.id)).toContain('advance');
+    expect(splittable(store.read().txns, '2026-03-01').map((t) => t.id)).toContain('returned');
+    await saveSplit(store.read(), [get('returned')], 'theirs', ['advance']);
+    expect(sum(store.read())).toMatchObject({ spent: 0, income: 0 });
   });
 });

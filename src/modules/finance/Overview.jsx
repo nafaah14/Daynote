@@ -274,10 +274,13 @@ function ByAccount({ acc, startDay, endLabel, open }) {
   const cells = (r) => [num(r.start), fmt(r.came), fmt(r.spent), `${r.moved > 0 ? '+' : ''}${signed(r.moved)}`, num(r.end)];
   const loose = acc.loose.came > 0 || acc.loose.spent > 0;
   const gaps = acc.rows.filter((r) => Math.abs(r.gap) >= 0.01);
+  // A little colour by column (came in, spent, moved), so a figure is found at a glance.
+  const tone = (i, v) => (v === '—' || /^[+−-]?0\.00$/.test(v) ? 'is-zero'
+    : i === 1 ? 'is-came' : i === 2 ? 'is-spent' : i === 3 ? 'is-moved' : /^[−-]/.test(v) ? 'is-spent' : i === 4 ? 'is-now' : '');
   const row = (key, name, values, cls = '') => (
     <tr key={key} className={cls}>
       <th scope="row">{cls ? name : <button type="button" className="fin-by-name" onClick={() => open(key)}>{name}</button>}</th>
-      {values.map((v, i) => <td key={heads[i]} data-label={heads[i]}>{v}</td>)}
+      {values.map((v, i) => <td key={heads[i]} data-label={heads[i]} className={tone(i, v)}>{v}</td>)}
     </tr>
   );
   return (

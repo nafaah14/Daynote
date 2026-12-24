@@ -81,9 +81,12 @@ export function linkSplit(txns, payments, kind, backIds, dropped = []) {
   return [...changed.values()];
 }
 
-/** Money that came in around a payment and could be paying it back: 3 days before to 60 after. */
+/**
+ * Money that came in around a payment and could be paying it back: 60 days either side — it can
+ * come first (petty cash, an advance), with what you didn't use returned later.
+ */
 export function paybacksFor(txns, payment) {
-  const from = shift(payment.data.date, -3);
+  const from = shift(payment.data.date, -60);
   const to = shift(payment.data.date, 60);
   return txns.filter((t) => {
     const d = t.data;
@@ -93,12 +96,12 @@ export function paybacksFor(txns, payment) {
   });
 }
 
-/** Payments that could be split: spending of the last 60 days up to `until`, newest first. */
+/** Payments that could be split: spending within 60 days of `until`, either side. */
 export function splittable(txns, until) {
   const from = shift(until, -60);
   return txns.filter((t) => {
     const d = t.data;
-    return d.dir === 'out' && (d.own ?? d.ownAuto) !== true && !d.skip && d.date >= from && d.date <= shift(until, 3);
+    return d.dir === 'out' && (d.own ?? d.ownAuto) !== true && !d.skip && d.date >= from && d.date <= shift(until, 60);
   });
 }
 

@@ -15,7 +15,7 @@ const KINDS = [{ id: 'share', label: 'Split a bill' }, { id: 'theirs', label: 'P
  */
 export default function SplitSheet({ fin, payments: startIds = [], money = null, onClose }) {
   const [ids, setIds] = useState(() => new Set(startIds));
-  const [step, setStep] = useState(startIds.length ? 'back' : 'pick');
+  const [step, setStep] = useState(startIds.length && !money ? 'back' : 'pick');
   const [q, setQ] = useState('');
   const moneyTxn = fin.txns.find((t) => t.id === money) || null;
   const chosen = fin.txns.filter((t) => ids.has(t.id));
@@ -24,6 +24,8 @@ export default function SplitSheet({ fin, payments: startIds = [], money = null,
   const [ticked, setTicked] = useState(() => new Set(linked(ids)));
   const [busy, setBusy] = useState(false);
   const value = (t) => mvrOf(t.data, fin.settings).value;
+  // Money already covering some payments, with part of it not used yet.
+  const left = (t) => (t.data.dir === 'in' && paysForOf(t.data).length && t.data.myMvr > 0 ? t.data.myMvr : 0);
   const newest = (a, b) => `${b.data.date}${b.data.time || ''}`.localeCompare(`${a.data.date}${a.data.time || ''}`);
   const total = (list, of) => list.reduce((n, t) => n + of(t), 0);
 
@@ -81,7 +83,7 @@ export default function SplitSheet({ fin, payments: startIds = [], money = null,
   const row = (t, set, flipIt, amount) => (
     <li key={t.id} className="fin-list-row" onClick={() => flipIt(t.id)}>
       <Checkbox checked={set.has(t.id)} onChange={() => flipIt(t.id)} label={`${t.title} ${fmt(value(t))}`} />
-      <span className="fin-list-name">{t.title}<small>{shortDay(t.data.date)} · {t.data.account || ''}{t.data.split ? ' · split' : ''}{isPassed(t.data) ? ' · cancelled out' : ''}</small></span>
+      <span className="fin-list-name">{t.title}<small>{shortDay(t.data.date)} · {t.data.account || ''}{t.data.split ? ' · split' : ''}{left(t) ? ` · ${fmt(left(t))} left` : ''}{isPassed(t.data) ? ' · cancelled out' : ''}</small></span>
       <span className="fin-list-amt">{amount}</span>
     </li>
   );
@@ -107,12 +109,12 @@ export default function SplitSheet({ fin, payments: startIds = [], money = null,
       )}>
       {step === 'pick' ? (
         <>
-          {moneyTxn && <p className="fin-help">{moneyTxn.title} gave you MVR {fmt(value(moneyTxn))} on {shortDay(moneyTxn.data.date)}. Tick the payments it pays back.</p>}
+          {moneyTxn && <p className="fin-help">{moneyTxn.title} gave you MVR {fmt(value(moneyTxn))} on {shortDay(moneyTxn.data.date)}. Tick the payments it pays back, including any of it you sent back.{left(moneyTxn) ? ` MVR ${fmt(left(moneyTxn))} isn’t accounted for yet.` : ''}</p>}
           {search}
           <ul className="fin-list fin-split-list">
             {found(payments).slice(0, 80).map((t) => row(t, ids, pick, fmt(value(t))))}
           </ul>
-          {!found(payments).length && <p className="fin-help">No payments found in the 60 days before.</p>}
+          {!found(payments).length && <p className="fin-help">No payments found within 60 days.</p>}
         </>
       ) : (
         <>
