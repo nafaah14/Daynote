@@ -275,9 +275,62 @@ function readAccountPdf(items, account) {
   return { bank: 'BML', rows: readBml(rows, h, last4).map(withKey) };
 }
 
-/** A PDF statement: BML's account statement or its credit card statement. */
+/**
+ * MIB's account statement (PDF): the same rows as its CSV, so it is read by the same code and
+ * gets the same keys. A row is "posted | value date | type | debit or credit | balance" with the
+ * reference and description under the type, wrapped as they fit. Which way the money went is
+ * what the balance did; the debits must add up to the statement's total.
+ */
+function readMibPdf(items, account) {
+  const lines = pdfLines(items);
+  const all = lines.map((l) => l.map((p) => p.s.trim()).join(' ')).join('\n');
+  const head = lines.find((l) => ['Posted Date', 'Value Date', 'Description'].every((t) => l.some((p) => p.s.trim() === t)));
+  const no = (all.match(/\bAccount(?:\s+No)?\s*:\s*(\d{15,})/i) || [])[1];
+  if (!/statement of account/i.test(all) || !head || !no) return null;
+  if (!/Maldivian Rufiyaa|\bMVR\b/i.test(all)) throw new Error('only MVR accounts are read.');
+  const last4 = no.slice(-4);
+  if (account && ((account.bank && account.bank !== 'MIB') || (account.last4 && account.last4 !== last4))) {
+    throw new Error(`this is a statement of MIB ··${last4}, not ${account.key}. Upload it from Import instead.`);
+  }
+
+  // What is under a row starts where the Description heading does; footers and page headers don't.
+  const descX = head.find((p) => p.s.trim() === 'Description').x;
+  const found = [];
+  let row = null;
+  lines.forEach((parts) => {
+    const cells = parts.map((p) => p.s.trim());
+    const day = /^(\d{4}-\d{2}-\d{2})(?:\s+(\d{4}-\d{2}-\d{2}))?$/.exec(cells[0]);
+    if (day && cells.length >= 3 && isAmount(cells[cells.length - 1]) && isAmount(cells[cells.length - 2])) {
+      const value = day[2] || cells[1];
+      row = { posted: day[1], value, amount: num(cells[cells.length - 2]), balance: num(cells[cells.length - 1]), text: cells.slice(day[2] ? 1 : 2, -2) };
+      found.push(row);
+    } else if (row && Math.abs(parts[0].x - descX) <= 3) row.text.push(cells.join(' '));
+  });
+
+  const bad = () => new Error("its rows don't add up to its balances, so nothing was read.");
+  let out = 0;
+  const rows = [];
+  found.forEach((r, i) => {
+    const text = r.text.join(' ').replace(/\s+/g, ' ').trim();
+    // Kept, so the rows are numbered as in the CSV; readMib skips it.
+    if (text.startsWith('**')) { rows.push([r.posted, r.value, text, '', '', '0', String(r.balance)]); return; }
+    const change = i ? round2(r.balance - found[i - 1].balance) : null;
+    if (change == null || Math.abs(Math.abs(change) - r.amount) > 0.005) throw bad();
+    if (change < 0) out += r.amount;
+    const [, type = text, ref = '', desc = ''] = /^(.*?)\s+(\d+-\d{5,})\s*\|\s*(.*)$/.exec(text) || [];
+    // The PDF breaks the line where the CSV has its first " | ", after the date and time.
+    rows.push([r.posted, r.value, type, ref, desc.replace(/^([\d-]{10} [\d-]{8}) (?!\|)/, '$1 | '), String(change), String(r.balance)]);
+  });
+  const total = (all.match(/^Total\s+([\d,]+\.\d{2})/m) || [])[1];
+  if (!total || Math.abs(out - num(total)) > 0.005) throw bad();
+
+  const h = ['posted date', 'value date', 'transaction type', 'reference', 'description', 'amount', 'running balance'];
+  return { bank: 'MIB', rows: readMib(rows, h, last4).map(withKey) };
+}
+
+/** A PDF statement: MIB's or BML's account statement, or BML's credit card statement. */
 export function readPdfStatement(items, fileName = '', account = null) {
-  return readAccountPdf(items, account) || readCardStatement(items, fileName, account);
+  return readMibPdf(items, account) || readAccountPdf(items, account) || readCardStatement(items, fileName, account);
 }
 
 /** BML prints the shop in 25 letters, then the town: one that fills them runs into the town. */
@@ -307,7 +360,7 @@ export function readCardStatement(items, fileName = '', account = null) {
   const all = rows.map((r) => r.join(' ')).join('\n');
   const last4 = (all.match(/\b\d{6}X{4,}(\d{4})\b/i) || [])[1];
   const when = all.match(/\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* (\d{4})\b/i);
-  if (!/credit card statement/i.test(all) || !last4 || !when) throw new Error('this PDF isn\'t a statement Finance knows yet (BML account or credit card). MIB needs the CSV.');
+  if (!/credit card statement/i.test(all) || !last4 || !when) throw new Error('this PDF isn\'t a statement Finance knows yet (MIB or BML account, or BML credit card).');
   if (!/Amount\s*\(USD\)/i.test(all)) throw new Error('this card isn\'t billed in USD, which Finance can\'t read yet.');
   if (account && account.last4 && account.last4 !== last4) throw new Error(`this is a statement of Card ··${last4}, not ${account.key}. Upload it from Import instead.`);
   const stTo = `${when[3]}-${String(MON.indexOf(when[2].toLowerCase()) + 1).padStart(2, '0')}-${when[1].padStart(2, '0')}`;

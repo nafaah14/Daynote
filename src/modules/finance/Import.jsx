@@ -165,7 +165,7 @@ export default function ImportPage() {
           onDragLeave={() => setDrag(false)}
           onDrop={(e) => { e.preventDefault(); setDrag(false); addStatements([...e.dataTransfer.files]); }}>
           <h2 className="fin-card-title"><FileSpreadsheet size={16} /> {forAcc ? `Statement of ${forAcc.name}` : 'Bank statement'}</h2>
-          <p className="fin-help">The CSV from MIB or BML internet banking, or BML's PDF (account or credit card). Several files at once is fine, overlapping dates too.</p>
+          <p className="fin-help">The CSV or PDF from MIB or BML internet banking, and BML's credit card PDF. Several files at once is fine, overlapping dates too.</p>
           {/* No accept filter: phones grey out a CSV whose name or type they don't know — the contents decide. */}
           <input ref={fileRef} type="file" multiple hidden
             onChange={(e) => { addStatements([...e.target.files]); e.target.value = ''; }} />

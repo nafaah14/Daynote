@@ -90,7 +90,7 @@ export default function Overview({ fin, month, go }) {
     return (
       <Card>
         <EmptyState icon={Upload} title="Nothing imported yet"
-          body="Upload a statement from MIB or BML (CSV), or paste your bank's transaction SMS. Finance sorts them into categories and skips anything it has already seen."
+          body="Upload a statement from MIB or BML (CSV or PDF), or paste your bank's transaction SMS. Finance sorts them into categories and skips anything it has already seen."
           action={<Button variant="primary" onClick={() => nav('/finance/import')}>Import</Button>} />
       </Card>
     );
