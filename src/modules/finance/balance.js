@@ -140,8 +140,15 @@ export function otherOf(d, ctx) {
   return isCardPayment(d) ? paidCard(d, ctx) : null;
 }
 
-/** Could these two be the two sides of one move? */
+/**
+ * The number a transfer between banks carries on both statements (Favara), or null. One bank
+ * prints it with a space in it.
+ */
+export const transferRef = (d) => `${d.raw || ''} ${d.sms || ''}`.match(/MADVIPS\s?\d{14}\s?[0-9a-f]{6,}/i)?.[0].replace(/\s/g, '').toLowerCase() || null;
+
+/** Could these two be the two sides of one move? Two different transfer numbers can't be. */
 export const isOtherSide = (a, b) => a.dir !== b.dir && a.mvr != null && b.mvr != null
+  && !(transferRef(a) && transferRef(b) && transferRef(a) !== transferRef(b))
   && Math.abs(cents(a.mvr) - cents(b.mvr)) <= (a.billed != null || b.billed != null ? 8 : 0)
   // A card's statement can post a payment days after the bank took it.
   && Math.abs(daysBetween(a.date, b.date)) <= (a.billed != null || b.billed != null ? PENDING_DAYS : MOVE_DAYS);
@@ -168,11 +175,20 @@ export function movesOf(ctx, txns) {
       })
       .sort((a, b) => Math.abs(daysBetween(a.data.date, o.data.date)) - Math.abs(daysBetween(b.data.date, o.data.date)))[0];
   };
+  // Sides carrying one transfer number are the same move: paired before any goes by its amount.
+  const byRef = new Map();
+  own.filter((t) => t.data.dir === 'out').forEach((o) => {
+    const ref = transferRef(o.data);
+    const i = ref && ins.find((x) => !used.has(x.id) && transferRef(x.data) === ref && keyOf(x.data, ctx) !== keyOf(o.data, ctx) && isOtherSide(o.data, x.data));
+    if (!i) return;
+    used.add(i.id);
+    byRef.set(o.id, i);
+  });
   own.filter((t) => t.data.dir === 'out')
     // The ones whose other end is known pick their other side first.
     .sort((a, b) => (otherOf(b.data, ctx) ? 1 : 0) - (otherOf(a.data, ctx) ? 1 : 0))
     .forEach((o) => {
-      const i = find(o);
+      const i = byRef.get(o.id) || find(o);
       if (i) used.add(i.id);
       moves.push({
         t: o, tin: i || null, from: keyOf(o.data, ctx), to: i ? keyOf(i.data, ctx) : otherOf(o.data, ctx),

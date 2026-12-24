@@ -33,8 +33,9 @@ import './finance.css';
  * and out left out — so the earlier To check answers about them are cleared first (calc < 3).
  * v1.25 (4): money in gets its own kinds (salary, refunds…).
  * v1.33 (5): the other side of your own transfer is found even without your name on it.
+ * v1.39 (6): matched by the transfer's own number first; another person's money is never taken.
  */
-const CALC = 5;
+const CALC = 6;
 const OPENED = new Date().toISOString();
 
 const TABS = [

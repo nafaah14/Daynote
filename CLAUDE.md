@@ -129,6 +129,9 @@ accounts: it never just leaves one, and is never spending or income. Keep track 
   (`Pinned.jsx`) until settled, and `workers/send-reminders` pushes each once. Never hide one by age.
   Only the owner takes one off the card (its ✕, `data.unpinned`); it stays unsettled, and the card
   says how many are closed with **Show** to bring them back.
+  Two sides are matched by the transfer's own number first (`transferRef`, Favara), then by amount
+  and day — never with money that carries another person's name. A change to how this is worked
+  out bumps `CALC` (finance/index.jsx) so stored transactions are redone.
 - Ask Claude (`functions/_lib/financeCheck.js`, `POST /api/finance/check`): Claude only proposes;
   each fix is applied by the app when accepted. Statement rows are never removed, and a balance is
   only set to a figure the owner typed. It gets the rows since the last statements, not all history.

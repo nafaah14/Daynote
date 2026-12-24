@@ -442,3 +442,16 @@ describe('an ATM stamp', () => {
     expect(dayFirst('31-03-2026 14-03-14')).toEqual({ date: '2026-03-31', time: '14:03' });
   });
 });
+
+describe('a transfer between banks posted days later', () => {
+  const row = (id, dir, account, date, party, raw) => ({ id, data: { date, time: null, dir, mvr: 500, account, kind: 'transfer', party, type: 'Favara', raw, own: null } });
+  const items = [
+    row('out', 'out', 'MIB ··1000', '2026-04-24', 'A.OWNER', 'MADVIPS20260424145857 5e4cc976fc8 | BML - A.OWNER'),
+    row('friend', 'in', 'BML ··5001', '2026-04-25', 'SOME FRIEND', 'SOME FRIEND · Internet Banking'),
+    row('in', 'in', 'BML ··5001', '2026-04-26', 'Test Owner', 'MIB - Test Owner · MADVIPS202604241458575e4cc976fc8'),
+  ];
+  it('matches by the transfer number, and leaves another person’s money alone', () => {
+    const own = ownTransfers(items, { ownNames: ['Test Owner'], accounts: { list: [], cardOwner: new Map(), byKey: new Map([['MIB ··1000', {}], ['BML ··5001', {}]]) } });
+    expect([own.has('out'), own.has('in'), own.has('friend')]).toEqual([true, true, false]);
+  });
+});
