@@ -12,7 +12,7 @@ import Savings from './Savings';
 import { useWidgetFigures } from './widget';
 import QuickAdd from './QuickAdd';
 import ImportPage from './Import';
-import FinanceSettings from './Settings';
+import FinanceSettingsPage from './SettingsPage';
 import ToCheck from './ToCheck';
 import { Unsettled } from './Pinned';
 import { PhoneReview, usePhoneSms } from './Phone';
@@ -55,7 +55,6 @@ function FinanceScreen() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const loc = useLocation();
-  const [settings, setSettings] = useState(false);
   // Transaction SMS from the phone: the header button shows how many wait, and opens their review.
   const phone = usePhoneSms();
   const [phoneOpen, setPhoneOpen] = useState(false);
@@ -135,7 +134,7 @@ function FinanceScreen() {
           </Button>
           <Button variant="outline" aria-label="Import" title="Import" onClick={() => nav('/finance/import')}><Upload size={15} /><span className="fin-phone-btn-label">Import</span></Button>
           <Button variant="primary" onClick={() => setAdding({})}><Plus size={15} /> Add</Button>
-          <Button aria-label="Finance settings" title="Finance settings" onClick={() => setSettings(true)}><Settings2 size={17} /></Button>
+          <Button aria-label="Finance settings" title="Finance settings" onClick={() => nav('/finance/settings', { state: { fromFinance: true } })}><Settings2 size={17} /></Button>
         </div>
       </div>
 
@@ -181,7 +180,6 @@ function FinanceScreen() {
       {tab === 'trips' && <Trips fin={fin} picked={params.get('trip') || ''} onPick={(trip) => set({ trip })} />}
 
       {adding && <QuickAdd fin={fin} start={adding} onClose={() => setAdding(null)} />}
-      {settings && <FinanceSettings fin={fin} onClose={() => setSettings(false)} />}
       {phoneOpen && (
         <PhoneReview fin={fin} messages={phone.messages} reload={phone.reload}
           onClose={() => setPhoneOpen(false)} onCheck={() => { setPhoneOpen(false); set({ tab: 'review' }, false); }} />
@@ -195,6 +193,7 @@ export default {
   routes: [
     { path: '/finance', element: <FinanceScreen /> },
     { path: '/finance/import', element: <ImportPage /> },
+    { path: '/finance/settings', element: <FinanceSettingsPage /> },
   ],
   renderRef: (record) => <span className="ref-chip">{record.title}</span>,
   search: ({ repo }, q) =>

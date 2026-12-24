@@ -136,6 +136,13 @@ accounts: it never just leaves one, and is never spending or income. Keep track 
   each fix is applied by the app when accepted. Statement rows are never removed, and a balance is
   only set to a figure the owner typed. It gets the rows since the last statements, not all history.
 
+## Finance: settings (`SettingsPage.jsx`, `/finance/settings?s=section`)
+
+A screen of its own, not a pop-up: sections down the side on a computer, a list then the section
+on a phone. New Finance options go in one of its sections. Places are combined / taken apart in
+`SettingsPlaces.jsx` (`combinePlaces`, `splitPlace`): only the shown name changes, `party` keeps
+the bank's words.
+
 ## Finance: split bills and paying for someone (`split.js`, `SplitSheet.jsx`)
 
 The payment has `data.split` ('share' | 'theirs'), each transfer paying it back `data.paysFor`

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Plus, X, Layers } from 'lucide-react';
-import { Sheet, Button, Field, Input, Select } from '../../core/ui/components';
+import { Card, Sheet, Button, Field, Input, Select } from '../../core/ui/components';
 import { Suggest } from '../../core/ui/suggest';
 import { CAT, PICKABLE, FIXED, CATEGORIES, GROUPS, merchantKey } from './categories';
 import { catOf, fmt, mvrOf } from './money';
@@ -39,7 +39,9 @@ export function PlaceSheet({ fin, placeKey, onClose }) {
   const save = async () => {
     setBusy(true);
     try {
-      await editPlace(fin, placeKey, { name: changedName ? (into || clean) : null, cat: changedCat || changedName ? cat : null });
+      // Combining keeps each one's categories unless you picked one: money in from a person
+      // mustn't turn what you sent them into income. A plain rename takes its category along.
+      await editPlace(fin, placeKey, { name: changedName ? (into || clean) : null, cat: changedCat || (changedName && !into) ? cat : null });
       onClose();
     } finally {
       setBusy(false);
@@ -58,7 +60,7 @@ export function PlaceSheet({ fin, placeKey, onClose }) {
       <Field label="Name" hint={into ? `Combines with ${into}: one place from now on, new ones included.` : 'Shown everywhere, and new imports from here go under it. Type another place\'s name to combine the two.'}>
         <Suggest value={name} onChange={setName} options={others} />
       </Field>
-      <Field label="Category" hint={`Every transaction from ${into || clean || title} — past and future — goes in it, ones you set one by one too.`}>
+      <Field label="Category" hint={into && !changedCat ? 'Left as each one is now, unless you pick one here.' : `Every transaction from ${into || clean || title} — past and future — goes in it, ones you set one by one too.`}>
         <Select value={cat} onChange={(e) => setCat(e.target.value)}>
           {PICKABLE.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
         </Select>
@@ -73,7 +75,8 @@ const newId = () => `c-${Date.now().toString(36)}`;
  * Categories: rename any (not Other or Between my accounts), add your own, combine one into
  * another — its transactions count under that one from then on; take it apart again to undo.
  */
-export function CategoriesSheet({ fin, onClose }) {
+export function CategoriesSheet({ fin, onClose, page = false }) {
+  const [saved, setSaved] = useState(false);
   const s = fin.settings;
   const [names, setNames] = useState(() => ({ ...s.catNames }));
   const [custom, setCustom] = useState(() => [...s.catCustom]);
@@ -106,7 +109,8 @@ export function CategoriesSheet({ fin, onClose }) {
         .map((g) => ({ id: g.id, label: g.label.trim() || 'Group', cats: g.cats.filter((id) => live.has(id) && !catMerge[id]) }))
         .filter((g) => g.label);
       await saveCategories(fin, { catNames, catCustom, catMerge, catGroups });
-      onClose();
+      if (page) setSaved(true);
+      else onClose();
     } finally {
       setBusy(false);
     }
@@ -124,14 +128,9 @@ export function CategoriesSheet({ fin, onClose }) {
     g.id === gid ? { ...g, cats: [...g.cats.filter((c) => c !== cid), cid] } : { ...g, cats: g.cats.filter((c) => c !== cid) })));
   const groupable = list.filter((c) => !merge[c.id]);
 
-  return (
-    <Sheet open onClose={onClose} title="Categories"
-      footer={(
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={save} disabled={busy}>Save</Button>
-        </>
-      )}>
+  // A pop-up from the Summary, or a section of Finance settings.
+  const body = (
+    <>
       <p className="fin-help">Rename a category, or combine it into another: its transactions count there from then on (set it back to Keep apart to undo). Your own categories can be picked on any transaction or place.</p>
       <ul className="fin-cats-edit">
         {list.map((c) => (
@@ -199,6 +198,28 @@ export function CategoriesSheet({ fin, onClose }) {
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addGroup(); } }} />
         <Button variant="outline" onClick={addGroup} disabled={!groupDraft.trim()}><Plus size={15} /> Add</Button>
       </div>
+    </>
+  );
+  if (page) {
+    return (
+      <Card className="fin-card">
+        {body}
+        <div className="fin-set-save">
+          <span className="fin-help" aria-live="polite">{saved ? 'Saved' : ''}</span>
+          <Button variant="primary" onClick={save} disabled={busy}>Save categories</Button>
+        </div>
+      </Card>
+    );
+  }
+  return (
+    <Sheet open onClose={onClose} title="Categories"
+      footer={(
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={save} disabled={busy}>Save</Button>
+        </>
+      )}>
+      {body}
     </Sheet>
   );
 }

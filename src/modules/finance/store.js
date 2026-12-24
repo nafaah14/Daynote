@@ -107,16 +107,37 @@ export function markChecked(fin, ids, patch = {}) {
  * Join two places: every transaction of `from` (a place key) takes the name `name`, and later
  * imports put that place's new ones under it too. Categories follow the joined place's rules.
  */
-export async function joinPlaces(fin, from, name) {
+export const joinPlaces = (fin, from, name) => combinePlaces(fin, [from], name);
+
+/** Several places (by key) under one name, at once. */
+export async function combinePlaces(fin, keys, name) {
   const now = new Date().toISOString();
-  const moved = fin.txns.filter((t) => merchantKey(t.title) === from).map((t) => ({ ...t, title: name, updatedAt: now }));
-  const placeAlias = { ...fin.settings.placeAlias, [from]: name };
-  // Anything joined into `from` earlier goes to the new name as well.
-  Object.keys(placeAlias).forEach((k) => { if (merchantKey(placeAlias[k]) === from) placeAlias[k] = name; });
+  const from = new Set(keys);
+  const moved = fin.txns.filter((t) => from.has(merchantKey(t.title))).map((t) => ({ ...t, title: name, updatedAt: now }));
+  const placeAlias = { ...fin.settings.placeAlias };
+  // Anything combined into one of them earlier goes to the new name as well.
+  Object.keys(placeAlias).forEach((k) => { if (from.has(merchantKey(placeAlias[k]))) placeAlias[k] = name; });
+  keys.forEach((k) => { placeAlias[k] = name; });
   saveSettings(fin, { placeAlias });
   await fin.repo.bulkWrite(moved);
   const byId = new Map(moved.map((t) => [t.id, t]));
   return refresh(fin, { txns: fin.txns.map((t) => byId.get(t.id) || t), settings: { ...fin.settings, placeAlias } });
+}
+
+/** Takes one name back out of a combined place: its rows show as the bank wrote them again. */
+export async function splitPlace(fin, key) {
+  const now = new Date().toISOString();
+  const { [key]: into, ...placeAlias } = fin.settings.placeAlias;
+  if (!into) return null;
+  const moved = fin.txns
+    .filter((t) => merchantKey(t.title) === merchantKey(into) && t.data.party && merchantKey(displayName(t.data.party)) === key)
+    .map((t) => ({ ...t, title: displayName(t.data.party), updatedAt: now }));
+  // Not offered to be combined again.
+  const placeApart = [...fin.settings.placeApart, [key, merchantKey(into)].sort().join('|')];
+  saveSettings(fin, { placeAlias, placeApart });
+  await fin.repo.bulkWrite(moved);
+  const byId = new Map(moved.map((t) => [t.id, t]));
+  return refresh(fin, { txns: fin.txns.map((t) => byId.get(t.id) || t), settings: { ...fin.settings, placeAlias, placeApart } });
 }
 
 /** "These two aren't one place" — stops suggesting the pair. */
