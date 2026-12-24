@@ -39,6 +39,17 @@ describe('split bills and paying for someone', () => {
     expect(counts(one(fin, 'bill'))).toBe(false);
   });
 
+  it('lets one transfer pay back several payments, and drop one again', async () => {
+    const store = load([...base(), txn('taxi', 'out', 100, 'Sample Taxi', '2026-03-05'), txn('c', 'in', 1100, 'Friend C', '2026-03-10', { kind: 'transfer' })]);
+    const get = (id) => store.read().txns.find((t) => t.id === id);
+    await saveSplit(store.read(), [get('bill'), get('taxi')], 'theirs', ['c']);
+    expect(one(store.read(), 'c')).toMatchObject({ paysFor: ['bill', 'taxi'], myMvr: 100 });
+    expect(one(store.read(), 'bill').myMvr).toBe(0);
+    expect(one(store.read(), 'taxi').backMvr).toBe(200);
+    await saveSplit(store.read(), [get('bill')], 'share', ['c'], ['taxi']);
+    expect(one(store.read(), 'c')).toMatchObject({ paysFor: 'bill', myMvr: 200 });
+  });
+
   it('counts what is paid back beyond the bill as money in, and undo puts it all back', async () => {
     const store = load([...base(), txn('c', 'in', 400, 'Friend C', '2026-03-10', { kind: 'transfer' })]);
     const bill = () => store.read().txns.find((t) => t.id === 'bill');

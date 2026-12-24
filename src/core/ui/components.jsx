@@ -283,15 +283,18 @@ export function Select({ children, ...props }) {
 }
 export function Textarea(props) { return <textarea className="input textarea" {...props} />; }
 
-/** Bottom sheet on mobile, centred panel on wider screens. Pass `wide` for
+/** `tall` (lists you search): a fixed size from the top, so the search box stays put when the
+ *  keyboard opens or the results change.
+ *
+ *  Bottom sheet on mobile, centred panel on wider screens. Pass `wide` for
  *  content that needs real table room (a dense grid, several columns) —
  *  the default 520px cap stays the norm for every other sheet in the app. */
-export function Sheet({ open, onClose, title, children, footer, headerActions, wide }) {
+export function Sheet({ open, onClose, title, children, footer, headerActions, wide, tall }) {
   // Gate the hook-bearing body on `open` at the wrapper so the history entry
   // is pushed exactly for the sheet's open lifetime (hooks can't be conditional
   // inside one component, so the split is deliberate).
   if (!open) return null;
-  return <SheetBody onClose={onClose} title={title} footer={footer} headerActions={headerActions} wide={wide}>{children}</SheetBody>;
+  return <SheetBody onClose={onClose} title={title} footer={footer} headerActions={headerActions} wide={wide} tall={tall}>{children}</SheetBody>;
 }
 
 /**
@@ -348,13 +351,13 @@ export function useKeyboardInset(ref) {
   }, [ref]);
 }
 
-function SheetBody({ onClose, title, children, footer, headerActions, wide }) {
+function SheetBody({ onClose, title, children, footer, headerActions, wide, tall }) {
   useBackClose(onClose);
   const scrimRef = useRef(null);
   useKeyboardInset(scrimRef);
   return (
-    <div className="sheet-scrim" ref={scrimRef} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`sheet ${wide ? 'sheet--wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+    <div className={`sheet-scrim ${tall ? 'is-tall' : ''}`} ref={scrimRef} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`sheet ${wide ? 'sheet--wide' : ''} ${tall ? 'sheet--tall' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="sheet-head">
           <h2 className="sheet-title serif">{title}</h2>
           <div className="sheet-head-actions">

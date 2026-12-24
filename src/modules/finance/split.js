@@ -2,7 +2,8 @@
  * Bills you split, and things you paid for someone else.
  *
  * The payment is marked `data.split` ('share': the rest is yours · 'theirs': none of it is),
- * and each transfer that pays it back carries `data.paysFor` (the payment's id). What counts is
+ * and each transfer that pays it back carries `data.paysFor` (the payment's id, or a list of ids when
+ * one transfer pays back several). What counts is
  * worked out here every time and never trusted from storage: `myMvr` on the payment is your
  * part of it, and on money back only what is beyond the payment still counts as money in.
  * Balances are not touched: the money did move.
@@ -11,27 +12,36 @@ import { mvrOf } from './money';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
+/** The payments a transfer pays back. */
+export const paysForOf = (d) => [].concat(d.paysFor || []);
+
 export function applySplits(txns, settings) {
   const byId = new Map(txns.map((t) => [t.id, t]));
   const isPayment = (t) => !!t && !!t.data.split && t.data.dir === 'out';
-  const backs = new Map();
-  txns.forEach((t) => {
-    if (t.data.dir !== 'in' || !isPayment(byId.get(t.data.paysFor))) return;
-    backs.set(t.data.paysFor, [...(backs.get(t.data.paysFor) || []), t]);
-  });
-
+  const payments = txns.filter(isPayment);
+  const paid = new Map(payments.map((p) => [p.id, mvrOf(p.data, settings).value]));
+  const left = new Map(paid); // what money back can still cover
+  const back = new Map();
   const mine = new Map(); // id → { myMvr, backMvr? }
-  txns.filter(isPayment).forEach((p) => {
-    const paid = mvrOf(p.data, settings).value;
-    let left = paid; // what money back can still cover
-    let back = 0;
-    (backs.get(p.id) || []).sort((a, b) => a.data.date.localeCompare(b.data.date) || a.id.localeCompare(b.id)).forEach((t) => {
-      const got = mvrOf(t.data, settings).value;
-      back += got;
-      mine.set(t.id, { myMvr: round2(Math.max(0, got - left)) });
-      left = Math.max(0, left - got);
+  const order = (a, b) => a.data.date.localeCompare(b.data.date) || a.id.localeCompare(b.id);
+  const links = (t) => paysForOf(t.data).map((id) => byId.get(id)).filter(isPayment).sort(order);
+  // Those paying back one thing first, so money covering several fills what is still open.
+  txns.filter((t) => t.data.dir === 'in' && links(t).length)
+    .sort((a, b) => links(a).length - links(b).length || order(a, b))
+    .forEach((t) => {
+      const of = links(t);
+      let got = mvrOf(t.data, settings).value;
+      of.forEach((p, i) => {
+        const take = Math.min(got, left.get(p.id));
+        left.set(p.id, left.get(p.id) - take);
+        got -= take;
+        // What is beyond them all is listed with the last one.
+        back.set(p.id, (back.get(p.id) || 0) + take + (i === of.length - 1 ? got : 0));
+      });
+      mine.set(t.id, { myMvr: round2(got) });
     });
-    mine.set(p.id, { myMvr: p.data.split === 'theirs' ? 0 : round2(left), backMvr: round2(back) });
+  payments.forEach((p) => {
+    mine.set(p.id, { myMvr: p.data.split === 'theirs' ? 0 : round2(left.get(p.id)), backMvr: round2(back.get(p.id) || 0) });
   });
 
   return txns.map((t) => {
@@ -42,14 +52,44 @@ export function applySplits(txns, settings) {
   });
 }
 
+/**
+ * The records to write so that `payments` are split as `kind` (null: not split) and paid back by
+ * `backIds`. `dropped`: payments taken out of the selection, which those transfers no longer pay.
+ */
+export function linkSplit(txns, payments, kind, backIds, dropped = []) {
+  const ids = payments.map((p) => p.id);
+  const back = new Set(backIds);
+  const changed = new Map();
+  txns.forEach((t) => {
+    const was = paysForOf(t.data);
+    const others = was.filter((id) => !ids.includes(id) && !(back.has(t.id) && dropped.includes(id)));
+    const next = back.has(t.id) && kind ? [...others, ...ids] : others;
+    const same = next.length === was.length && next.every((id) => was.includes(id));
+    if (same && !back.has(t.id)) return;
+    const paysFor = next.length > 1 ? next : next[0] || null;
+    const own = back.has(t.id) && t.data.ownAuto ? false : t.data.own;
+    changed.set(t.id, { ...t, data: { ...t.data, paysFor, own, checked: true } });
+  });
+  payments.forEach((p) => changed.set(p.id, { ...p, data: { ...p.data, split: kind, checked: true } }));
+  // A dropped payment nothing pays back any more is no longer split.
+  const after = txns.map((t) => changed.get(t.id) || t);
+  after.forEach((t) => {
+    if (dropped.includes(t.id) && t.data.split === 'share' && !after.some((x) => paysForOf(x.data).includes(t.id))) {
+      changed.set(t.id, { ...t, data: { ...t.data, split: null } });
+    }
+  });
+  return [...changed.values()];
+}
+
 /** Money that came in around a payment and could be paying it back: 3 days before to 60 after. */
 export function paybacksFor(txns, payment) {
   const from = shift(payment.data.date, -3);
   const to = shift(payment.data.date, 60);
   return txns.filter((t) => {
     const d = t.data;
-    if (d.paysFor === payment.id) return true;
-    return d.dir === 'in' && !d.paysFor && (d.own ?? d.ownAuto) !== true && !d.skip && d.date >= from && d.date <= to;
+    if (paysForOf(d).includes(payment.id)) return true;
+    // Money already used elsewhere is offered while some of it is left over.
+    return d.dir === 'in' && (!d.paysFor || d.myMvr > 0) && (d.own ?? d.ownAuto) !== true && !d.skip && d.date >= from && d.date <= to;
   });
 }
 

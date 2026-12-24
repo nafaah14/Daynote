@@ -654,7 +654,8 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-settle-fixes li > span { display: flex; flex-direction: column; gap: 2px; }
 
 /* Split a bill / paid for someone (Split.jsx). */
-.fin-split-search { margin: var(--sp-2) 0; }
+.fin-split-search { margin: var(--sp-2) 0; position: sticky; top: calc(-1 * var(--sp-4)); z-index: 1; box-shadow: 0 0 0 6px var(--paper); flex: none; }
+.fin-split-count { flex: 1; align-self: center; min-width: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .fin-split-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: var(--sp-2); }
 .fin-split-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); padding: 10px 12px; border-radius: var(--r); background: var(--paper); }
 .fin-split-sum span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -663,4 +664,6 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-split-extra { min-height: 2.8em; margin: 6px 0 0; }
 .fin-split-list { min-height: 240px; align-content: start; }
 .fin-split-list .fin-list-row { display: flex; align-items: center; gap: var(--sp-3); }
-.fin-split-row { display: flex; justify-content: flex-end; margin: 0 0 var(--sp-2); }
+.fin-split-row { display: flex; justify-content: space-between; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
+.fin-clear.is-off { visibility: hidden; }
+.fin-results.is-searching { min-height: 80vh; }

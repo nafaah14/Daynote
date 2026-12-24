@@ -1,3 +1,4 @@
+import { linkSplit } from './split';
 import { useMemo } from 'react';
 import { useRepo } from '../../core/db/repo';
 import { planImport, ruleKeyOf } from './match';
@@ -281,15 +282,10 @@ export async function notMine(fin, t) {
 /** Right as it is, though the other account's statement doesn't show it. */
 export const settleMove = (fin, t) => fin.repo.update(t.id, { data: { ...t.data, settled: true } });
 /** A split bill or a payment for someone else, and the money that pays it back. kind null = undo. */
-export async function saveSplit(fin, payment, kind, backIds) {
+export async function saveSplit(fin, payments, kind, backIds, dropped) {
   const now = new Date().toISOString();
-  const ids = new Set(backIds);
-  const changed = [{ ...payment, data: { ...payment.data, split: kind, checked: true }, updatedAt: now }];
-  fin.txns.forEach((t) => {
-    if (ids.has(t.id)) changed.push({ ...t, data: { ...t.data, paysFor: payment.id, own: t.data.ownAuto ? false : t.data.own, checked: true }, updatedAt: now });
-    else if (t.data.paysFor === payment.id) changed.push({ ...t, data: { ...t.data, paysFor: null }, updatedAt: now });
-  });
-  await fin.repo.bulkWrite(changed);
+  const changed = linkSplit(fin.txns, [].concat(payments), kind, backIds, dropped);
+  await fin.repo.bulkWrite(changed.map((t) => ({ ...t, updatedAt: now })));
 }
 
 export const removeTxn = (fin, t) => fin.repo.softDelete(t.id);

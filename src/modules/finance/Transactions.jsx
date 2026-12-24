@@ -13,6 +13,7 @@ import { dayLabel, shortDay } from './money';
 import { OWN_WHY } from './review';
 import { PlaceSheet } from './Edit';
 import SplitSheet from './SplitSheet';
+import { paysForOf } from './split';
 
 /**
  * The month's (or year's) transactions, newest first, a section per day with the day's spending.
@@ -113,7 +114,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       <div className="fin-filters">
         <label className="fin-search">
           <Search size={16} />
-          <input value={q} onChange={(e) => setFilters({ q: e.target.value })} placeholder="Search merchant, person, note" aria-label="Search transactions" />
+          <input autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setFilters({ q: e.target.value })} placeholder="Search merchant, person, note" aria-label="Search transactions" />
           {q && <button type="button" aria-label="Clear search" onClick={() => setFilters({ q: '' })}><X size={15} /></button>}
         </label>
         <Select value={cat} onChange={(e) => setFilters({ cat: e.target.value })} aria-label="Category">
@@ -145,6 +146,9 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
         ))}
       </div>
       <div className="fin-split-row">
+        {/* Kept in place when there is nothing to clear, so nothing moves. */}
+        <Button variant="outline" size="sm" className={`btn btn-outline btn-sm fin-clear ${filterOn ? '' : 'is-off'}`}
+          onClick={() => setFilters({ q: '', cat: '', account: '', place: '', day: '' })}><X size={14} /> Clear filters</Button>
         <Button variant="outline" size="sm" onClick={() => setSplitting(true)}><Users size={14} /> Split or paid back</Button>
       </div>
       {day && (
@@ -153,6 +157,9 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
         </button>
       )}
 
+ 
+      {/* Tall while searching, so fewer results don't pull the search box down the screen. */}
+      <div className={q ? 'fin-results is-searching' : 'fin-results'}>
       {rows.length > 0 && (
         <div className="fin-totals" aria-label="Totals of the transactions listed">
           <div><span>{cat === 'skip' ? 'Out, not counted' : 'Spent'}</span><strong>MVR {fmt(totals.out)}</strong></div>
@@ -216,6 +223,8 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
           </Cards>
         </Section>
       )}
+
+      </div>
 
       {open && <TxnSheet fin={fin} id={open} onClose={() => setOpen(null)} />}
       {splitting && <SplitSheet fin={fin} onClose={() => setSplitting(false)} />}
@@ -348,7 +357,7 @@ export function TxnSheet({ fin, id, onClose }) {
   };
 
   // Its own sheet in place of this one.
-  if (splitting) return <SplitSheet fin={fin} {...(d.dir === 'out' ? { payment: t.id } : { payment: d.paysFor || null, money: t.id })} onClose={onClose} />;
+  if (splitting) return <SplitSheet fin={fin} {...(d.dir === 'out' ? { payments: [t.id] } : { payments: paysForOf(d), money: t.id })} onClose={onClose} />;
 
   return (
     <Sheet open onClose={onClose} title={t.title}

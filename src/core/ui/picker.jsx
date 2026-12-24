@@ -106,6 +106,13 @@ export function Picker({ options, value, onChange, disabled, className = '', sty
       const z = pageZoom();
       const r = el.getBoundingClientRect();
       const vh = (window.visualViewport?.height || window.innerHeight);
+      // A searched list on a touch screen hangs from the top at one size: the keyboard and the
+      // results would otherwise move the search box.
+      if (searchable && !viaMouse.current) {
+        const height = Math.min(520, vh - 24) / z;
+        setPos({ left: 12 / z, width: (window.innerWidth - 24) / z, top: ((window.visualViewport?.offsetTop || 0) + 12) / z, height, maxHeight: height, up: false });
+        return;
+      }
       const below = vh - r.bottom - 12;
       const above = r.top - 12;
       const want = Math.min(340, (listRef.current?.scrollHeight || 340) + 2);
@@ -128,7 +135,7 @@ export function Picker({ options, value, onChange, disabled, className = '', sty
       window.removeEventListener('scroll', place, true);
       window.visualViewport?.removeEventListener('resize', place);
     };
-  }, [open, shown.length]);
+  }, [open, shown.length, searchable]);
 
   // Opening: mark the picked one and bring it into view; focus search only with a mouse
   // (on a phone that would pop the keyboard up over the list).
@@ -215,7 +222,7 @@ export function Picker({ options, value, onChange, disabled, className = '', sty
       {open && createPortal(
         <div
           ref={listRef} className={`picker-pop ${pos?.up ? 'is-up' : ''}`} role="listbox" aria-label={ariaLabel}
-          style={pos ? { left: pos.left, width: pos.width, maxHeight: pos.maxHeight, top: pos.top, bottom: pos.bottom } : { visibility: 'hidden' }}
+          style={pos ? { left: pos.left, width: pos.width, maxHeight: pos.maxHeight, height: pos.height, top: pos.top, bottom: pos.bottom } : { visibility: 'hidden' }}
           onKeyDown={onKey}
         >
           {searchable && (

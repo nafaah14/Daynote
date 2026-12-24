@@ -216,9 +216,15 @@ button.chip { cursor: pointer; }
   display: flex; gap: var(--sp-2); justify-content: flex-end; flex: none;
 }
 
+/* Hung from the top at full height: the keyboard only shortens it from below. */
+.sheet-scrim.is-tall { align-items: flex-start; padding-top: 24px; }
+.sheet--tall { height: 100%; max-height: 100%; }
+.sheet--tall .sheet-body { flex: 1; }
 @media (min-width: 640px) {
   .sheet-scrim { align-items: center; }
+  .sheet-scrim.is-tall { align-items: center; padding-top: 0; }
   .sheet { border-radius: var(--r-lg); }
+  .sheet--tall { height: min(94%, 720px); }
 }
 /* Opt-in for content that needs real table room — see the `wide` prop on
    <Sheet>. Only takes effect once there's room to give; on a narrow phone

@@ -271,9 +271,9 @@ function Ticks({ title, items, value, onChange, onClose }) {
   // The picked ones first, so they are easy to take off.
   const sorted = [...list].sort((a, b) => value.includes(b.id) - value.includes(a.id));
   return (
-    <Sheet open onClose={onClose} title={title}
+    <Sheet open tall onClose={onClose} title={title}
       footer={<><Button onClick={() => onChange([])} disabled={!value.length}>Clear</Button><span style={{ flex: 1 }} /><Button variant="primary" onClick={onClose}>Done</Button></>}>
-      {items.length > 8 && <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label={`Search ${title.toLowerCase()}`} />}
+      {items.length > 8 && <Input type="search" autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label={`Search ${title.toLowerCase()}`} />}
       <ul className="fin-ticks">
         {sorted.slice(0, 200).map((i) => (
           <li key={i.id}>

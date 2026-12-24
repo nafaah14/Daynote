@@ -133,6 +133,8 @@ accounts: it never just leaves one, and is never spending or income. Keep track 
 
 ## Finance: split bills and paying for someone (`split.js`, `SplitSheet.jsx`)
 
-The payment has `data.split` ('share' | 'theirs'), each transfer paying it back `data.paysFor`.
+The payment has `data.split` ('share' | 'theirs'), each transfer paying it back `data.paysFor`
+(an id, or a list when it pays back several — read it with `paysForOf`; `linkSplit` works out what a
+save writes, and the sheet previews with the same code).
 `myMvr` is worked out on load, never trusted from storage. Totals of spending and money in use
 `countedOf`; balances and a row's own amount use `mvrOf` (the money did move).
