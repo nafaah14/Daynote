@@ -1,20 +1,24 @@
 import { useMemo, useState } from 'react';
 import {
-  Search, Trash2, Users, ArrowLeft, ArrowLeftRight, ArrowDownLeft, ArrowUpRight, Repeat2, Copy, Check, AlertTriangle, Link2, ChevronRight,
+  Search, Trash2, Users, ArrowLeft, ArrowLeftRight, ArrowDownLeft, ArrowUpRight, Repeat2, Copy, Check, AlertTriangle, Link2, ChevronRight, HandCoins, CalendarCheck,
 } from 'lucide-react';
 import { Sheet, Button, Field, Input, Select, Toggle, OptionRow, Checkbox } from '../../core/ui/components';
 import { Picker } from '../../core/ui/picker';
 import { CAT, pickableFor, autoCategory, displayName, merchantKey, resolveCat } from './categories';
 import { isOwn, mvrOf, countedOf, counts, fmt, scopeOf, scopeLabel, rateFor, isPassed, leftOutWhy, dayLabel, shortDay } from './money';
-import { setRule, saveSettings, setPassOk, ensureCash, removeTxn, saveTie, saveUntie, saveTurn, writeAnd } from './store';
+import { setRule, saveSettings, setPassOk, ensureCash, removeTxn, saveTie, saveUntie, saveTurn, writeAnd, saveUnpay, savePay, outOfDebt, addRepayments } from './store';
 import { CASH, OUTSIDE, isWithdrawal, keyOf, otherOf, positions, signed } from './balance';
-import { Amount } from './ui';
+import { Amount, MiniTxn } from './ui';
 import { OWN_WHY } from './review';
 import SplitSheet from './SplitSheet';
 import { paysForOf } from './split';
 import { tiesOf, sidesFor, moveSide, release, turnRound } from './ties';
 import { unsettled, moveText } from './settle';
 import { SettleActs, namer } from './SettleActs';
+import { entryOf, dirOf } from './payties';
+import { isOpen } from './debts';
+import { monthLabel } from '../../core/paymentsLedger';
+import { DebtSheet, DebtView, ConnectSheet } from './Owed';
 
 const TIE = {
   move: { icon: ArrowLeftRight, out: 'Arrived as', in: 'Left as' },
@@ -41,24 +45,6 @@ function Ref({ value }) {
   );
 }
 
-/** A transaction in a list of ties or of ones to pick. Without `onOpen` it's only shown. */
-function MiniTxn({ fin, t, label, note, warn, onOpen, end }) {
-  const { value, est } = mvrOf(t.data, fin.settings);
-  const Tag = onOpen ? 'button' : 'div';
-  return (
-    <Tag className="fin-mini" {...(onOpen ? { type: 'button', onClick: onOpen } : {})}>
-      <span className="fin-mini-body">
-        {label && <small>{label}</small>}
-        <span className="fin-mini-name">{t.title}</span>
-        <small>{shortDay(t.data.date)}{t.data.time ? ` ${t.data.time}` : ''} · {t.data.account || 'Unknown account'} · #{fin.refs.get(t.id)}{note ? ` · ${note}` : ''}</small>
-        {warn && <small className="fin-warn">{warn}</small>}
-      </span>
-      <Amount dir={t.data.dir} value={value} est={est} />
-      {end}
-    </Tag>
-  );
-}
-
 /** "To BML ··5001" for a move between your accounts whose other end is known; else its name. */
 function titleFor(fin, t) {
   if (!isOwn(t.data)) return t.title;
@@ -68,14 +54,37 @@ function titleFor(fin, t) {
   return key ? `${t.data.dir === 'out' ? 'To' : 'From'} ${namer(fin)(key)}` : t.title;
 }
 
+/** What it's in besides other transactions: something owed, or a monthly payment (null when neither). */
+export function placeOf(fin, t) {
+  const debt = fin.debts.find((d) => d.id === fin.debtOf.get(t.id)?.id);
+  if (debt) {
+    const first = debt.data.txnId === t.id;
+    const get = debt.data.dir === 'get';
+    return {
+      kind: 'debt', debt, name: debt.data.person,
+      label: first ? (get ? 'To get back from' : 'To return to') : get ? 'Paid back by' : 'Returned to',
+      sub: `${fmt(debt.sum.got)} of ${fmt(debt.data.amount)} paid${isOpen(debt) ? ` · ${fmt(debt.sum.left)} left` : ' · settled'}`,
+    };
+  }
+  const entry = entryOf(fin).get(t.id);
+  const item = entry && fin.payItems.find((i) => i.id === entry.data.itemId);
+  if (!item) return null;
+  const months = (entry.data.allocations || []).map((x) => monthLabel(x.month)).join(', ');
+  return {
+    kind: 'pay', item, entry, name: item.title, label: 'Monthly payment',
+    sub: [months && `for ${months}`, entry.data.txns.length > 1 && `one of ${entry.data.txns.length} parts of ${fmt(entry.data.amount)}`, entry.data.auto ? 'logged from this' : 'tied to your entry', !item.data.match && 'tap to follow later ones'].filter(Boolean).join(' · '),
+  };
+}
+
 /** The transaction's name and the line saying what it's tied to, for the list. */
 export function listText(fin, t) {
   const ties = tiesOf(fin).get(t.id) || [];
   const [x] = ties;
+  const place = x ? null : placeOf(fin, t);
   return {
     title: titleFor(fin, t),
     cancels: x?.kind === 'cancels',
-    tie: x ? `${TIE[x.kind][t.data.dir]} #${fin.refs.get(x.t.id)} · ${x.t.title} · ${shortDay(x.t.data.date)}${ties.length > 1 ? ` · and ${ties.length - 1} more` : ''}` : '',
+    tie: x ? `${TIE[x.kind][t.data.dir]} #${fin.refs.get(x.t.id)} · ${x.t.title} · ${shortDay(x.t.data.date)}${ties.length > 1 ? ` · and ${ties.length - 1} more` : ''}` : place ? `${place.label} ${place.name} · ${place.sub}` : '',
   };
 }
 
@@ -114,6 +123,7 @@ export function TxnSheet({ fin, id: startId, onClose }) {
   const set = (patch) => { setAfter(null); setEdit((e) => ({ ...e, ...patch })); };
   const ties = tiesOf(fin).get(id) || [];
   const side = ties.find((x) => x.kind === 'move');
+  const place = placeOf(fin, t);
   const { value, est } = mvrOf(d, fin.settings);
   const catNow = resolveCat(d.cat || 'other');
   const cat = edit.cat ?? catNow;
@@ -194,6 +204,13 @@ export function TxnSheet({ fin, id: startId, onClose }) {
   const remove = () => { removeTxn(fin, t); onClose(); };
 
   if (view === 'split') return <SplitSheet fin={fin} {...(d.dir === 'out' ? { payments: [id] } : { payments: paysForOf(d), money: id })} onClose={home} />;
+  if (view === 'choose') return <ChooseSheet fin={fin} t={t} onView={setView} onClose={home} />;
+  if (view === 'owe') return <DebtSheet fin={fin} txn={t} dir={d.dir === 'out' ? 'get' : 'give'} onClose={home} />;
+  if (view === 'debt' && place?.debt) return <DebtView fin={fin} debt={place.debt} onClose={home} />;
+  if (view.startsWith('connect:')) {
+    const item = fin.payItems.find((i) => i.id === view.slice(8));
+    if (item) return <ConnectSheet fin={fin} item={item} first={t} onClose={home} />;
+  }
   if (view === 'tie') return <TieSheet fin={fin} t={t} onClose={home} />;
   if (view === 'turn') return <TurnSheet fin={fin} t={t} ties={ties} onClose={home} />;
   if (view === 'untie' && side) {
@@ -214,9 +231,12 @@ export function TxnSheet({ fin, id: startId, onClose }) {
     return (
       <Sheet open onClose={home} title={`Delete #${fin.refs.get(id)}?`}
         footer={<><Button onClick={home}>Cancel</Button><Button variant="danger" onClick={remove}><Trash2 size={15} /> Delete</Button></>}>
-        <p className="fin-help">It’s tied to {ties.length === 1 ? 'this one, which stays' : 'these, which stay'}:</p>
+        {ties.length > 0 && <p className="fin-help">It’s tied to {ties.length === 1 ? 'this one, which stays' : 'these, which stay'}:</p>}
         <ul className="fin-ties">{ties.map((x) => <li key={x.t.id + x.kind}><MiniTxn fin={fin} t={x.t} /></li>)}</ul>
-        <p className="fin-help">A move or money back left without its other side is pinned on Finance until you settle it. You can restore this one from the foot of Transactions.</p>
+        {place?.kind === 'debt' && <p className="fin-help">It’s in Owed under {place.name}{place.debt.data.txnId === id ? ', which stays there.' : ': what’s left goes back up.'}</p>}
+        {place?.kind === 'pay' && <p className="fin-help">{place.entry.data.auto ? `What it logged for ${place.name} in Payments goes too.` : `Your own entry for ${place.name} in Payments stays.`}</p>}
+        {ties.length > 0 && <p className="fin-help">A move or money back left without its other side is pinned on Finance until you settle it.</p>}
+        <p className="fin-help">You can restore this one from the foot of Transactions.</p>
       </Sheet>
     );
   }
@@ -236,7 +256,7 @@ export function TxnSheet({ fin, id: startId, onClose }) {
         </>
       ) : (
         <>
-          <Button variant="danger" onClick={() => (ties.length ? leave({ view: 'delete' }) : remove())}><Trash2 size={15} /> Delete</Button>
+          <Button variant="danger" onClick={() => (ties.length || place ? leave({ view: 'delete' }) : remove())}><Trash2 size={15} /> Delete</Button>
           <span style={{ flex: 1 }} />
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={() => run(save, onClose)} disabled={busy}>Save</Button>
@@ -327,7 +347,7 @@ export function TxnSheet({ fin, id: startId, onClose }) {
         <div className="fin-txn-col">
           <section className="fin-txn-sec is-ties">
             <h3>Tied to</h3>
-            {ties.length > 0 ? (
+            {ties.length > 0 && (
               <ul className="fin-ties">
                 {ties.map((x) => {
                   const Icon = TIE[x.kind].icon;
@@ -339,21 +359,33 @@ export function TxnSheet({ fin, id: startId, onClose }) {
                   );
                 })}
               </ul>
-            ) : (
+            )}
+            {place && (
+              <button type="button" className="fin-mini" onClick={() => leave({ view: place.kind === 'debt' ? 'debt' : `connect:${place.item.id}` })}>
+                <span className="fin-mini-body">
+                  <small>{place.kind === 'debt' ? <HandCoins size={12} /> : <CalendarCheck size={12} />} {place.label}</small>
+                  <span className="fin-mini-name">{place.name}</span>
+                  <small>{place.sub}</small>
+                </span>
+                <ChevronRight size={16} className="fin-mini-go" />
+              </button>
+            )}
+            {!ties.length && !place && (
               <p className="fin-help">{!isOwn(d) ? 'Nothing: it stands on its own.' : d.other === OUTSIDE ? 'An account that isn’t here, so there is no other side to show.' : 'Its other side isn’t here yet.'}</p>
             )}
             <div className="fin-actions">
-              {(isOwn(d) || !inSplit) && (
-                <Button size="sm" variant="outline" onClick={() => leave({ view: 'tie' })}>
-                  <Link2 size={14} /> {side ? 'Change' : isOwn(d) ? 'Find its other side' : 'Tie to my other account'}
+              {place ? (
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => (place.kind === 'debt' ? outOfDebt(fin, place.debt, id) : saveUnpay(fin, t, place.item.id)), () => {})}>
+                  {place.kind === 'debt' ? 'Take it out' : 'Not for this'}
                 </Button>
+              ) : isOwn(d) ? (
+                <Button size="sm" variant="outline" onClick={() => leave({ view: 'tie' })}><Link2 size={14} /> {side ? 'Change' : 'Find its other side'}</Button>
+              ) : inSplit ? (
+                <Button size="sm" variant="outline" onClick={() => leave({ view: 'split' })}><Users size={14} /> Change the split</Button>
+              ) : (
+                <Button size="sm" variant="outline" onClick={() => leave({ view: 'choose' })}><Link2 size={14} /> Tie it to…</Button>
               )}
               {side && <Button size="sm" variant="outline" onClick={() => leave({ view: 'untie' })}>Not this one</Button>}
-              {!isOwn(d) && (
-                <Button size="sm" variant="outline" onClick={() => leave({ view: 'split' })}>
-                  <Users size={14} /> {inSplit ? 'Change the split' : d.dir === 'out' ? 'Others pay me back' : 'This pays me back'}
-                </Button>
-              )}
             </div>
           </section>
 
@@ -387,6 +419,38 @@ export function TxnSheet({ fin, id: startId, onClose }) {
           </section>
         </div>
       </div>
+    </Sheet>
+  );
+}
+
+/** What it could belong to, each in a line; picking one opens its own step. */
+function ChooseSheet({ fin, t, onView, onClose }) {
+  const out = t.data.dir === 'out';
+  const debts = fin.debts.filter((x) => isOpen(x) && x.data.dir === (out ? 'give' : 'get'));
+  const items = fin.payItems.filter((i) => i.data.active !== false && dirOf(i) === t.data.dir);
+  const [busy, setBusy] = useState(false);
+  const now = async (job) => { setBusy(true); try { await job(); onClose(); } finally { setBusy(false); } };
+  const row = (key, Icon, title, hint, onClick) => (
+    <li key={key}>
+      <button type="button" className="fin-mini" disabled={busy} onClick={onClick}>
+        <span className="fin-choose-icon"><Icon size={17} /></span>
+        <span className="fin-mini-body"><span className="fin-mini-name">{title}</span><small>{hint}</small></span>
+        <ChevronRight size={16} className="fin-mini-go" />
+      </button>
+    </li>
+  );
+  return (
+    <Sheet open onClose={onClose} title="Tie it to" footer={<Button onClick={onClose}>Cancel</Button>}>
+      <MiniTxn fin={fin} t={t} />
+      <ul className="fin-ties fin-choose">
+        {debts.map((x) => row(x.id, HandCoins, out ? `Returning money to ${x.data.person}` : `${x.data.person} paying me back`, `${fmt(x.sum.left)} left of ${fmt(x.data.amount)}`, () => now(() => addRepayments(fin, x, [{ txnId: t.id }]))))}
+        {items.map((i) => row(i.id, CalendarCheck, i.title, 'Monthly payment: logged under Payments', () => now(() => savePay(fin, t, i))))}
+        {out ? row('owe', HandCoins, 'I should get this back', 'Lent, or paid for someone: kept under Owed until it’s paid', () => onView('owe'))
+          : row('owe', HandCoins, 'I have to return this', 'A loan, or money you’re holding: kept under Owed until you’ve returned it', () => onView('owe'))}
+        {out ? row('split', Users, 'A bill I split, or already paid back', 'Tick the money that came back; the rest is your share', () => onView('split'))
+          : row('split', Users, 'Pays back something I paid', 'Tick the payments it covers', () => onView('split'))}
+        {row('tie', ArrowLeftRight, 'My other account', 'Moved between your own accounts', () => onView('tie'))}
+      </ul>
     </Sheet>
   );
 }

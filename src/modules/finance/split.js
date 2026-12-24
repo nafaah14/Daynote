@@ -92,7 +92,7 @@ export function paybacksFor(txns, payment) {
     const d = t.data;
     if (paysForOf(d).includes(payment.id)) return true;
     // Money already used elsewhere is offered while some of it is left over.
-    return d.dir === 'in' && (!d.paysFor || d.myMvr > 0) && (d.own ?? d.ownAuto) !== true && !d.skip && d.date >= from && d.date <= to;
+    return d.dir === 'in' && !d.owed && !d.payItem && (!d.paysFor || d.myMvr > 0) && (d.own ?? d.ownAuto) !== true && !d.skip && d.date >= from && d.date <= to;
   });
 }
 
@@ -101,7 +101,7 @@ export function splittable(txns, until) {
   const from = shift(until, -60);
   return txns.filter((t) => {
     const d = t.data;
-    return d.dir === 'out' && (d.own ?? d.ownAuto) !== true && !d.skip && d.date >= from && d.date <= shift(until, 60);
+    return d.dir === 'out' && !d.owed && (d.own ?? d.ownAuto) !== true && !d.skip && d.date >= from && d.date <= shift(until, 60);
   });
 }
 

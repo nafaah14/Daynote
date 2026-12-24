@@ -9,6 +9,7 @@ import {
 } from './money';
 import { breakdown, haveText, signed } from './balance';
 import { toCheck } from './review';
+import { totalOwed } from './debts';
 import { useSubs } from './Subscriptions';
 import { CatBadge } from './ui';
 import { Meter, tripDates } from './Trips';
@@ -82,6 +83,8 @@ export default function Overview({ fin, month, go }) {
   const acc = useMemo(() => breakdown(ctx, fin.txns, fin.settings, month, s.current), [ctx, fin, month, s.current]);
   const [byAccount, setByAccount] = useState(false);
   const check = useMemo(() => toCheck(fin), [fin]);
+  const toGet = totalOwed(fin.debts, 'get');
+  const toGive = totalOwed(fin.debts, 'give');
   const [editCats, setEditCats] = useState(false);
   const [openGroups, setOpenGroups] = useState(() => new Set());
   const toggleGroup = (id) => setOpenGroups((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -170,6 +173,13 @@ export default function Overview({ fin, month, go }) {
         </Card>
       )}
 
+      {(toGet > 0 || toGive > 0) && (
+        <button type="button" className="card fin-card fin-owed-row" onClick={() => go('owed')}>
+          <span>To get back <strong>MVR {fmt(toGet)}</strong></span>
+          <span>To return <strong>MVR {fmt(toGive)}</strong></span>
+          <span className="fin-link">Owed</span>
+        </button>
+      )}
 
       <div className="fin-grid">
         <div className="fin-col">

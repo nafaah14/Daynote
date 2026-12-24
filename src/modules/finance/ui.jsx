@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { DateField } from '../../core/ui/date';
 import { CAT } from './categories';
 import { iconOf } from './icons';
-import { fmt, monthLabel, shiftMonth, thisMonth, isYear } from './money';
+import { fmt, monthLabel, shiftMonth, thisMonth, isYear, mvrOf, shortDay } from './money';
 
 /**
  * Month | Year, then ‹ December 2026 › (or ‹ 2026 ›) — never past today. Switching to Year keeps
@@ -53,5 +53,23 @@ export function Amount({ dir, value, est, muted, cur = 'MVR' }) {
     <span className={`fin-amt ${dir === 'in' ? 'is-in' : 'is-out'} ${muted ? 'is-muted' : ''}`}>
       {dir === 'in' ? '+' : '−'}{est ? '≈ ' : ''}<small>{cur}</small> {fmt(value)}
     </span>
+  );
+}
+
+/** A transaction in a list of ties or of ones to pick. Without `onOpen` it's only shown. */
+export function MiniTxn({ fin, t, label, note, warn, onOpen, end }) {
+  const { value, est } = mvrOf(t.data, fin.settings);
+  const Tag = onOpen ? 'button' : 'div';
+  return (
+    <Tag className="fin-mini" {...(onOpen ? { type: 'button', onClick: onOpen } : {})}>
+      <span className="fin-mini-body">
+        {label && <small>{label}</small>}
+        <span className="fin-mini-name">{t.title}</span>
+        <small>{shortDay(t.data.date)}{t.data.time ? ` ${t.data.time}` : ''} · {t.data.account || 'Unknown account'} · #{fin.refs.get(t.id)}{note ? ` · ${note}` : ''}</small>
+        {warn && <small className="fin-warn">{warn}</small>}
+      </span>
+      <Amount dir={t.data.dir} value={value} est={est} />
+      {end}
+    </Tag>
   );
 }

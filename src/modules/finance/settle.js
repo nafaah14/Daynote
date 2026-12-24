@@ -9,6 +9,7 @@
 import { movesOf, keyOf, otherOf, isCardPayment, addDays, daysBetween, positions, OUTSIDE, CASH } from './balance';
 import { counts, mvrOf, fmt, isOwn, shortDay } from './money';
 import { paysForOf } from './split';
+import { clashes } from './debts';
 
 /** How long the other account's statement gets to show its side (days). */
 const POSTS = 3;
@@ -39,7 +40,7 @@ function covered(ctx, txns) {
  *  - 'missing': the other account is known, but its statement for those days doesn't show it.
  *  - 'differ': two you tied yourself whose amounts aren't the same (`off`: by how much).
  *  - 'gone': tied to a transaction that was deleted or no longer fits.
- *  - 'twice': in as a move between your accounts and as a split at once.
+ *  - 'twice': in as a move between your accounts and as a split at once, or as one of them and in Owed (`debt`).
  *  - 'turned': you turned it round, and the bank's statement says the other way.
  * A transaction is listed once, for the first of these that holds.
  */
@@ -53,13 +54,14 @@ export function unsettled(fin) {
     const d = t.data;
     const pays = paysForOf(d);
     const side = d.moveWith && byId.get(d.moveWith);
-    const why = isOwn(d) && (d.split || pays.length) ? 'twice'
+    const debt = fin.debtOf?.get(t.id);
+    const why = debt && clashes(d) ? 'twice' : isOwn(d) && (d.split || pays.length) ? 'twice'
       : (d.moveWith && (side?.data.moveWith !== t.id || side.data.dir === d.dir)) || pays.some((id) => !byId.get(id)?.data.split) ? 'gone'
         : d.readDir && d.readDir !== d.dir && !d.turnOk && onStatement(d) ? 'turned' : null;
     if (!why) return;
     listed.add(t.id);
     const key = keyOf(d, ctx);
-    out.push({ id: t.id, t, why, from: d.dir === 'out' ? key : null, to: d.dir === 'in' ? key : null, amount: mvrOf(d, fin.settings).value, date: d.date });
+    out.push({ id: t.id, t, why, debt, from: d.dir === 'out' ? key : null, to: d.dir === 'in' ? key : null, amount: mvrOf(d, fin.settings).value, date: d.date });
   });
   movesOf(ctx, fin.txns).forEach((m) => {
     const d = m.t.data;
@@ -100,6 +102,7 @@ export function moveText(m, name) {
   const at = m.from || m.to ? ` on ${name(m.from || m.to)}` : '';
   if (m.why === 'differ') return `${amt} left ${name(m.from)}, but the one it’s tied to on ${name(m.to)} (${shortDay(m.tin.data.date)}) differs by MVR ${fmt(m.off)}.`;
   if (m.why === 'gone') return `${amt}${at} is tied to a transaction that isn’t there any more.`;
+  if (m.why === 'twice' && m.debt) return `${amt}${at} is in twice: in Owed, and as a ${isOwn(m.t.data) ? 'move between your accounts' : 'split'}.`;
   if (m.why === 'twice') return `${amt}${at} is in twice: as a move between your accounts and as a split.`;
   if (m.why === 'turned') return `${amt}${at} was changed to money ${m.t.data.dir}, but the statement says money ${m.t.data.readDir}.`;
   if (m.why === 'card') return `${amt} paid to a credit card from ${name(m.from)}. Which card?`;

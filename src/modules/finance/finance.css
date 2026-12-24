@@ -230,6 +230,19 @@ button.fin-mini:hover { background: var(--hover-weak); }
 .fin-sure { display: flex; align-items: center; gap: var(--sp-3); }
 .fin-sure button:last-child { flex: 1; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .fin-tag.is-warn { border-color: color-mix(in srgb, var(--gold) 55%, var(--rule)); color: var(--gold); }
+/* Owed */
+.fin-owed-total { margin: 0 0 var(--sp-2); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fin-owed > .fin-help { margin: var(--sp-2) 0 var(--sp-3); }
+.fin-debt .fin-meter { margin-top: 4px; }
+.fin-debt-line { margin: var(--sp-2) 0; }
+.fin-help.fin-warn { color: var(--gold); }
+.fin-part { display: flex; align-items: center; gap: var(--sp-2); }
+.fin-part > .fin-mini { flex: 1; min-width: 0; }
+.fin-choose { margin-top: var(--sp-2); }
+.fin-choose-icon { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--card); color: var(--accent-finance); }
+.fin-owed-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-5, 24px); width: 100%; border: 1px solid var(--rule); color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.fin-owed-row strong { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.fin-owed-row .fin-link { margin-left: auto; }
 /* The amount level with the name, clear of the card's edge. */
 .kit-card-actions > .fin-amt { padding: 9px 8px 0 4px; }
 .fin-txn-fx, .fin-txn-when { font-size: 13px; color: var(--muted); }
@@ -367,7 +380,8 @@ button.fin-mini:hover { background: var(--hover-weak); }
 .fin-scope .fin-rates { margin-top: 4px; }
 
 /* Transactions: Date / Amount / Category / Place */
-.fin-view { margin-bottom: var(--sp-3); }
+.fin-view-row { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+@media (min-width: 640px) { .fin-view-row { flex-direction: row; justify-content: space-between; } }
 .fin-view .segment { padding: 6px 8px; }
 @media (min-width: 640px) { .fin-view { display: inline-grid; } .fin-view .segment { padding: 6px 16px; } }
 .fin-flat { margin-bottom: var(--sp-4); }

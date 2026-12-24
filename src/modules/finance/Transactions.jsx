@@ -33,8 +33,8 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     setCountedOnly(!countedOnly);
   };
   // Asking for what isn't counted shows it whatever the switch says.
-  const hiding = countedOnly && filters.cat !== 'skip' && filters.cat !== CAT.own.id;
-  const { q = '', cat = '', account = '', day = '', place = '' } = filters;
+  const hiding = countedOnly && !['skip', 'owed', CAT.own.id].includes(filters.cat);
+  const { q = '', cat = '', account = '', day = '', place = '', flow = '' } = filters;
   // The view is in the URL, and the last one picked is kept on this device as the default.
   const view = [filters.view, localStorage.getItem(VIEW_KEY)].find((v) => VIEWS.some((x) => x.id === v)) || 'date';
   const pickView = (id) => {
@@ -66,15 +66,17 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       const d = t.data;
       if (day ? d.date !== day : !inPeriod(d.date, month)) return false;
       // 'skip' = Not counted: between your accounts, cancelled out, or left out by you.
-      if (cat === 'skip' ? counts(d) : cat.startsWith('g-') ? groupOf(catOf(d))?.id !== cat : cat && catOf(d) !== cat) return false;
+      if (cat === 'owed' ? !d.owed : cat === 'skip' ? counts(d) : cat.startsWith('g-') ? groupOf(catOf(d))?.id !== cat : cat && catOf(d) !== cat) return false;
       // Nothing of it counts: own transfers, left out, paid back in full. A part that counts stays.
       if (hiding && !counts(d)) return false;
+      // Expense or Income: money moved between your accounts is neither, unless you asked for it.
+      if (flow && (d.dir !== flow || (isOwn(d) && cat !== 'skip' && cat !== CAT.own.id))) return false;
       if (account && d.account !== account) return false;
       if (place && merchantKey(t.title) !== place) return false;
       if (want && !words(`${t.title} ${d.party} ${d.note} ${d.account} ${d.cur}`).includes(` ${want}`)) return false;
       return true;
     });
-  }, [fin, month, q, cat, account, day, place, hiding]);
+  }, [fin, month, q, cat, account, day, place, flow, hiding]);
 
   // By date (a section per day, newest first), by amount (one list, largest first), or a
   // section per category / place, the biggest spend first.
@@ -107,15 +109,16 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     return list;
   }, [rows, fin.settings, view]);
 
-  const filterOn = cat || account || day || q || place;
+  const filterOn = cat || account || day || q || place || flow;
 
   // Totals of what is listed (so they follow the filters). Only counted money, as on Summary —
   // except under Not counted, which is all uncounted money by definition.
   const totals = useMemo(() => {
+    const all = cat === 'skip' || cat === 'owed';
     const s = { out: 0, in: 0 };
     rows.forEach((t) => {
-      if (cat !== 'skip' && !counts(t.data)) return;
-      s[t.data.dir === 'in' ? 'in' : 'out'] += (cat === 'skip' ? mvrOf : countedOf)(t.data, fin.settings).value;
+      if (!all && !counts(t.data)) return;
+      s[t.data.dir === 'in' ? 'in' : 'out'] += (all ? mvrOf : countedOf)(t.data, fin.settings).value;
     });
     return s;
   }, [rows, cat, fin.settings]);
@@ -125,13 +128,14 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       <div className="fin-filters">
         <label className="fin-search">
           <Search size={16} />
-          <input autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setFilters({ q: e.target.value })} placeholder="Search name, note or #number" aria-label="Search transactions" />
+          <input autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setFilters({ q: e.target.value })} placeholder="Name, note, #number" aria-label="Search transactions" />
           {q && <button type="button" aria-label="Clear search" onClick={() => setFilters({ q: '' })}><X size={15} /></button>}
         </label>
         <Select value={cat} onChange={(e) => setFilters({ cat: e.target.value })} aria-label="Category">
           <option value="">All categories</option>
           {GROUPS.filter((g) => g.cats.length).map((g) => <option key={g.id} value={g.id}>{`${g.label} (group)`}</option>)}
           {[...PICKABLE, CAT.own].map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          <option value="owed">To get back or return</option>
           <option value="skip">Not counted</option>
         </Select>
         {accounts.length > 1 && (
@@ -147,10 +151,20 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
           </Select>
         )}
         {/* Picking a day outside the month or year shown moves to its month. */}
-        <Input type="date" value={day} max={nowParts().date} placeholder="Any day" aria-label="Day"
+        <Input type="date" value={day} start={month} max={nowParts().date} placeholder="Any day" aria-label="Day"
           onChange={(e) => { const d = e.target.value; setFilters(d && !inPeriod(d, month) ? { day: d, m: d.slice(0, 7) } : { day: d }); }} />
       </div>
-      <div className="segmented fin-view" role="radiogroup" aria-label="Show transactions">
+      <div className="fin-view-row">
+      <div className="segmented fin-view" role="radiogroup" aria-label="Expense or income">
+        {FLOWS.map((f) => (
+          <button key={f.label} type="button" role="radio" aria-checked={flow === f.id}
+            className={`segment ${flow === f.id ? 'is-on' : ''}`}
+            onClick={() => setFilters({ flow: f.id })}>
+            {f.label}
+          </button>
+        ))}
+      </div>
+      <div className="segmented fin-view" role="radiogroup" aria-label="Arrange by">
         {VIEWS.map((v) => (
           <button key={v.id} type="button" role="radio" aria-checked={view === v.id}
             className={`segment ${view === v.id ? 'is-on' : ''}`}
@@ -159,10 +173,11 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
           </button>
         ))}
       </div>
+      </div>
       <div className="fin-split-row">
         {/* Kept in place when there is nothing to clear, so nothing moves. */}
         <Button variant="outline" size="sm" className={`btn btn-outline btn-sm fin-clear ${filterOn ? '' : 'is-off'}`}
-          onClick={() => setFilters({ q: '', cat: '', account: '', place: '', day: '' })}><X size={14} /> Clear filters</Button>
+          onClick={() => setFilters({ q: '', cat: '', account: '', place: '', day: '', flow: '' })}><X size={14} /> Clear filters</Button>
         <span className="fin-split-gap" />
         <Button variant="outline" size="sm" aria-pressed={countedOnly} onClick={toggleCounted}
           title={countedOnly ? 'Show what the Summary doesn’t count' : 'Hide what the Summary doesn’t count'}>
@@ -175,8 +190,8 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       <div className={q ? 'fin-results is-searching' : 'fin-results'}>
       {rows.length > 0 && (
         <div className="fin-totals" aria-label="Totals of the transactions listed">
-          <div><span>{cat === 'skip' ? 'Out, not counted' : 'Spent'}</span><strong>MVR {fmt(totals.out)}</strong></div>
-          <div className="is-in"><span>{cat === 'skip' ? 'In, not counted' : 'Received'}</span><strong>MVR {fmt(totals.in)}</strong></div>
+          <div><span>{cat === 'skip' ? 'Out, not counted' : cat === 'owed' ? 'Went out' : 'Spent'}</span><strong>MVR {fmt(totals.out)}</strong></div>
+          <div className="is-in"><span>{cat === 'skip' ? 'In, not counted' : cat === 'owed' ? 'Came in' : 'Received'}</span><strong>MVR {fmt(totals.in)}</strong></div>
           <div className="is-n"><span>Transactions</span><strong>{rows.length}</strong></div>
         </div>
       )}
@@ -248,6 +263,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
 
 const VIEW_KEY = 'daybook.finance.view';
 const COUNTED_KEY = 'daybook.finance.countedOnly';
+const FLOWS = [{ id: '', label: 'All' }, { id: 'out', label: 'Expense' }, { id: 'in', label: 'Income' }];
 const VIEWS = [
   { id: 'date', label: 'Date' },
   { id: 'amount', label: 'Amount' },

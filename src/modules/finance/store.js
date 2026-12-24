@@ -6,7 +6,8 @@ import { planImport, ruleKeyOf } from './match';
 import { merchantKey, amountKey, autoCategory, displayName } from './categories';
 import { manual, txnFields, moveFields, cashStart } from './entry';
 import { movesOf, nowParts, keyFor, inMvr, CASH } from './balance';
-import { financeFrom, planRecords, TXN, SUB, RULE, SETTINGS, IMPORT, ACCOUNT, TRIP, GOAL, WIDGET } from './load';
+import { financeFrom, planRecords, TXN, SUB, RULE, SETTINGS, IMPORT, ACCOUNT, TRIP, GOAL, WIDGET, DEBT, PAY_TX } from './load';
+import { syncPay, payWith, unpay } from './payties';
 
 /**
  * Finance's records. A transaction is one `finance.txn` (title = the merchant or person as
@@ -280,7 +281,10 @@ export const saveKeepOne = (fin, t, keep) => writeAnd(fin, keepOne(fin.txns, t.i
 export const clearGone = (fin, t) => writeAnd(fin, dropGone(fin.txns, t.id));
 
 /** The other way round than it was read, or back. */
-export function saveTurn(fin, t) {
+export async function saveTurn(fin, t) {
+  // The other way round it can't be what it was in Owed.
+  const debt = fin.debts.find((d) => d.id === fin.debtOf.get(t.id)?.id);
+  if (debt) await outOfDebt(fin, debt, t.id);
   const cat = autoCategory({ ...t.data, dir: t.data.dir === 'in' ? 'out' : 'in', title: t.title }, fin.rules);
   return writeAnd(fin, turnRound(fin.txns, t.id, { cat, at: new Date().toISOString() }));
 }
@@ -324,3 +328,44 @@ export async function answerName(fin, party, yes) {
 }
 
 export const moves = (fin) => movesOf(fin.settings.accounts, fin.txns);
+
+/* ------------------------------- owed, and monthly payments ------------------------------- */
+
+/** Writes records, with new entries for Payments. */
+const writePay = (fin, { write, drafts }) => {
+  const now = new Date().toISOString();
+  return fin.repo.bulkWrite([...write.map((r) => ({ ...r, updatedAt: now })), ...drafts.map((d) => fin.repo.draft(PAY_TX, d))]);
+};
+export const savePay = (fin, t, item) => writePay(fin, payWith(fin, t, item));
+export const saveUnpay = (fin, t, itemId) => writePay(fin, unpay(fin, t, itemId));
+/** Connects a monthly payment to who pays it (null: not any more; its entries stay). */
+export async function connectPay(fin, item, match, refuse = []) {
+  const next = { ...item, data: { ...item.data, match } };
+  const no = new Map(refuse.map((t) => [t.id, { ...t, data: { ...t.data, notPay: [...new Set([...(t.data.notPay || []), item.id])] } }]));
+  const after = { ...fin, payItems: fin.payItems.map((i) => (i.id === item.id ? next : i)), txns: fin.txns.map((t) => no.get(t.id) || t) };
+  const plan1 = syncPay(after);
+  const by = new Map([...no.values(), next, ...plan1.write].map((r) => [r.id, r]));
+  await writePay(fin, { write: [...by.values()], drafts: plan1.drafts });
+}
+let syncing = false;
+/** Payments follows the bank: run after anything changed. Returns what it logged. */
+export async function followBank(fin) {
+  if (syncing || !fin.payItems.some((i) => i.data.match)) return [];
+  const p = syncPay(fin);
+  if (!p.write.length && !p.drafts.length) return [];
+  syncing = true;
+  try { await writePay(fin, p); } finally { syncing = false; }
+  return p.drafts;
+}
+
+/** What a debt is stored as: without what's worked out on load. */
+const stored = ({ sum: _sum, ...r }) => r;
+export const saveDebt = (fin, debt, { person, ...patch }) => (debt
+  ? fin.repo.update(debt.id, { title: person ?? debt.title, data: { ...stored(debt).data, ...patch, person: person ?? debt.data.person } })
+  : fin.repo.create(DEBT, { title: person, data: { paid: [], not: [], off: 0, txnId: null, due: null, monthly: null, note: '', person, ...patch } }));
+export const addRepayments = (fin, debt, parts) => saveDebt(fin, debt, { paid: [...(debt.data.paid || []), ...parts] });
+export const dropRepayment = (fin, debt, id) => saveDebt(fin, debt, { paid: (debt.data.paid || []).filter((p) => (p.txnId || p.id) !== id) });
+export const notRepayment = (fin, debt, id) => saveDebt(fin, debt, { not: [...(debt.data.not || []), id] });
+export const removeDebt = (fin, debt) => fin.repo.softDelete(debt.id);
+/** A transaction out of the debt it's in: one paying it back, or the one it began with (the debt stays). */
+export const outOfDebt = (fin, debt, id) => (debt.data.txnId === id ? saveDebt(fin, debt, { txnId: null }) : dropRepayment(fin, debt, id));

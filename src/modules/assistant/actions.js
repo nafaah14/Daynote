@@ -14,7 +14,7 @@ import { LIST_TYPE, ITEM_TYPE } from '../lists';
 import {
   ITEM_TYPE as PAYMENT_ITEM_TYPE, TX_TYPE as PAYMENT_TX_TYPE, fmt as fmtPayment, allocSummary,
 } from '../payments/payments';
-import { currentMonthKey, nextDueDate, monthLabel } from '../payments/ledger';
+import { currentMonthKey, nextDueDate, monthLabel } from '../../core/paymentsLedger';
 import { TYPE as STOCK_TYPE } from '../stock/stock';
 import {
   IDEA_TYPE, ACTION_TYPE, STATUSES, progressOf, lastTouched,

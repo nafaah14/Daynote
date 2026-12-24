@@ -8,6 +8,7 @@ import { applySplits } from './split';
 import { applyCategories } from './categories';
 import { buildAccounts } from './balance';
 import { refsOf } from './ties';
+import { applyDebts, debtTxns } from './debts';
 
 export const TXN = 'finance.txn';
 export const SUB = 'finance.sub';
@@ -17,6 +18,11 @@ export const IMPORT = 'finance.import';
 export const ACCOUNT = 'finance.account';
 export const TRIP = 'finance.trip';
 export const GOAL = 'finance.goal';
+/** Money to get back, or to return (debts.js). */
+export const DEBT = 'finance.debt';
+/** The Payments module's records, tied to transactions in payties.js. */
+export const PAY_ITEM = 'payments.item';
+export const PAY_TX = 'payments.tx';
 /** The figures the phone's home screen draws (figures.js). */
 export const WIDGET = 'finance.widget';
 
@@ -26,7 +32,9 @@ const byWhen = (a, b) => `${b.data.date}${b.data.time || ''}`.localeCompare(`${a
 export function financeFrom(all) {
   const query = ({ type }) => all.filter((r) => r.type === type && !r.deletedAt);
     // Same amount in and out → both cancel out (passWith), worked out fresh every time.
-    let txns = withPairs(query({ type: TXN }).sort(byWhen));
+    const debtRecs = query({ type: DEBT });
+    const debtOf = debtTxns(debtRecs);
+    let txns = withPairs(query({ type: TXN }).sort(byWhen), debtOf);
     const subs = query({ type: SUB });
     const ruleRecs = query({ type: RULE });
     const settingsRec = query({ type: SETTINGS })[0] || null;
@@ -61,6 +69,10 @@ export function financeFrom(all) {
     };
     // Your part of split bills and what you paid for others (split.js).
     txns = applySplits(txns, settings);
+    // What's lent, borrowed and paid back (debts.js).
+    const owed = applyDebts(txns, debtRecs, settings);
+    txns = owed.txns;
+    const debts = owed.debts;
     const accountRecs = query({ type: ACCOUNT });
     const trips = query({ type: TRIP });
     const goals = query({ type: GOAL });
@@ -74,7 +86,10 @@ export function financeFrom(all) {
     const learnedNames = ownTransfers(txns, settings).learned;
     // Each transaction's short number (ties.js).
     const refs = refsOf([...txns, ...deleted]);
-    return { txns, refs, subs, trips, goals, widgetRec, accountRecs, ruleRecs, rules: rulesFrom(ruleRecs), settingsRec, settings, deleted, deletedByKey, imports, learnedNames };
+    return {
+      debts, debtOf, payItems: query({ type: PAY_ITEM }), payTx: query({ type: PAY_TX }), payGone: all.filter((r) => r.type === PAY_TX && r.deletedAt),
+      txns, refs, subs, trips, goals, widgetRec, accountRecs, ruleRecs, rules: rulesFrom(ruleRecs), settingsRec, settings, deleted, deletedByKey, imports, learnedNames,
+    };
 }
 
 /** A plan's records, ready to write; `draft(type, fields)` makes a new one (schema.js). */

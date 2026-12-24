@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   HandCoins, Pencil, Trash2, ArrowLeft, FileText, ChevronRight, ArrowDownLeft, ArrowUpRight, SlidersHorizontal,
 } from 'lucide-react';
@@ -11,7 +12,7 @@ import { Tiles, Section, Cards, ItemCard, AddBar, Avatar, Pill } from '../../cor
 import { registerProvider, isOnAgendaDay } from '../../core/dashboardRegistry';
 import {
   currentMonthKey, monthLabel, nextDueDate, pendingAmount, monthlyAging, buildLedger,
-} from './ledger';
+} from '../../core/paymentsLedger';
 import './payments.css';
 
 export const ITEM_TYPE = 'payments.item';
@@ -70,6 +71,8 @@ function ItemSheet({ existing, initialKind, initialName, onClose }) {
 
     const day = Math.min(31, Math.max(1, Number(dueDay) || 1));
     const data = {
+      // What Finance keeps here (who pays it) stays.
+      ...d, pushedAt: null,
       kind, category: category.trim(), amount: amt,
       startMonth: start, endMonth: endMonth || null,
       dueDay: day, active, remind, notes: notes.trim(),
@@ -181,6 +184,8 @@ function PaymentSheet({ item, existing, onClose }) {
 
   const allocTotal = allocs.reduce((s, a) => s + (parseFloat(a.amount) || 0), 0);
 
+  // Its bank transfers stay with it; an entry you changed keeps your amount.
+  const kept = existing?.data.txns?.length ? { txns: existing.data.txns, auto: !!existing.data.auto, edited: true } : {};
   const save = () => {
     if (allocs.length > 0) {
       const validAllocs = allocs.filter((a) => parseFloat(a.amount) > 0);
@@ -189,6 +194,7 @@ function PaymentSheet({ item, existing, onClose }) {
       const payload = {
         title: item.title,
         data: {
+          ...kept,
           itemId: item.id,
           amount: total,
           date,
@@ -207,7 +213,7 @@ function PaymentSheet({ item, existing, onClose }) {
       if (Number.isNaN(amt) || amt <= 0) return;
       const payload = {
         title: item.title,
-        data: { itemId: item.id, amount: amt, date, note: note.trim(), allocations: [] },
+        data: { ...kept, itemId: item.id, amount: amt, date, note: note.trim(), allocations: [] },
       };
       if (isNew) repo.create(TX_TYPE, payload);
       else repo.update(existing.id, payload);
@@ -504,7 +510,7 @@ function PaymentHistoryView({ item, onClose }) {
                   <span className="pay-tx-main">
                     <span className="pay-tx-date">{fmtDate(r.date)}</span>
                     <span className="pay-tx-for">
-                      {[forMonths(r.allocations), r.note].filter(Boolean).join(' · ') || payWord}
+                      {[forMonths(r.allocations), r.note, payments.find((p) => p.id === r.id)?.data.txns?.length && 'from your bank'].filter(Boolean).join(' · ') || payWord}
                     </span>
                   </span>
                   <span className="pay-tx-amt mono">{fmt(r.amount)}</span>
@@ -572,6 +578,7 @@ export function PaymentsScreen() {
         <>
           {item.data.category && <span className="kit-when">{item.data.category}</span>}
           <span className="mono">{fmt(item.data.amount)}/mo</span>
+          {item.data.match && <span>Follows your bank</span>}
         </>
       }
       actions={
@@ -589,6 +596,10 @@ export function PaymentsScreen() {
       <div className="page-head">
         <h1 className="page-title serif">Payments</h1>
       </div>
+
+      {[...receive, ...pay].some((r) => !r.item.data.match) && (
+        <p className="settings-note"><Link to="/finance?tab=owed">Connect them to your bank transactions in Finance</Link> and they log themselves.</p>
+      )}
 
       <Tiles tiles={tiles} value={tab} onChange={(id) => id && setTab(id)} cols={2} label="Direction" />
 

@@ -146,6 +146,17 @@ through ties.js, which leaves the other side pinned rather than counted. `unsett
 `gone`, `twice` and `turned`. Money in / out is changed only through `turnRound`, after a confirmation: `readDir` keeps
 what the bank said, and one on a statement stays pinned until `turnOk`.
 
+## Finance: Owed, and monthly payments that follow the bank (`debts.js`, `payties.js`, `Owed.jsx`)
+
+- `finance.debt`: money to get back (`get`) or return (`give`); the record alone says which transactions are in it
+  (`txnId`, `paid`). `applyDebts` works out `myMvr` / `owed` on load, like split.js. Repayments are asked about, never tied
+  alone.
+- A `payments.item` with `data.match` (names, `any`) follows the bank: `syncPay` makes or joins its `payments.tx` entries
+  (`data.txns`, `auto`) and must change nothing when run twice. Entries the owner typed are joined (also several
+  transfers written as one), never changed or doubled. It runs from FinanceScreen and `raiseEvents`, only after a full sync.
+- A transaction in either is never cancelled out against the same amount the other way (`passPairs`).
+- The month sums are `core/paymentsLedger.js`, shared with the Payments module.
+
 ## Finance: the phone's home screen (Glass Launcher)
 
 `functions/_lib/phoneAdd.js` (waiting bank messages) and `quickAdd.js` (its own Add pop-up: `GET /api/finance/quick`,

@@ -1,6 +1,6 @@
 import { Button, Select } from '../../core/ui/components';
 import { keyOf, OUTSIDE } from './balance';
-import { setOther, notMine, settleMove, clearGone, saveKeepOne, saveTurn, turnRight } from './store';
+import { setOther, notMine, settleMove, clearGone, saveKeepOne, saveTurn, turnRight, outOfDebt } from './store';
 
 const NOT_MINE = 'not-mine';
 
@@ -19,6 +19,14 @@ export function SettleActs({ fin, m, label, onTie }) {
       <>
         {act('Clear the tie', () => clearGone(fin, t))}
         {onTie && t.data.moveWith && act('Tie to another', onTie)}
+      </>
+    );
+  }
+  if (why === 'twice' && m.debt) {
+    return (
+      <>
+        {act('Keep it in Owed', () => saveKeepOne(fin, t, 'owed'))}
+        {act('Take it out of Owed', () => outOfDebt(fin, m.debt, t.id))}
       </>
     );
   }

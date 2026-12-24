@@ -163,11 +163,11 @@ function unsplit(e, txns, id) {
   e.set(id, { split: null, paysFor: null });
 }
 
-/** In as a move and as a split: keep one of them. */
+/** In two things at once: keep it as the 'move', the 'split', or in Owed ('owed': neither of the others). */
 export function keepOne(txns, id, keep) {
   const e = editor(txns);
-  if (keep === 'move') unsplit(e, txns, id);
-  else {
+  if (keep !== 'split') unsplit(e, txns, id);
+  if (keep !== 'move') {
     letGo(e, id);
     e.set(id, { own: false, other: null });
   }

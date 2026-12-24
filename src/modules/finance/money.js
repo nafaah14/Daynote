@@ -92,8 +92,9 @@ export const isPassed = (d) => !!d.passWith && !d.passOk && !isOwn(d);
 export const counts = (d) => !isOwn(d) && !d.skip && !isPassed(d) && d.myMvr !== 0;
 /** What it counts for in the figures: your part of a split bill (split.js), else all of it. */
 export const countedOf = (d, settings) => (d.myMvr != null ? { value: d.myMvr, est: false } : mvrOf(d, settings));
+const OWED_WHY = { get: 'to get back', give: 'to return', gotback: 'paid you back', gaveback: 'paid back' };
 /** Why a transaction isn't counted, in a word or two (null when it is). */
-export const leftOutWhy = (d) => (isOwn(d) ? 'between your accounts' : d.skip ? 'left out' : isPassed(d) ? (d.dir === 'in' ? 'went straight out' : 'came straight back in') : d.myMvr === 0 ? (d.dir === 'in' ? 'paid you back' : 'paid for someone') : null);
+export const leftOutWhy = (d) => (isOwn(d) ? 'between your accounts' : d.skip ? 'left out' : isPassed(d) ? (d.dir === 'in' ? 'went straight out' : 'came straight back in') : d.myMvr === 0 ? OWED_WHY[d.owed] || (d.dir === 'in' ? 'paid you back' : 'paid for someone') : null);
 
 export const monthOf = (iso) => (iso || '').slice(0, 7);
 export const thisMonth = () => {
@@ -234,8 +235,10 @@ export const PASS_BIG = 1000;
  * across two accounts before within one), one pair per transaction.
  * Returns id → the other half's id.
  */
-export function passPairs(txns) {
-  const ok = (t) => t.data.mvr != null && t.data.mvr > 0 && !isOwn(t.data) && !t.data.skip && !t.data.passOk && !t.data.split && !t.data.paysFor;
+export function passPairs(txns, owed = new Map()) {
+  const ok = (t) => t.data.mvr != null && t.data.mvr > 0 && !isOwn(t.data) && !t.data.skip && !t.data.passOk && !t.data.split && !t.data.paysFor
+    // Rent and money lent or borrowed is what it says, whatever else moved that day.
+    && !t.data.payItem && !owed.has(t.id);
   const outs = new Map();
   txns.forEach((t) => {
     if (t.data.dir !== 'out' || !ok(t)) return;
@@ -264,8 +267,8 @@ export function passPairs(txns) {
 }
 
 /** The transactions with `passWith` worked out (never trusted from storage). */
-export function withPairs(txns) {
-  const pairs = passPairs(txns);
+export function withPairs(txns, owed) {
+  const pairs = passPairs(txns, owed);
   return txns.map((t) => {
     const w = pairs.get(t.id) || null;
     return (t.data.passWith ?? null) === w ? t : { ...t, data: { ...t.data, passWith: w } };

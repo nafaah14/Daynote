@@ -13,6 +13,8 @@ import './picker.css';
  * years, so another year is three taps away. `level` 'month' or 'year' picks one of those instead
  * ('YYYY-MM' / 'YYYY'), with `label` as the text to press.
  *
+ * `start` ('YYYY-MM' or 'YYYY') is what an empty field opens on: that month, or that year's months.
+ *
  * Back closes only the calendar, and a pick is reported once its history entry is gone — the
  * same way as picker.jsx.
  */
@@ -26,7 +28,7 @@ const monthOf = (v) => { const [y, m] = v.split('-').map(Number); return { y, m:
 const pageZoom = () => parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
 let seq = 0;
 
-export function DateField({ value, onChange, min, max, disabled, className = '', style, id, title, placeholder = 'Pick a date', level = 'day', label, 'aria-label': ariaLabel }) {
+export function DateField({ value, onChange, min, max, disabled, className = '', style, id, title, placeholder = 'Pick a date', level = 'day', label, start, 'aria-label': ariaLabel }) {
   const [open, setOpen] = useState(false);
   // A month or year value as a day, so it can be read like one.
   const dayOf = (v) => (v.length === 4 ? `${v}-01-01` : v.length === 7 ? `${v}-01` : v);
@@ -61,9 +63,11 @@ export function DateField({ value, onChange, min, max, disabled, className = '',
 
   const toggle = () => {
     if (open) return close(undefined);
-    const at = value ? dayOf(value) : (min && today < min ? min : max && today > max ? dayOf(max) : today);
+    // The month (or year) today is in opens on today's month.
+    const from = !value && start && !today.startsWith(start) ? start : '';
+    const at = value ? dayOf(value) : from ? dayOf(from) : (min && today < min ? min : max && today > max ? dayOf(max) : today);
     setView(monthOf(at));
-    setZoom(base);
+    setZoom(from.length === 4 && level === 'day' ? 'months' : base);
     setOpen(true);
   };
 

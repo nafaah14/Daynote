@@ -9,6 +9,8 @@ import Accounts from './Accounts';
 import Reports from './Reports';
 import Trips from './Trips';
 import Savings from './Savings';
+import Owed, { Asks } from './Owed';
+import { financeFrom, PAY_ITEM } from './load';
 import { useWidgetFigures } from './widget';
 import QuickAdd from './QuickAdd';
 import ImportPage from './Import';
@@ -16,7 +18,7 @@ import FinanceSettingsPage from './SettingsPage';
 import ToCheck from './ToCheck';
 import { Unsettled } from './Pinned';
 import { PhoneReview, usePhoneSms } from './Phone';
-import { useFinance, TXN, refresh, saveSettings, resetDecisions } from './store';
+import { useFinance, TXN, refresh, saveSettings, resetDecisions, followBank } from './store';
 import { thisMonth } from './money';
 import { MonthBar } from './ui';
 import { refOf } from './ties';
@@ -44,11 +46,17 @@ const TABS = [
   { id: 'transactions', label: 'Transactions' },
   { id: 'accounts', label: 'Accounts' },
   // `extra`: under More on a phone.
+  { id: 'owed', label: 'Owed', extra: true },
   { id: 'subscriptions', label: 'Subscriptions', extra: true },
   { id: 'reports', label: 'Reports', extra: true },
   { id: 'trips', label: 'Trips', extra: true },
   { id: 'savings', label: 'Savings', extra: true },
 ];
+
+/** Everything is here: after this session's first sync, never a part-read copy. */
+const synced = (repo) => !repo.cloud || (!repo.syncing && repo.lastSyncedAt > OPENED);
+/** The records the last look for new bank payments was made on. */
+let looked = null;
 
 function FinanceScreen() {
   const fin = useFinance();
@@ -78,6 +86,7 @@ function FinanceScreen() {
   const filters = {
     q: params.get('q') || '', cat: params.get('cat') || '', account: params.get('account') || '',
     place: params.get('place') || '', day: params.get('day') || '', view: params.get('view') || '',
+    flow: ['out', 'in'].includes(params.get('flow')) ? params.get('flow') : '',
   };
 
   // Work the stored transactions out again once after an update that changes how (CALC).
@@ -94,6 +103,9 @@ function FinanceScreen() {
       .catch(() => { recalc.current = false; });
   }, [fin]);
 
+  // Payments follows what's here (payties.js): at once while Finance is open.
+  useEffect(() => { if (synced(fin.repo)) followBank(fin).catch(() => {}); }, [fin]);
+
   // Filters, month and view replace the entry; only Summary → a tab adds one (see pickTab).
   const set = (patch, replace = true, state = loc.state) => {
     const next = new URLSearchParams(params);
@@ -107,7 +119,7 @@ function FinanceScreen() {
    */
   const pickTab = (id) => {
     if (id === tab) return;
-    const clear = { q: '', cat: '', account: '', place: '', day: '', view: '', trip: '' };
+    const clear = { q: '', cat: '', account: '', place: '', day: '', view: '', flow: '', trip: '', connect: '' };
     if (id === 'overview' && loc.state?.fromSummary) return nav(-1);
     if (tab === 'overview') return set({ ...clear, tab: id }, false, { fromSummary: true });
     set({ ...clear, tab: id === 'overview' ? '' : id });
@@ -141,6 +153,7 @@ function FinanceScreen() {
       </div>
 
       {tab !== 'review' && <Unsettled fin={fin} />}
+      {tab !== 'review' && <Asks fin={fin} />}
 
       {tab === 'review' ? <ToCheck fin={fin} onBack={() => pickTab('overview')} /> : (
       <div className="fin-toolbar">
@@ -179,6 +192,7 @@ function FinanceScreen() {
       {tab === 'subscriptions' && <Subscriptions fin={fin} />}
       {tab === 'reports' && <Reports fin={fin} />}
       {tab === 'savings' && <Savings fin={fin} />}
+      {tab === 'owed' && <Owed fin={fin} connect={params.get('connect') || ''} onConnect={(connect) => set({ connect })} />}
       {tab === 'trips' && <Trips fin={fin} picked={params.get('trip') || ''} onPick={(trip) => set({ trip })} />}
 
       {adding && <QuickAdd fin={fin} start={adding} onClose={() => setAdding(null)} />}
@@ -207,6 +221,13 @@ export default {
         sub: `#${refOf(t.id)} · ${shortDay(t.data.date)} · MVR ${t.data.mvr ?? '—'}`,
         to: `/finance?tab=transactions&m=${t.data.date.slice(0, 7)}&q=${encodeURIComponent(t.title)}`,
       })),
+  // Rent and the like log themselves under Payments wherever you are in the app.
+  raiseEvents: ({ repo }) => {
+    if (looked === repo.all || !synced(repo) || !repo.query({ type: PAY_ITEM }).some((i) => i.data.match)) return [];
+    looked = repo.all;
+    followBank({ repo, ...financeFrom(repo.all) }).catch(() => { looked = null; });
+    return [];
+  },
   quickActions: [{ id: 'finance-add', label: 'Add a transaction', icon: Plus, to: '/finance?add=1' }, { id: 'finance-import', label: 'Import statement or SMS', icon: Upload, to: '/finance/import' }],
 };
 
