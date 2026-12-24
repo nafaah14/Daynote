@@ -10,14 +10,29 @@
  * cloud when a connection returns (see repo.jsx). This SW only makes the app
  * *itself* (the HTML/JS/CSS) load offline; it does not touch your data.
  */
-const CACHE = 'daybook-shell-v3';
+const CACHE = 'daybook-shell-v4';
 
 // The bare minimum to boot. Hashed asset filenames change every build, so we
 // can't list them here — they're cached at runtime as they're requested.
-const CORE = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png'];
+const CORE = ['/manifest.webmanifest', '/icons/icon-192.png'];
+/** The app page is kept under this one name, whichever address it was opened at. */
+const PAGE = '/index.html';
+
+/**
+ * A page fit to answer a navigation with. The site redirects /index.html to /, and a browser
+ * refuses a saved answer that came through a redirect (ERR_FAILED, right after an update), so the
+ * page is asked for at / and one that was redirected all the same is kept as a plain copy.
+ */
+const plain = (res) => (res.redirected ? new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers }) : res);
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)));
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    const page = await fetch('/', { cache: 'no-cache' });
+    if (!page.ok) throw new Error(`The page answered ${page.status}`);
+    await cache.put(PAGE, plain(page));
+    await cache.addAll(CORE);
+  })());
 });
 
 self.addEventListener('activate', (e) => {
@@ -61,14 +76,14 @@ self.addEventListener('fetch', (event) => {
     // installs a new worker, which shows the Update toast).
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
-      const saved = await cache.match('/index.html');
+      const saved = await cache.match(PAGE);
       const fresh = fetch(request).then(async (res) => {
-        if (res.ok) await cache.put('/index.html', res.clone());
+        if (res.ok) await cache.put(PAGE, plain(res.clone()));
         return res;
       });
-      if (!saved) return fresh.catch(async () => (await cache.match('/')) || Response.error());
+      if (!saved) return fresh;
       event.waitUntil(fresh.catch(() => {}));
-      return saved;
+      return plain(saved);
     })());
     return;
   }
