@@ -382,7 +382,7 @@ export function allocSummary(allocations) {
 /** A month's square: paid, part paid, not paid. */
 function monthState(m) {
   if (m.pending < 0.01) return { label: 'Paid', tone: 'in' };
-  return m.paid > 0.01 ? { label: `${plain(m.pending)} left`, tone: 'gold' } : { label: 'Unpaid', tone: 'out' };
+  return m.paid > 0.01 ? { label: `${plain(m.pending).replace(/\.00$/, '')} left`, tone: 'gold' } : { label: 'Unpaid', tone: 'out' };
 }
 
 /** What stands open, in words and a tone. */
@@ -469,11 +469,14 @@ function PaymentDetail({ item, onBack }) {
         <Card className="pay-card">
           <h2 className="pay-h2">Months</h2>
           {aging.months.length === 0 ? <p className="pay-empty">Each month shows here once it starts.</p>
-            : byYear(aging.months, (m) => m.month).map(([y, months]) => (
+            // Oldest year first, and every year its twelve months, so a month is always in the same place.
+            : byYear(aging.months, (m) => m.month).reverse().map(([y, months]) => (
               <section key={y} className="pay-year">
                 <h3>{y}</h3>
                 <ul className="pay-months">
-                  {months.map((m) => {
+                  {Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`).map((key) => {
+                    const m = months.find((x) => x.month === key);
+                    if (!m) return <li key={key} className="is-none" aria-hidden><span>{monthLabel(key).split(' ')[0]}</span></li>;
                     const st = monthState(m);
                     return (
                       <li key={m.month} className={`is-${st.tone}`} title={`${monthLabel(m.month)}: ${plain(m.paid)} of ${plain(m.due)}`}>

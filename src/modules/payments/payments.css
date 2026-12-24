@@ -157,7 +157,9 @@
 @media (min-width: 900px) and (max-width: 1199px) { .pay-months { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .pay-months li { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border: 1px solid var(--rule); border-radius: var(--r); min-width: 0; }
 .pay-months li span { font-size: 13px; font-weight: 550; }
-.pay-months li small { display: flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--pay-tone); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pay-months li small { display: flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--pay-tone); line-height: 1.25; font-variant-numeric: tabular-nums; }
+/* Before it began, or not here yet. */
+.pay-months li.is-none { border-style: dashed; color: var(--muted); opacity: .45; }
 .pay-months li.is-gold, .pay-months li.is-out { border-color: color-mix(in srgb, var(--pay-tone) 55%, var(--rule)); background: color-mix(in srgb, var(--pay-tone) 9%, transparent); }
 .pay-year-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .pay-year-head span { margin-left: auto; font-variant-numeric: tabular-nums; }
