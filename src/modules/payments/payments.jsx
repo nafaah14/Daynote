@@ -1,14 +1,13 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  HandCoins, Pencil, Trash2, ArrowLeft, FileText, ChevronRight, ArrowDownLeft, ArrowUpRight, SlidersHorizontal,
+  HandCoins, Pencil, Trash2, ArrowLeft, FileText, ChevronRight, ChevronDown, Plus, Check, Link2,
 } from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
 import {
   Card, Row, SectionLabel, EmptyState, Button, Sheet, Field, Input, Textarea, Toggle, useBackClose,
 } from '../../core/ui/components';
-import { PinMenu, Fab } from '../../core/ui/extras';
-import { Tiles, Section, Cards, ItemCard, AddBar, Avatar, Pill } from '../../core/ui/kit';
+import { PinMenu } from '../../core/ui/extras';
 import { registerProvider, isOnAgendaDay } from '../../core/dashboardRegistry';
 import {
   currentMonthKey, monthLabel, nextDueDate, pendingAmount, monthlyAging, buildLedger,
@@ -24,6 +23,9 @@ const CURRENCY = 'MVR';
 export const fmt = (n) =>
   `${CURRENCY} ${Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+/** Without the currency: every amount here is MVR. */
+const plain = (n) => fmt(n).slice(CURRENCY.length + 1);
+
 /** Format a date string as a clean date (no relative "x days ago"). */
 const fmtDate = (d) => {
   if (!d) return '—';
@@ -32,15 +34,6 @@ const fmtDate = (d) => {
 };
 
 const paymentsFor = (repo, itemId) => repo.query({ type: TX_TYPE }).filter((t) => t.data.itemId === itemId);
-
-export function statusOf(item, pending) {
-  if (item.data.active === false) return { key: 'paused', label: 'Paused', color: 'var(--muted)' };
-  if (Math.abs(pending) < 0.01) return { key: 'settled', label: 'Settled', color: 'var(--in)' };
-  if (pending > 0) {
-    return { key: 'pending', label: item.data.kind === 'pay' ? 'You owe' : 'Owed to you', color: 'var(--out)' };
-  }
-  return { key: 'credit', label: item.data.kind === 'pay' ? 'You overpaid' : 'Overpaid to you', color: 'var(--gold)' };
-}
 
 /* -------------------------------- item editor ---------------------------- */
 
@@ -386,12 +379,28 @@ export function allocSummary(allocations) {
   return allocations.map((a) => `${monthLabel(a.month)} ${fmt(a.amount)}`).join(' + ');
 }
 
-/** A month's line in the ledger: Paid, part paid, due now, or overdue. */
-function monthState(m, thisMonth) {
+/** A month's square: paid, part paid, not paid. */
+function monthState(m) {
   if (m.pending < 0.01) return { label: 'Paid', tone: 'in' };
-  if (m.paid > 0.01) return { label: `${fmt(m.pending)} left`, tone: 'gold' };
-  return m.month >= thisMonth ? { label: 'Due', tone: 'gold' } : { label: 'Unpaid', tone: 'out' };
+  return m.paid > 0.01 ? { label: `${plain(m.pending)} left`, tone: 'gold' } : { label: 'Unpaid', tone: 'out' };
 }
+
+/** What stands open, in words and a tone. */
+function standing(item, pending) {
+  const pay = item.data.kind === 'pay';
+  if (item.data.active === false) return { amount: '', label: 'Paused', tone: 'muted' };
+  if (Math.abs(pending) < 0.01) return { amount: '', label: 'All paid', tone: 'in' };
+  if (pending < 0) return { amount: plain(pending), label: 'paid ahead', tone: 'in' };
+  return { amount: plain(pending), label: pay ? 'to pay' : 'to collect', tone: pay ? 'out' : 'gold' };
+}
+
+const nth = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+/** The rows by year, newest first: [[ '2026', rows ]]. */
+const byYear = (rows, of) => {
+  const by = new Map();
+  rows.forEach((x) => { const y = of(x).slice(0, 4); by.set(y, [...(by.get(y) || []), x]); });
+  return [...by].sort((x, y) => y[0].localeCompare(x[0]));
+};
 
 /** "For Jun + Jul 2026" from a payment's allocations (months only — amounts are on the line). */
 function forMonths(allocations) {
@@ -406,227 +415,164 @@ function forMonths(allocations) {
   return `For ${text}`;
 }
 
-function PaymentHistoryView({ item, onClose }) {
-  useBackClose(onClose);
+/** One payment: what stands open, its months, and what was paid. A page of its own, beside the sidebar. */
+function PaymentDetail({ item, onBack }) {
   const repo = useRepo();
-  // Re-read the item live from repo so edits are reflected immediately
-  const liveItem = repo.query({ type: ITEM_TYPE }).find((i) => i.id === item.id) || item;
-  const payments = paymentsFor(repo, liveItem.id);
-  const aging = monthlyAging(liveItem.data, payments);
-  const ledger = buildLedger(liveItem.data, payments);
-  const status = statusOf(liveItem, ledger.balance);
-  const isPayDir = liveItem.data.kind === 'pay';
-  const payWord = isPayDir ? 'Paid' : 'Received';
-  const months = aging.months.slice().reverse();
-  const paidRows = ledger.rows.filter((r) => r.type === 'payment').reverse();
+  const payments = paymentsFor(repo, item.id);
+  const aging = monthlyAging(item.data, payments);
+  const ledger = buildLedger(item.data, payments);
+  const pay = item.data.kind === 'pay';
+  const now = standing(item, ledger.balance);
+  const { match } = item.data;
+  const paid = ledger.rows.filter((r) => r.type === 'payment').reverse();
+  const years = byYear(paid, (r) => r.date);
 
   const [logging, setLogging] = useState(undefined);
-  const [showReport, setShowReport] = useState(false);
+  const [report, setReport] = useState(false);
   const [editing, setEditing] = useState(false);
-
-  if (showReport) {
-    return <ReportPreview item={liveItem} payments={payments} onClose={() => setShowReport(false)} />;
-  }
+  // The newest year is open; the others are a line each until you open them.
+  const [open, setOpen] = useState({});
+  const isOpen = (y, i) => open[y] ?? i === 0;
 
   return (
-    <div className="pay-history-scrim">
-      <div className="pay-history-top">
-        <div className="pay-history-heading">
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Back"><ArrowLeft size={19} /></button>
-          <div className="pay-history-titles">
-            <h2 className="pay-history-title">{liveItem.title}</h2>
-            <p className="pay-history-sub">
-              {[liveItem.data.category, `${fmt(liveItem.data.amount)} / month`].filter(Boolean).join(' · ')}
-            </p>
-          </div>
+    <div className="page pay-page">
+      <button type="button" className="pay-back" onClick={onBack}><ArrowLeft size={16} /> Payments</button>
+      <div className="pay-head">
+        <div className="pay-head-text">
+          <h1 className="page-title serif">{item.title}</h1>
+          <p className="page-sub">
+            {[item.data.category, `${plain(item.data.amount)} a month`, `due on the ${nth(Number(item.data.dueDay) || 1)}`, `${monthLabel(item.data.startMonth)} to ${item.data.endMonth ? monthLabel(item.data.endMonth) : 'now'}`].filter(Boolean).join(' · ')}
+          </p>
         </div>
-        <div className="pay-history-actions">
-          <button type="button" className="icon-btn" onClick={() => setShowReport(true)} aria-label="Report" title="Report">
-            <FileText size={18} />
-          </button>
-          <button type="button" className="icon-btn" onClick={() => setEditing(true)} aria-label="Edit"><Pencil size={18} /></button>
+        <div className="pay-head-acts">
+          <Button variant="outline" onClick={() => setReport(true)}><FileText size={15} /> Report</Button>
+          <Button variant="outline" onClick={() => setEditing(true)}><Pencil size={15} /> Edit</Button>
+          <Button variant="primary" onClick={() => setLogging(null)}><Plus size={15} /> {pay ? 'Log payment' : 'Log receipt'}</Button>
         </div>
       </div>
 
-      <div className="pay-history-scroll">
-        <Card className="pay-ledger-summary">
-          <div className="pay-ledger-summary-row">
-            <span>Total billed</span>
-            <span className="mono">{fmt(ledger.totalBilled)}</span>
-          </div>
-          <div className="pay-ledger-summary-row">
-            <span>Total settled</span>
-            <span className="mono">{fmt(ledger.totalSettled)}</span>
-          </div>
-          {aging.credit > 0.01 && (
-            <div className="pay-ledger-summary-row">
-              <span>Paid ahead</span>
-              <span className="mono" style={{ color: 'var(--gold)' }}>{fmt(aging.credit)}</span>
-            </div>
-          )}
-          <div className="pay-ledger-summary-row pay-ledger-summary-total">
-            <span>{status.label}</span>
-            <span className="mono" style={{ color: status.color }}>{fmt(ledger.balance)}</span>
-          </div>
+      <Card className="pay-card">
+        <div className="pay-sums">
+          <span><small>Billed so far</small><strong>{plain(ledger.totalBilled)}</strong></span>
+          <span><small>{pay ? 'Paid' : 'Received'}</small><strong>{plain(ledger.totalSettled)}</strong></span>
+          <span className={`is-${now.tone}`}><small>{now.amount ? (now.label === 'paid ahead' ? 'Paid ahead' : pay ? 'To pay' : 'To collect') : 'Now'}</small><strong>{now.amount || now.label}</strong></span>
+        </div>
+        <p className="pay-bank">
+          <Link2 size={14} />
+          <span>{match ? `Follows ${pay ? 'payments to' : 'money from'} ${match.names.map((n) => n.name).join(', ')}` : 'Not connected to your bank transactions'}</span>
+          <Link to={`/finance?tab=owed&connect=${item.id}`}>{match ? 'Change' : 'Connect'}</Link>
+        </p>
+        {item.data.notes && <p className="pay-notes">{item.data.notes}</p>}
+      </Card>
+
+      <div className="pay-cols">
+        <Card className="pay-card">
+          <h2 className="pay-h2">Months</h2>
+          {aging.months.length === 0 ? <p className="pay-empty">Each month shows here once it starts.</p>
+            : byYear(aging.months, (m) => m.month).map(([y, months]) => (
+              <section key={y} className="pay-year">
+                <h3>{y}</h3>
+                <ul className="pay-months">
+                  {months.map((m) => {
+                    const st = monthState(m);
+                    return (
+                      <li key={m.month} className={`is-${st.tone}`} title={`${monthLabel(m.month)}: ${plain(m.paid)} of ${plain(m.due)}`}>
+                        <span>{monthLabel(m.month).split(' ')[0]}</span>
+                        <small>{st.tone === 'in' ? <><Check size={12} strokeWidth={3} aria-hidden /> Paid</> : st.label}</small>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
         </Card>
 
-        {/* Months: one line each, newest first — what was due and whether it's settled. */}
-        <SectionLabel right={<span className="mono count">{months.length}</span>}>Months</SectionLabel>
-        {months.length === 0 ? (
-          <Card>
-            <EmptyState icon={HandCoins} title="Nothing due yet" body="Each month shows up here once it starts." />
-          </Card>
-        ) : (
-          <Card>
-            <div className="ruled pay-list">
-              {months.map((m) => {
-                const st = monthState(m, currentMonthKey());
-                return (
-                  <div key={m.month} className="pay-month">
-                    <span className="pay-month-name">{monthLabel(m.month)}</span>
-                    <span className="pay-month-due mono">{fmt(m.due)}</span>
-                    <span className={`pay-pill is-${st.tone}`}>{st.label}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-        )}
-
-        {/* Payments: one line each, newest first; tap to change or delete. */}
-        <SectionLabel right={<span className="mono count">{paidRows.length}</span>}>
-          {isPayDir ? 'Payments' : 'Receipts'}
-        </SectionLabel>
-        {paidRows.length === 0 ? (
-          <Card>
-            <EmptyState icon={HandCoins} title={isPayDir ? 'No payments yet' : 'No receipts yet'} body="Log one with the + button." />
-          </Card>
-        ) : (
-          <Card>
-            <div className="ruled pay-list">
-              {paidRows.map((r) => (
-                <button key={r.id} type="button" className="pay-tx"
-                  onClick={() => setLogging(payments.find((p) => p.id === r.id))}>
+        <Card className="pay-card">
+          <h2 className="pay-h2">{pay ? 'Payments' : 'Receipts'} <span>{paid.length}</span></h2>
+          {paid.length === 0 ? <p className="pay-empty">None yet.</p> : years.map(([y, rows], i) => (
+            <section key={y} className="pay-year">
+              <button type="button" className="pay-year-head" aria-expanded={isOpen(y, i)} onClick={() => setOpen((o) => ({ ...o, [y]: !isOpen(y, i) }))}>
+                <ChevronDown size={15} className={isOpen(y, i) ? '' : 'is-folded'} /> {y}
+                <span>{plain(rows.reduce((n, x) => n + x.amount, 0))}</span>
+              </button>
+              {isOpen(y, i) && rows.map((x) => (
+                <button key={x.id} type="button" className="pay-tx" onClick={() => setLogging(payments.find((p) => p.id === x.id))}>
                   <span className="pay-tx-main">
-                    <span className="pay-tx-date">{fmtDate(r.date)}</span>
-                    <span className="pay-tx-for">
-                      {[forMonths(r.allocations), r.note, payments.find((p) => p.id === r.id)?.data.txns?.length && 'from your bank'].filter(Boolean).join(' · ') || payWord}
-                    </span>
+                    <span className="pay-tx-date">{fmtDate(x.date)}</span>
+                    <span className="pay-tx-for">{[forMonths(x.allocations), x.note, payments.find((p) => p.id === x.id)?.data.txns?.length && 'from your bank'].filter(Boolean).join(' · ') || (pay ? 'Paid' : 'Received')}</span>
                   </span>
-                  <span className="pay-tx-amt mono">{fmt(r.amount)}</span>
+                  <span className="pay-tx-amt">{plain(x.amount)}</span>
                   <ChevronRight size={16} className="pay-tx-chev" />
                 </button>
               ))}
-            </div>
-          </Card>
-        )}
+            </section>
+          ))}
+        </Card>
       </div>
 
-      <Fab className="fab-overlay"
-        label={liveItem.data.kind === 'pay' ? 'Log payment' : 'Log receipt'}
-        onClick={() => setLogging(null)} />
-
-      {logging !== undefined && (
-        <PaymentSheet item={liveItem} existing={logging || undefined} onClose={() => setLogging(undefined)} />
-      )}
-
-      {editing && (
-        <ItemSheet existing={liveItem} onClose={() => setEditing(false)} />
-      )}
+      {logging !== undefined && <PaymentSheet item={item} existing={logging || undefined} onClose={() => setLogging(undefined)} />}
+      {editing && <ItemSheet existing={item} onClose={() => setEditing(false)} />}
+      {report && <ReportPreview item={item} payments={payments} onClose={() => setReport(false)} />}
     </div>
   );
 }
 
 /* -------------------------------- screen -------------------------------- */
 
+const SIDES = [
+  { kind: 'receive', title: 'You receive', total: 'to collect', empty: 'Rent, a loan someone is paying back.' },
+  { kind: 'pay', title: 'You pay', total: 'to pay', empty: 'Rent, an installment, a monthly bill.' },
+];
+
+/**
+ * What you receive and what you pay every month, side by side on a computer. One opens at
+ * ?open=<id>, so Back and a reload keep it.
+ */
 export function PaymentsScreen() {
   const repo = useRepo();
-  const [tab, setTab] = useState('receive');
-  const [viewing, setViewing] = useState(null);
-  const [editing, setEditing] = useState(undefined);
-  const [draft, setDraft] = useState('');
+  const nav = useNavigate();
+  const loc = useLocation();
+  const [params] = useSearchParams();
+  const [adding, setAdding] = useState('');
+  const items = repo.query({ type: ITEM_TYPE });
+  const viewing = items.find((i) => i.id === params.get('open'));
 
-  const rowsFor = (kind) => repo.query({ type: ITEM_TYPE }).filter((i) => i.data.kind === kind).map((item) => {
-    const payments = paymentsFor(repo, item.id);
-    const pending = pendingAmount(item.data, payments);
-    return { item, pending, status: statusOf(item, pending) };
-  });
-  const totalOf = (rs) => rs.reduce((s, r) => s + Math.max(r.pending, 0), 0);
-  const receive = rowsFor('receive');
-  const pay = rowsFor('pay');
-  const rows = tab === 'pay' ? pay : receive;
+  if (viewing) return <PaymentDetail key={viewing.id} item={viewing} onBack={() => (loc.state?.fromList ? nav(-1) : nav('/payments', { replace: true }))} />;
 
-  const order = { pending: 0, credit: 1, settled: 2, paused: 3 };
-  rows.sort((a, b) => (order[a.status.key] - order[b.status.key]) || (b.pending - a.pending));
-  const owing = rows.filter((r) => r.status.key === 'pending' || r.status.key === 'credit');
-  const settled = rows.filter((r) => r.status.key === 'settled');
-  const paused = rows.filter((r) => r.status.key === 'paused');
-
-  const tiles = [
-    { id: 'receive', label: 'Owed to you', icon: ArrowDownLeft, color: 'var(--in)', count: fmt(totalOf(receive)), big: true, sticky: true },
-    { id: 'pay', label: 'You owe', icon: ArrowUpRight, color: 'var(--out)', count: fmt(totalOf(pay)), big: true, sticky: true },
-  ];
-
-  const tone = (key) => (key === 'pending' ? 'out' : key === 'credit' ? 'gold' : key === 'settled' ? 'in' : 'muted');
-  const card = ({ item, pending, status }) => (
-    <ItemCard
-      key={item.id}
-      lead={<Avatar color={item.data.kind === 'pay' ? 'var(--out)' : 'var(--in)'}>{(item.title[0] || '?').toUpperCase()}</Avatar>}
-      title={item.title}
-      onOpen={() => setViewing(item)}
-      meta={
-        <>
-          {item.data.category && <span className="kit-when">{item.data.category}</span>}
-          <span className="mono">{fmt(item.data.amount)}/mo</span>
-          {item.data.match && <span>Follows your bank</span>}
-        </>
-      }
-      actions={
-        <span className="pay-card-right">
-          <span className="pay-card-amt mono" style={{ color: status.color }}>{fmt(pending)}</span>
-          <Pill tone={tone(status.key)}>{status.label}</Pill>
-        </span>
-      }
-    />
-  );
-  const section = (label, rs) => rs.length > 0 && <Section key={label} label={label} count={rs.length}><Cards>{rs.map(card)}</Cards></Section>;
-
+  // What's open first (the most on top), then paid, then paused.
+  const rank = (x) => (x.item.data.active === false ? 2 : x.pending > 0.01 ? 0 : 1);
+  const today = new Date().toISOString();
   return (
-    <div className="page kit-page">
-      <div className="page-head">
-        <h1 className="page-title serif">Payments</h1>
+    <div className="page pay-page">
+      <div className="page-head"><h1 className="page-title serif">Payments</h1></div>
+      <div className="pay-cols">
+        {SIDES.map((side) => {
+          const rows = items.filter((i) => i.data.kind === side.kind).map((item) => ({ item, pending: pendingAmount(item.data, paymentsFor(repo, item.id)) }))
+            .sort((x, y) => rank(x) - rank(y) || y.pending - x.pending || x.item.title.localeCompare(y.item.title));
+          const total = rows.reduce((n, x) => n + (x.item.data.active === false ? 0 : Math.max(x.pending, 0)), 0);
+          return (
+            <Card key={side.kind} className="pay-card">
+              <h2 className="pay-h2">{side.title} <button type="button" onClick={() => setAdding(side.kind)}><Plus size={14} /> Add</button></h2>
+              <p className="pay-total">{fmt(total)} <small>{side.total}</small></p>
+              {rows.length === 0 ? <p className="pay-empty">{side.empty}</p> : rows.map(({ item, pending }) => {
+                const st = standing(item, pending);
+                return (
+                  <button key={item.id} type="button" className="pay-row" onClick={() => nav(`/payments?open=${item.id}`, { state: { fromList: true } })}>
+                    <span className="pay-tx-main">
+                      <span className="pay-row-name">{item.title}</span>
+                      <span className="pay-tx-for">{[item.data.category, `${plain(item.data.amount)} a month`].filter(Boolean).join(' · ')}</span>
+                      <span className="pay-tx-for">{[item.data.active !== false && item.dueAt > today && `Next due ${fmtDate(item.dueAt)}`, item.data.match && 'follows your bank'].filter(Boolean).join(' · ')}</span>
+                    </span>
+                    <span className={`pay-row-now is-${st.tone}`}>{st.amount && <strong>{st.amount}</strong>}<small>{st.label}</small></span>
+                    <ChevronRight size={16} className="pay-tx-chev" />
+                  </button>
+                );
+              })}
+            </Card>
+          );
+        })}
       </div>
-
-      {[...receive, ...pay].some((r) => !r.item.data.match) && (
-        <p className="settings-note"><Link to="/finance?tab=owed">Connect them to your bank transactions in Finance</Link> and they log themselves.</p>
-      )}
-
-      <Tiles tiles={tiles} value={tab} onChange={(id) => id && setTab(id)} cols={2} label="Direction" />
-
-      {rows.length === 0 ? (
-        <Card>
-          <EmptyState icon={HandCoins}
-            title={tab === 'pay' ? 'Nothing you pay yet' : 'Nothing you receive yet'}
-            body="Type a name below — rent, a loan, a subscription — and set the monthly amount." />
-        </Card>
-      ) : (
-        <>
-          {section(tab === 'pay' ? 'To pay' : 'To collect', owing)}
-          {section('Settled', settled)}
-          {section('Paused', paused)}
-        </>
-      )}
-
-      <AddBar value={draft} onChange={setDraft} onSubmit={() => setEditing(null)}
-        placeholder={tab === 'pay' ? 'Add something you pay' : 'Add something you receive'}
-        onMore={() => setEditing(null)} moreIcon={SlidersHorizontal} moreLabel="Add with details"
-        accent={tab === 'pay' ? 'var(--out)' : 'var(--in)'} />
-
-      {editing !== undefined && (
-        <ItemSheet existing={editing || undefined} initialKind={tab} initialName={editing ? undefined : draft.trim()}
-          onClose={() => { setEditing(undefined); if (editing === null) setDraft(''); }} />
-      )}
-      {viewing && <PaymentHistoryView item={viewing} onClose={() => setViewing(null)} />}
+      {adding && <ItemSheet initialKind={adding} onClose={() => setAdding('')} />}
     </div>
   );
 }
@@ -704,7 +650,7 @@ export default {
   search: ({ repo }, q) =>
     repo.query({ type: ITEM_TYPE })
       .filter((i) => i.title.toLowerCase().includes(q) || (i.data.category || '').toLowerCase().includes(q))
-      .map((i) => ({ id: i.id, title: i.title, sub: i.data.kind === 'pay' ? 'You pay' : 'You receive', to: '/payments' })),
+      .map((i) => ({ id: i.id, title: i.title, sub: i.data.kind === 'pay' ? 'You pay' : 'You receive', to: `/payments?open=${i.id}` })),
   quickActions: [{ id: 'new-payment', label: 'New payment', icon: HandCoins, to: '/payments' }],
   raiseEvents: ({ repo }) => {
     const now = new Date().toISOString();

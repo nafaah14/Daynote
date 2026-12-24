@@ -1,8 +1,3 @@
-/* ---- payments: own-tab totals, list rows ---- */
-.pay-stat { padding: var(--sp-4); text-align: center; margin-bottom: var(--sp-3); }
-.pay-stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 6px; }
-.pay-stat-amt { font-size: 28px; font-weight: 700; font-family: var(--mono); font-variant-numeric: tabular-nums; }
-
 .pay-item-sub { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 
 /* ---- full-screen history / detail view ---- */
@@ -30,45 +25,6 @@
   flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
   padding: var(--sp-4) var(--sp-4) 110px;
 }
-
-/* ---- inline ledger summary header (PaymentHistoryView) ---- */
-.pay-ledger-summary { border: 1px solid var(--rule); border-radius: var(--r); padding: var(--sp-3); margin-bottom: var(--sp-3); }
-.pay-ledger-summary-row { display: flex; justify-content: space-between; padding: 5px 0; font-size: 13.5px; }
-.pay-ledger-summary-total { border-top: 1.5px solid var(--ink); margin-top: 4px; padding-top: 8px; font-weight: 600; font-size: 15px; }
-
-/* ---- pending-by-month breakdown ---- */
-.pay-aging-row {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 12.5px;
-}
-.pay-aging-row:last-child { border-bottom: none; }
-.pay-aging-month { font-weight: 500; }
-.pay-aging-amt { font-family: var(--mono); color: var(--out); font-variant-numeric: tabular-nums; }
-.pay-aging-credit { color: var(--gold); }
-
-/* ---- payment history rows ---- */
-.pay-hist-row {
-  display: flex; justify-content: space-between; align-items: center; gap: 10px;
-  padding: 11px 0; border-bottom: 1px solid var(--rule); cursor: pointer;
-  background: none; border-left: none; border-right: none; border-top: none;
-  width: 100%; text-align: left; font: inherit; color: inherit;
-}
-.pay-hist-row:last-child { border-bottom: none; }
-.pay-hist-row:hover { background: var(--hover-weak); }
-.pay-hist-left { min-width: 0; }
-.pay-hist-date { font-size: 13.5px; font-weight: 500; }
-.pay-hist-note {
-  font-size: 12px; color: var(--muted); font-style: italic; margin-top: 1px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.pay-hist-right { display: flex; align-items: center; gap: 4px; flex: none; }
-.pay-hist-amt { font-family: var(--mono); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
-
-/* charge rows in the merged ledger feed are computed, not stored — no tap
-   target, and muted so the actionable payment rows stand out against them */
-.pay-ledger-row-charge { cursor: default; color: var(--muted); }
-.pay-ledger-row-charge:hover { background: none; }
-.pay-ledger-bal { font-size: 11.5px; color: var(--muted); min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* ---- payment allocation rows ---- */
 .pay-alloc-row { padding: var(--sp-3) 0; border-bottom: 1px solid var(--rule); }
@@ -137,38 +93,73 @@
   @page { margin: 16mm; }
 }
 
-/* ---- ledger: Months and Payments lists (v1.1) ----
-   One line per month (what was due, and a status pill), one line per payment (date, what
-   it was for, amount). Replaced a single mixed feed with a running balance on every row. */
-.pay-list { padding: 0 var(--sp-4); }
+/* ---- the screen and one payment (v1.47) ----
+   One column on a phone; on a computer the two sides (or months and payments) stand side by side. */
+.page.pay-page { padding-bottom: 110px; }
+@media (min-width: 1000px) {
+  .page.pay-page { max-width: 1080px; padding-bottom: var(--sp-6); }
+  /* The report stays clear of the sidebar, like the page. */
+  .pay-report-scrim { left: 252px; }
+}
+.pay-cols { display: grid; gap: var(--sp-3); align-items: start; margin-top: var(--sp-3); }
+@media (min-width: 900px) { .pay-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.pay-card { padding: var(--sp-4); min-width: 0; }
+.pay-h2 { display: flex; align-items: center; justify-content: space-between; margin: 0; font-size: 15px; font-weight: 650; }
+.pay-h2 span { font-size: 13px; font-weight: 500; color: var(--muted); }
+.pay-h2 button { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--accent-loans); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pay-total { margin: 2px 0 var(--sp-2); font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pay-total small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.pay-empty { margin: var(--sp-2) 0 0; font-size: 13.5px; color: var(--muted); }
 
-.pay-month {
-  display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px;
-  padding: 11px 0;
+.pay-row, .pay-tx {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 11px 0;
+  border: 0; border-top: 1px solid var(--rule); background: none; cursor: pointer; font: inherit; color: inherit; text-align: left;
 }
-.pay-month-name { font-size: 14px; font-weight: 500; }
-.pay-month-due { font-size: 13px; color: var(--muted); }
-.pay-pill {
-  min-width: 64px; text-align: center;
-  padding: 3px 9px; border-radius: 999px;
-  font-size: 11.5px; font-weight: 600; white-space: nowrap;
-}
-.pay-pill.is-in { color: var(--in); background: var(--in-soft); }
-.pay-pill.is-gold { color: var(--gold); background: var(--gold-soft); }
-.pay-pill.is-out { color: var(--out); background: var(--out-soft); }
-
-.pay-tx {
-  width: 100%; display: flex; align-items: center; gap: 10px;
-  padding: 11px 0; border: none; background: none; cursor: pointer;
-  font: inherit; color: inherit; text-align: left;
-}
-.pay-tx:hover { background: var(--hover-weak); }
+.pay-row:hover, .pay-tx:hover { background: var(--hover-weak); }
 .pay-tx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pay-row-name { font-size: 15px; font-weight: 550; overflow-wrap: anywhere; }
 .pay-tx-date { font-size: 14px; font-weight: 500; }
-.pay-tx-for { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-tx-for { font-size: 12.5px; color: var(--muted); }
+.pay-tx-for:empty { display: none; }
 .pay-tx-amt { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pay-tx-chev { flex: none; color: var(--muted); }
+.pay-row-now { flex: none; display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.pay-row-now strong { font-size: 15px; font-weight: 650; }
+.pay-row-now small { font-size: 12px; font-weight: 600; }
+.pay-page .is-in { --pay-tone: var(--in); }
+.pay-page .is-gold { --pay-tone: var(--gold); }
+.pay-page .is-out { --pay-tone: var(--out); }
+.pay-page .is-muted { --pay-tone: var(--muted); }
+.pay-row-now { color: var(--pay-tone); }
 
-/* ---- payment cards on the list (v1.2, core/ui/kit) ---- */
-.pay-card-right { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; padding: 8px 8px 8px 0; }
-.pay-card-amt { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pay-back { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-top: var(--sp-2); padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.pay-back:hover { color: var(--ink); }
+.pay-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); }
+.pay-head-text { min-width: 0; }
+.pay-head .page-sub { max-width: none; }
+.pay-head-acts { display: flex; gap: var(--sp-2); }
+@media (max-width: 639px) { .pay-head-acts { width: 100%; } .pay-head-acts .btn { flex: 1 1 auto; justify-content: center; padding-left: 8px; padding-right: 8px; } }
+.pay-sums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+.pay-sums span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pay-sums small { font-size: 12.5px; color: var(--muted); }
+.pay-sums strong { font-size: clamp(15px, 4.4vw, 21px); font-weight: 650; font-variant-numeric: tabular-nums; }
+.pay-sums > :last-child strong { color: var(--pay-tone); }
+.pay-bank { display: flex; align-items: center; gap: 8px; margin: var(--sp-3) 0 0; padding-top: var(--sp-3); border-top: 1px solid var(--rule); font-size: 13px; color: var(--muted); }
+.pay-bank span { flex: 1; min-width: 0; }
+.pay-bank svg { flex: none; }
+.pay-bank a { flex: none; color: var(--accent-loans); font-weight: 600; text-decoration: none; }
+.pay-notes { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+
+.pay-year { margin-top: var(--sp-3); }
+.pay-year h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.pay-months { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+@media (min-width: 480px) { .pay-months { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (min-width: 900px) and (max-width: 1199px) { .pay-months { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.pay-months li { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border: 1px solid var(--rule); border-radius: var(--r); min-width: 0; }
+.pay-months li span { font-size: 13px; font-weight: 550; }
+.pay-months li small { display: flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: var(--pay-tone); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pay-months li.is-gold, .pay-months li.is-out { border-color: color-mix(in srgb, var(--pay-tone) 55%, var(--rule)); background: color-mix(in srgb, var(--pay-tone) 9%, transparent); }
+.pay-year-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pay-year-head span { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pay-year-head svg { transition: transform .15s ease; }
+.pay-year-head svg.is-folded { transform: rotate(-90deg); }

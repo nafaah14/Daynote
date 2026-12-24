@@ -35,7 +35,7 @@ Run `npm test` and `npm run build` before committing anything non-trivial.
 - Module screens share one look (`core/ui/kit.jsx`): count `Tiles` that filter, `Section` headings,
   `ItemCard`s (round tick or `lead` badge, title, meta, actions), `ChipFilter`, and the `AddBar` that
   floats above the bottom bar (type + Enter = quick add, its button = the full form with the text
-  passed as `initialTitle`). Reminders, Tasks, Lists, Links, Notes and Payments use it; new list
+  passed as `initialTitle`). Reminders, Tasks, Lists, Links, and Notes use it; new list
   screens should too, rather than SectionLabel + Row + Fab.
 - A module is a default-exported manifest from `src/modules/<id>/index.jsx`
   (`id, title, icon, accent, tier, routes, today, renderRef, search,
