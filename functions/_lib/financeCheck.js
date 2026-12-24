@@ -11,7 +11,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { financeFrom } from '../../src/modules/finance/load.js';
 import { positions, keyOf, addDays, daysBetween, CASH, OUTSIDE } from '../../src/modules/finance/balance.js';
-import { checkBooks, moveText } from '../../src/modules/finance/settle.js';
+import { checkBooks, moveText, isTransferWhy } from '../../src/modules/finance/settle.js';
 import { mvrOf, leftOutWhy, isOwn } from '../../src/modules/finance/money.js';
 
 const MODEL = 'claude-opus-5-5';
@@ -58,6 +58,7 @@ const SCHEMA = {
 export function digest(fin, { account, shows, note } = {}, today) {
   const ctx = fin.settings.accounts;
   const books = checkBooks(fin, today);
+  books.moves = books.moves.filter((m) => isTransferWhy(m.why));
   const pos = positions(ctx, fin.txns, fin.settings, null, today);
   const name = (k) => ctx.byKey.get(k)?.name || k || 'unknown';
   const row = (t) => {

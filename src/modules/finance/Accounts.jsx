@@ -11,7 +11,7 @@ import {
   moves as movesFor, saveAccount, addAccount, correctBalance, markBalanceChecked, addMissing, addMove, answerName,
 } from './store';
 import { AskClaude } from './Pinned';
-import { TxnSheet } from './Transactions';
+import { TxnSheet } from './Txn';
 
 const KIND_ICON = { bank: Landmark, savings: PiggyBank, card: CreditCard, cash: Wallet };
 const BANKS = ['MIB', 'BML'];

@@ -7,7 +7,7 @@ import { nowParts } from './balance';
 import { accountName } from './report';
 import { KINDS, startLines, tripSummary, lineOf, isSpend, isPast, mainTrip } from './tripmath';
 import { TRIP } from './store';
-import { TxnSheet } from './Transactions';
+import { TxnSheet } from './Txn';
 
 const year = (iso) => (iso.slice(0, 4) !== nowParts().date.slice(0, 4) ? ` ${iso.slice(0, 4)}` : '');
 export const tripDates = ({ from, to }) => (!from ? 'No dates yet' : !to || to === from ? `${shortDay(from)}${year(from)}` : `${shortDay(from)} to ${shortDay(to)}${year(to)}`);

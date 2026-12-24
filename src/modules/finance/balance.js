@@ -153,6 +153,19 @@ export const isOtherSide = (a, b) => a.dir !== b.dir && a.mvr != null && b.mvr !
   // A card's statement can post a payment days after the bank took it.
   && Math.abs(daysBetween(a.date, b.date)) <= (a.billed != null || b.billed != null ? PENDING_DAYS : MOVE_DAYS);
 
+/** The pairs you tied yourself (`moveWith` on both sides, ties.js): id → the other one. */
+export function tiedPairs(txns) {
+  const waiting = new Map(txns.filter((t) => t.data.moveWith).map((t) => [t.id, t]));
+  const pairs = new Map();
+  waiting.forEach((t) => {
+    const o = waiting.get(t.data.moveWith);
+    if (o && o.data.moveWith === t.id && o.data.dir !== t.data.dir) pairs.set(t.id, o);
+  });
+  return pairs;
+}
+/** You said these two aren't one move. */
+export const keptApart = (a, b) => (a.data.apart || []).includes(b.id) || (b.data.apart || []).includes(a.id);
+
 /**
  * Money moved between your accounts, newest first: { t, from, to, amount, date, both }. The two
  * sides are one move when both were seen; else the other end is the account you picked, or null
@@ -161,14 +174,15 @@ export const isOtherSide = (a, b) => a.dir !== b.dir && a.mvr != null && b.mvr !
 export function movesOf(ctx, txns) {
   const own = txns.filter((t) => isOwn(t.data));
   const ins = own.filter((t) => t.data.dir === 'in');
-  const used = new Set();
+  const tied = tiedPairs(own);
+  const used = new Set(tied.keys());
   const moves = [];
   const find = (o) => {
     const key = keyOf(o.data, ctx);
     const want = otherOf(o.data, ctx);
     return ins
       .filter((i) => {
-        if (used.has(i.id) || !isOtherSide(o.data, i.data)) return false;
+        if (used.has(i.id) || keptApart(o, i) || !isOtherSide(o.data, i.data)) return false;
         const k = keyOf(i.data, ctx);
         const back = otherOf(i.data, ctx);
         return k !== key && (!want || k === want) && (!back || back === key);
@@ -177,9 +191,9 @@ export function movesOf(ctx, txns) {
   };
   // Sides carrying one transfer number are the same move: paired before any goes by its amount.
   const byRef = new Map();
-  own.filter((t) => t.data.dir === 'out').forEach((o) => {
+  own.filter((t) => t.data.dir === 'out' && !tied.has(t.id)).forEach((o) => {
     const ref = transferRef(o.data);
-    const i = ref && ins.find((x) => !used.has(x.id) && transferRef(x.data) === ref && keyOf(x.data, ctx) !== keyOf(o.data, ctx) && isOtherSide(o.data, x.data));
+    const i = ref && ins.find((x) => !used.has(x.id) && !keptApart(o, x) && transferRef(x.data) === ref && keyOf(x.data, ctx) !== keyOf(o.data, ctx) && isOtherSide(o.data, x.data));
     if (!i) return;
     used.add(i.id);
     byRef.set(o.id, i);
@@ -188,11 +202,11 @@ export function movesOf(ctx, txns) {
     // The ones whose other end is known pick their other side first.
     .sort((a, b) => (otherOf(b.data, ctx) ? 1 : 0) - (otherOf(a.data, ctx) ? 1 : 0))
     .forEach((o) => {
-      const i = byRef.get(o.id) || find(o);
+      const i = tied.get(o.id) || byRef.get(o.id) || find(o);
       if (i) used.add(i.id);
       moves.push({
         t: o, tin: i || null, from: keyOf(o.data, ctx), to: i ? keyOf(i.data, ctx) : otherOf(o.data, ctx),
-        amount: o.data.mvr ?? 0, date: o.data.date, both: !!i,
+        amount: o.data.mvr ?? 0, date: o.data.date, both: !!i, tied: tied.has(o.id),
       });
     });
   ins.filter((t) => !used.has(t.id)).forEach((i) => {

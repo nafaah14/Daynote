@@ -7,6 +7,7 @@ import { DEFAULT_RATES, learnedRates, withPairs } from './money';
 import { applySplits } from './split';
 import { applyCategories } from './categories';
 import { buildAccounts } from './balance';
+import { refsOf } from './ties';
 
 export const TXN = 'finance.txn';
 export const SUB = 'finance.sub';
@@ -71,7 +72,9 @@ export function financeFrom(all) {
     const deletedByKey = keyIndex(deleted, (r) => r.id);
     const imports = query({ type: IMPORT }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const learnedNames = ownTransfers(txns, settings).learned;
-    return { txns, subs, trips, goals, widgetRec, accountRecs, ruleRecs, rules: rulesFrom(ruleRecs), settingsRec, settings, deleted, deletedByKey, imports, learnedNames };
+    // Each transaction's short number (ties.js).
+    const refs = refsOf([...txns, ...deleted]);
+    return { txns, refs, subs, trips, goals, widgetRec, accountRecs, ruleRecs, rules: rulesFrom(ruleRecs), settingsRec, settings, deleted, deletedByKey, imports, learnedNames };
 }
 
 /** A plan's records, ready to write; `draft(type, fields)` makes a new one (schema.js). */

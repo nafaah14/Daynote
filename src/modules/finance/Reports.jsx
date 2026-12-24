@@ -7,7 +7,7 @@ import { nowParts } from './balance';
 import { METHODS } from './quick';
 import { saveSettings } from './store';
 import { EMPTY, WHENS, GROUPS_BY, select, group, totals, chart, rangeOf, exportRows, accountName } from './report';
-import { TxnSheet } from './Transactions';
+import { TxnSheet } from './Txn';
 import { members } from './tripmath';
 import { CatBadge, Amount } from './ui';
 

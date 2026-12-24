@@ -5,18 +5,16 @@
  */
 import { useMemo, useState } from 'react';
 import { ArrowLeftRight, CheckCircle2, AlertTriangle, Sparkles, X } from 'lucide-react';
-import { Card, Sheet, Button, Field, Select, Textarea } from '../../core/ui/components';
+import { Card, Sheet, Button, Field, Textarea } from '../../core/ui/components';
 import { api } from '../../core/db/cloud';
 import { unsettled, moveText, checkBooks } from './settle';
-import { keyOf, OUTSIDE, signed } from './balance';
+import { signed } from './balance';
 import { fmt, shortDay } from './money';
 import { setOther, notMine, settleMove, setUnpinned, removeTxn, addMissing, correctBalance } from './store';
-import { TxnSheet } from './Transactions';
+import { TxnSheet } from './Txn';
+import { SettleActs, namer } from './SettleActs';
 
 const SHOWN = 3;
-const NOT_MINE = 'not-mine';
-
-const namer = (fin) => (k) => (k === OUTSIDE ? 'an account that isn’t here' : fin.settings.accounts.byKey.get(k)?.name || k || 'an unknown account');
 
 export function Unsettled({ fin }) {
   const found = useMemo(() => unsettled(fin), [fin]);
@@ -25,14 +23,13 @@ export function Unsettled({ fin }) {
   const closed = found.filter((m) => m.t.data.unpinned);
   const reopen = closed.length > 0 && (
     <button type="button" className="fin-link fin-more" onClick={() => setUnpinned(fin, closed.map((m) => m.t), false)}>
-      {closed.length === 1 ? '1 closed transfer isn’t settled' : `${closed.length} closed transfers aren’t settled`} · Show
+      {closed.length === 1 ? '1 you closed isn’t settled' : `${closed.length} you closed aren’t settled`} · Show
     </button>
   );
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState(null);
   const [asking, setAsking] = useState(false);
   const name = namer(fin);
-  const accounts = fin.settings.accounts.list.filter((a) => !a.closed);
   if (!list.length) {
     return (
       <>
@@ -42,31 +39,20 @@ export function Unsettled({ fin }) {
     );
   }
 
-  const pick = (m, v) => {
-    if (v === NOT_MINE) notMine(fin, m.t);
-    else if (v) setOther(fin, m.t, v);
-  };
   return (
     <Card className="fin-card fin-settle">
-      <h2 className="fin-card-title"><ArrowLeftRight size={15} /> {list.length === 1 ? 'A transfer isn’t settled' : `${list.length} transfers aren’t settled`}
+      <h2 className="fin-card-title"><ArrowLeftRight size={15} /> {list.length === 1 ? 'One needs you' : `${list.length} need you`}
         <button type="button" className="fin-link" onClick={() => setAsking(true)}>Ask Claude</button>
       </h2>
-      <p className="fin-help">Money between your accounts has to show on both. These stay here until they do.</p>
+      <p className="fin-help">Money between your accounts has to show on both, and what’s tied together has to add up. These stay here until settled.</p>
       <ul>
         {(all ? list : list.slice(0, SHOWN)).map((m) => (
           <li key={`${m.id}${m.why}`}>
             <button type="button" className="fin-settle-what" onClick={() => setOpen(m.id)}>
-              {moveText(m, name)}<small>{shortDay(m.date)} {m.date.slice(0, 4)} · {m.t.title}</small>
+              {moveText(m, name)}<small>{shortDay(m.date)} {m.date.slice(0, 4)} · {m.t.title} · #{fin.refs.get(m.id)}</small>
             </button>
             <span className="fin-settle-acts">
-              {m.why === 'missing' && <Button size="sm" variant="outline" onClick={() => settleMove(fin, m.t)}>It’s right</Button>}
-              <Select value="" aria-label={moveText(m, name)} onChange={(e) => pick(m, e.target.value)}>
-                <option value="">{m.why === 'missing' ? 'Change…' : m.why === 'card' ? 'Pick the card…' : 'Pick the account…'}</option>
-                {accounts.filter((a) => a.key !== keyOf(m.t.data, fin.settings.accounts) && (m.why !== 'card' || a.kind === 'card'))
-                  .map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
-                <option value={OUTSIDE}>My account that isn’t here</option>
-                <option value={NOT_MINE}>Not my account: someone else</option>
-              </Select>
+              <SettleActs fin={fin} m={m} label={moveText(m, name)} />
               <button type="button" className="icon-btn fin-settle-close" title="Close here" aria-label={`Close: ${moveText(m, name)}`}
                 onClick={() => setUnpinned(fin, [m.t], true)}><X size={16} /></button>
             </span>
@@ -92,7 +78,7 @@ export function BooksCheck({ fin }) {
         <>
           <h2 className="fin-card-title"><AlertTriangle size={15} /> To sort out</h2>
           <ul className="fin-settle-found">
-            {c.moves.length > 0 && <li>{c.moves.length} transfer{c.moves.length === 1 ? '' : 's'} between accounts not settled (pinned on Finance).</li>}
+            {c.moves.length > 0 && <li>{c.moves.length} not settled (pinned on Finance).</li>}
             {c.gaps.map((g) => (
               <li key={`${g.account}${g.after}${g.before}`}>{name(g.account)}: {g.amount < 0 ? `MVR ${fmt(-g.amount)} went out` : `MVR ${fmt(g.amount)} came in`} between {shortDay(g.after)} and {shortDay(g.before)} that no row shows.</li>
             ))}

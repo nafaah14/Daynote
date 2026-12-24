@@ -1,6 +1,6 @@
 import { amountKey, autoCategory, words, merchantKey, placeName } from './categories';
 import { rateFor, scopeOf } from './money';
-import { NO_ACCOUNTS, buildAccounts, keyOf, otherOf, isCardPayment, isCardReceipt, isOtherSide, transferRef } from './balance';
+import { NO_ACCOUNTS, buildAccounts, keyOf, otherOf, isCardPayment, isCardReceipt, isOtherSide, transferRef, tiedPairs, keptApart } from './balance';
 import { CARD_CENT } from './parse';
 
 /**
@@ -131,6 +131,8 @@ function mergeInto(d, r) {
     });
   }
   if (r.billed != null) Object.assign(next, { billed: r.billed, stTo: r.stTo });
+  // You had turned it round, and the bank's statement says the same as you.
+  if (r.source === 'statement' && d.readDir) Object.assign(next, { readDir: null, turnedAt: null, turnOk: false });
   return next;
 }
 
@@ -168,7 +170,7 @@ export function sameName(a, b) {
  * day alone isn't enough — paying 200 to one friend and getting 200 from another isn't a move.
  */
 function isPair(o, i) {
-  if (o.data.account === i.data.account || Math.abs(o.data.mvr - i.data.mvr) > 0.01) return false;
+  if (keptApart(o, i) || o.data.account === i.data.account || Math.abs(o.data.mvr - i.data.mvr) > 0.01) return false;
   const gap = days(o.data.date, i.data.date);
   const a = minutes(o.data.time);
   const b = minutes(i.data.time);
@@ -192,12 +194,20 @@ export function ownTransfers(items, settings = {}) {
   const own = new Map();
   const transfers = items.filter((t) => t.data.kind === 'transfer');
   const outs = transfers.filter((t) => t.data.dir === 'out');
-  const used = new Set();
+  // The ones you tied yourself (ties.js) come first, and are never matched with anything else.
+  const tied = tiedPairs(items);
+  const used = new Set(tied.keys());
   const learned = new Set();
   const never = (settings.notOwn || []);
   const isNever = (p) => never.some((n) => normName(n) === normName(p) || sameName(n, p));
   const mine = (p) => p && !isNever(p) && (settings.ownNames || []).some((n) => sameName(n, p));
-  transfers.filter((t) => t.data.dir === 'in').forEach((tin) => {
+  tied.forEach((o, id) => own.set(id, 'tied'));
+  tied.forEach((o) => {
+    const t = tied.get(o.id);
+    const names = [o.data.party, t.data.party];
+    if (!names.some((p) => !p || isNever(p)) && (sameName(...names) || names.some(mine))) names.forEach((p) => learned.add(p));
+  });
+  transfers.filter((t) => t.data.dir === 'in' && !tied.has(t.id)).forEach((tin) => {
     const pair = outs.find((o) => !used.has(o.id) && isPair(o, tin));
     if (!pair) return;
     const names = [pair.data.party, tin.data.party];
@@ -222,23 +232,23 @@ export function ownTransfers(items, settings = {}) {
     if (!own.has(t.id) && d.own == null && (isCardReceipt(d) || (isCardPayment(d) && otherOf(d, ctx)))) own.set(t.id, 'card');
   });
   // One transfer number on two of your accounts: proven, whatever the names or days.
-  const taken = new Set();
+  const taken = new Set(tied.keys());
   const byRef = new Map();
   items.forEach((t) => {
     const ref = transferRef(t.data);
-    if (ref && keyOf(t.data, ctx)) byRef.set(ref, [...(byRef.get(ref) || []), t]);
+    if (ref && !taken.has(t.id) && keyOf(t.data, ctx)) byRef.set(ref, [...(byRef.get(ref) || []), t]);
   });
   byRef.forEach((list) => {
     const out = list.find((t) => t.data.dir === 'out');
     const tin = out && list.find((t) => t.data.dir === 'in' && keyOf(t.data, ctx) !== keyOf(out.data, ctx));
-    if (!tin || [out, tin].some((t) => t.data.own === false)) return;
+    if (!tin || keptApart(out, tin) || [out, tin].some((t) => t.data.own === false)) return;
     [out, tin].forEach((t) => { if (!own.has(t.id)) own.set(t.id, 'move'); taken.add(t.id); });
   });
   items.forEach((t) => {
     if (taken.has(t.id)) return;
     const other = (own.has(t.id) || t.data.own) && t.data.own !== false ? otherOf(t.data, ctx) : null;
     if (!other) return;
-    const side = items.find((x) => !taken.has(x.id) && x.id !== t.id && keyOf(x.data, ctx) === other && isOtherSide(t.data, x.data));
+    const side = items.find((x) => !taken.has(x.id) && x.id !== t.id && !keptApart(t, x) && keyOf(x.data, ctx) === other && isOtherSide(t.data, x.data));
     if (!side) return;
     taken.add(side.id);
     if (!own.has(side.id)) own.set(side.id, 'move');
@@ -260,7 +270,7 @@ export function ownTransfers(items, settings = {}) {
 function otherSides(items, own, ctx, stranger, proven) {
   const mine = (t) => t.data.own !== false && (own.has(t.id) || t.data.own === true);
   const taken = new Set(proven);
-  const opposite = (t, x) => !taken.has(x.id) && isOtherSide(t.data, x.data) && x.data.kind === 'transfer'
+  const opposite = (t, x) => !taken.has(x.id) && !keptApart(t, x) && isOtherSide(t.data, x.data) && x.data.kind === 'transfer'
     && x.data.mvr != null && Math.abs(x.data.mvr - t.data.mvr) <= 0.01 && Math.abs(days(x.data.date, t.data.date)) <= 1
     && keyOf(x.data, ctx) && keyOf(x.data, ctx) !== keyOf(t.data, ctx);
   const closest = (t, list) => list.filter((x) => opposite(t, x)).sort((a, b) => Math.abs(days(a.data.date, t.data.date)) - Math.abs(days(b.data.date, t.data.date))

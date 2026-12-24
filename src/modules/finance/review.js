@@ -18,6 +18,7 @@ export const OWN_WHY = {
   learned: 'Your name, as seen on a transfer between your accounts',
   card: 'Paying your credit card',
   move: 'The other side of a move between your accounts',
+  tied: 'You tied it to its other side',
 };
 
 export function toCheck(fin) {

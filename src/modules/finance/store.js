@@ -1,4 +1,5 @@
 import { linkSplit } from './split';
+import { tieMove, untieMove, release, keepOne, dropGone, turnRound } from './ties';
 import { useMemo } from 'react';
 import { useRepo } from '../../core/db/repo';
 import { planImport, ruleKeyOf } from './match';
@@ -262,18 +263,37 @@ export async function addMove(fin, { from, to, amount, date }) {
   await refresh(fin, { txns: [rec, ...fin.txns] });
 }
 
+/** Write changed transactions, then work own transfers and categories out again with them. */
+export async function writeAnd(fin, changed, overrides = {}) {
+  const now = new Date().toISOString();
+  const byId = new Map(changed.map((t) => [t.id, { ...t, updatedAt: now }]));
+  await fin.repo.bulkWrite([...byId.values()]);
+  await refresh(fin, { ...overrides, txns: fin.txns.map((t) => byId.get(t.id) || t) });
+}
+/** `changed` with this patch on `t` too. */
+const patched = (changed, t, patch) => [...changed.filter((x) => x.id !== t.id), { ...t, data: { ...t.data, ...patch } }];
+
+/** Ties between transactions (ties.js): the two sides of a move, tied or not by you. */
+export const saveTie = (fin, a, b) => writeAnd(fin, tieMove(fin, a.id, b.id));
+export const saveUntie = (fin, a, b) => writeAnd(fin, untieMove(fin, a.id, b.id));
+export const saveKeepOne = (fin, t, keep) => writeAnd(fin, keepOne(fin.txns, t.id, keep));
+export const clearGone = (fin, t) => writeAnd(fin, dropGone(fin.txns, t.id));
+
+/** The other way round than it was read, or back. */
+export function saveTurn(fin, t) {
+  const cat = autoCategory({ ...t.data, dir: t.data.dir === 'in' ? 'out' : 'in', title: t.title }, fin.rules);
+  return writeAnd(fin, turnRound(fin.txns, t.id, { cat, at: new Date().toISOString() }));
+}
+export const turnRight = (fin, t) => fin.repo.update(t.id, { data: { ...t.data, turnOk: true } });
+
 /** The account at the other end of a move (null = not known). */
 export async function setOther(fin, t, other) {
-  const data = { ...t.data, own: true, other };
-  await fin.repo.bulkWrite([{ ...t, data, updatedAt: new Date().toISOString() }]);
-  await refresh(fin, { txns: fin.txns.map((x) => (x.id === t.id ? { ...x, data } : x)) });
+  await writeAnd(fin, patched(release(fin.txns, t.id), t, { own: true, other, moveWith: null, settled: false }));
 }
 
 /** A move that turned out to be a payment to or from someone else: spending or money in again. */
 export async function notMine(fin, t) {
-  const data = { ...t.data, own: false, other: null, checked: true };
-  await fin.repo.bulkWrite([{ ...t, data, updatedAt: new Date().toISOString() }]);
-  await refresh(fin, { txns: fin.txns.map((x) => (x.id === t.id ? { ...x, data } : x)) });
+  await writeAnd(fin, patched(release(fin.txns, t.id), t, { own: false, other: null, moveWith: null, checked: true }));
 }
 
 /** Right as it is, though the other account's statement doesn't show it. */

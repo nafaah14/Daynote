@@ -7,7 +7,7 @@ import { markChecked, joinPlaces, keepApart } from './store';
 import { catOf, mvrOf, shortDay } from './money';
 import { CAT } from './categories';
 import { CatBadge, Amount } from './ui';
-import { TxnSheet } from './Transactions';
+import { TxnSheet } from './Txn';
 
 const SHOW = 25;
 

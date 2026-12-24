@@ -1,20 +1,20 @@
 import { useMemo, useState } from 'react';
-import { Search, ReceiptText, X, RotateCcw, Trash2, Pencil, Users, Eye, EyeOff } from 'lucide-react';
-import { Card, EmptyState, Sheet, Button, Field, Input, Select, Toggle, OptionRow } from '../../core/ui/components';
+import { Search, ReceiptText, X, RotateCcw, Pencil, Users, Eye, EyeOff, Link2 } from 'lucide-react';
+import { Card, EmptyState, Button, Input, Select } from '../../core/ui/components';
 import { Section, Cards, ItemCard } from '../../core/ui/kit';
-import { Picker } from '../../core/ui/picker';
-import { CAT, PICKABLE, pickableFor, GROUPS, groupOf, autoCategory, displayName, words, merchantKey, resolveCat } from './categories';
+import { CAT, PICKABLE, GROUPS, groupOf, words, merchantKey } from './categories';
 import {
-  catOf, isOwn, mvrOf, countedOf, inPeriod, isYear, fmt, scopeOf, scopeLabel, rateFor, counts, isPassed, leftOutWhy,
+  catOf, isOwn, mvrOf, countedOf, inPeriod, isYear, fmt, counts, leftOutWhy,
 } from './money';
-import { setRule, refresh, restore, saveSettings, setPassOk, ensureCash } from './store';
-import { CASH, OUTSIDE, isWithdrawal, keyOf, otherOf, nowParts } from './balance';
+import { restore } from './store';
+import { nowParts } from './balance';
 import { CatBadge, Amount } from './ui';
 import { dayLabel, shortDay } from './money';
-import { OWN_WHY } from './review';
 import { PlaceSheet } from './Edit';
 import SplitSheet from './SplitSheet';
-import { paysForOf } from './split';
+import { byRef } from './ties';
+import { unsettled } from './settle';
+import { TxnSheet, listText } from './Txn';
 
 /**
  * The month's (or year's) transactions, newest first, a section per day with the day's spending.
@@ -43,11 +43,8 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
   };
   const deleted = useMemo(() => fin.deleted.filter((t) => inPeriod(t.data?.date, month)), [fin, month]);
 
-  // The other half of each amount that came in and went straight out (they cancel out).
-  const pairs = useMemo(() => {
-    const byId = new Map(fin.txns.map((t) => [t.id, t]));
-    return new Map(fin.txns.filter((t) => isPassed(t.data)).map((t) => [t.id, byId.get(t.data.passWith)]).filter(([, o]) => o));
-  }, [fin]);
+  // Ones waiting for you to settle something (settle.js), marked in the list.
+  const waiting = useMemo(() => new Set(unsettled(fin).flatMap((m) => [m.id, m.tin?.id])), [fin]);
   const accounts = useMemo(() => [...new Set(fin.txns.map((t) => t.data.account).filter(Boolean))].sort(), [fin]);
   // The places in the period (or the day), by name; LTD / Limited and joined places are one.
   const places = useMemo(() => {
@@ -61,6 +58,9 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     return [...by.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [fin, month, day, place]);
   const rows = useMemo(() => {
+    // A transaction's own number finds it, whatever month or filter is on.
+    const one = byRef(fin, q);
+    if (one) return [one];
     const want = words(q).trim();
     return fin.txns.filter((t) => {
       const d = t.data;
@@ -125,7 +125,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       <div className="fin-filters">
         <label className="fin-search">
           <Search size={16} />
-          <input autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setFilters({ q: e.target.value })} placeholder="Search merchant, person, note" aria-label="Search transactions" />
+          <input autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setFilters({ q: e.target.value })} placeholder="Search name, note or #number" aria-label="Search transactions" />
           {q && <button type="button" aria-label="Clear search" onClick={() => setFilters({ q: '' })}><X size={15} /></button>}
         </label>
         <Select value={cat} onChange={(e) => setFilters({ cat: e.target.value })} aria-label="Category">
@@ -190,7 +190,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       ) : groups.map((g) => {
         const cards = (
           <Cards>
-            {g.items.map((t) => <TxnCard key={t.id} t={t} fin={fin} pair={pairs.get(t.id)} showDate={view !== 'date'} onOpen={() => setOpen(t.id)} />)}
+            {g.items.map((t) => <TxnCard key={t.id} t={t} fin={fin} waiting={waiting.has(t.id)} showDate={view !== 'date'} onOpen={() => setOpen(t.id)} />)}
           </Cards>
         );
         if (!g.label) return <div key={g.key} className="fin-flat">{cards}</div>;
@@ -255,10 +255,11 @@ const VIEWS = [
   { id: 'place', label: 'Place' },
 ];
 
-function TxnCard({ t, fin, pair, onOpen, showDate }) {
+function TxnCard({ t, fin, waiting, onOpen, showDate }) {
   const d = t.data;
   const { value, est } = mvrOf(d, fin.settings);
   const why = leftOutWhy(d);
+  const text = listText(fin, t);
   const meta = [
     showDate ? shortDay(d.date) : null,
     CAT[catOf(d)]?.label,
@@ -269,240 +270,20 @@ function TxnCard({ t, fin, pair, onOpen, showDate }) {
   return (
     <ItemCard
       lead={<CatBadge id={catOf(d)} />}
-      title={t.title}
+      title={text.title}
       meta={(
         <>
-          {meta}
+          <span>{meta} · <span className="fin-no">#{fin.refs.get(t.id)}</span></span>
+          {waiting && <span className="fin-tag is-warn">needs you</span>}
+          {d.readDir && <span className="fin-tag">direction changed</span>}
           {(d.sources || []).length > 1 && <span className="fin-tag">SMS + statement</span>}
-          {why && !isOwn(d) && <span className="fin-tag">{pair ? 'not counted' : why}</span>}
+          {why && !isOwn(d) && <span className="fin-tag">{text.cancels ? 'not counted' : why}</span>}
           {!why && d.myMvr != null && <span className="fin-tag">{d.dir === 'out' ? `your share ${fmt(d.myMvr)}` : `${fmt(d.myMvr)} counts`}</span>}
-          {pair && (
-            <span className="fin-pair">
-              {pair.data.dir === 'in' ? 'came in from' : 'went on to'} {pair.title} · {shortDay(pair.data.date)}
-            </span>
-          )}
+          {text.tie && <span className="fin-pair"><Link2 size={12} /> {text.tie}</span>}
         </>
       )}
       onOpen={onOpen}
       actions={<Amount dir={d.dir} value={value} est={est} muted={!!why} />}
     />
-  );
-}
-
-/**
- * One transaction: its category (and the merchant's rule), own transfer, left out (with its other
- * half — what was paid back, or went straight on), the MVR actually charged for a foreign one
- * (which becomes that card's rate), a note. Delete keeps it under Deleted.
- */
-export function TxnSheet({ fin, id, onClose }) {
-  const t = fin.txns.find((x) => x.id === id);
-  const [cat, setCat] = useState(t ? resolveCat(t.data.cat || 'other') : 'other');
-  // What a new category applies to: this one, every payment to here, or only its payments of
-  // this amount (rent and the electricity bill both go to STELCO).
-  const [applyTo, setApplyTo] = useState('all');
-  const [own, setOwn] = useState(t ? isOwn(t.data) : false);
-  // Where a move's other end is (balance.js): the one picked, or worked out for a card payment.
-  const ctx = fin.settings.accounts;
-  const otherNow = t ? t.data.other || otherOf(t.data, ctx) || '' : '';
-  const [other, setOther] = useState(otherNow);
-  // Who it was from or to, and which way the money went: both can be read wrong.
-  const [name, setName] = useState(t && !t.data.unknown ? t.title : '');
-  const [dir, setDir] = useState(t?.data.dir);
-  // The names already in use, most used first: picking one keeps a place from being added twice.
-  const names = useMemo(() => {
-    const by = new Map();
-    fin.txns.forEach((x) => {
-      const key = !x.data.unknown && merchantKey(x.title);
-      if (!key) return;
-      const g = by.get(key) || { name: x.title, n: 0 };
-      g.n++;
-      by.set(key, g);
-    });
-    return [...by.values()].sort((a, b) => b.n - a.n).map((g) => g.name);
-  }, [fin]);
-  const [skip, setSkipOn] = useState(!!t?.data.skip);
-  const [note, setNote] = useState(t?.data.note || '');
-  const [mvr, setMvr] = useState(t?.data.mvr != null ? String(t.data.mvr) : '');
-  const [keepRate, setKeepRate] = useState(true);
-  // The amount it cancels out with (same amount the other way, close by), and whether both
-  // stay left out — or were counted (passOk keeps the other's id).
-  const partner = t && fin.txns.find((x) => x.id === (t.data.passWith || (typeof t.data.passOk === 'string' ? t.data.passOk : null)));
-  const [cancel, setCancel] = useState(() => !!t && isPassed(t.data));
-  const [busy, setBusy] = useState(false);
-  const [splitting, setSplitting] = useState(false);
-  if (!t) return null;
-  const d = t.data;
-  const { value, est } = mvrOf(d, fin.settings);
-  const flipped = dir !== d.dir;
-  const renamed = !!name.trim() && (d.unknown || name.trim() !== t.title);
-  const catChanged = cat !== resolveCat(d.cat || 'other');
-  const turn = (next) => {
-    setDir(next);
-    // The other way round has its own categories.
-    setCat(next === d.dir ? resolveCat(d.cat || 'other') : autoCategory({ ...d, dir: next, title: t.title }, fin.rules));
-  };
-  const scope = scopeOf(d);
-  const typed = Number(String(mvr).replace(/,/g, '')) || null;
-  const mvrChanged = d.fx != null && typed != null && Math.abs(typed - (d.mvr ?? -1)) > 0.004;
-  const cash = isWithdrawal(d);
-  const toCash = own && other === CASH;
-  const rateNow = d.fx ? (typed || value) / d.fx : null;
-
-  const save = async () => {
-    setBusy(true);
-    try {
-      // Saving is looking at it: To check stops asking.
-      let data = { ...d, note: note.trim(), skip, own: own === !!d.ownAuto && !(own && other !== otherNow) ? null : own, checked: true };
-      if (own && (other || d.other)) data.other = other || null;
-      else if (!own && d.other) data.other = null;
-      if (toCash) await ensureCash(fin, d.date);
-      const title = !renamed ? t.title : names.includes(name) ? name : displayName(name.trim());
-      if (renamed) data = { ...data, party: name.trim(), unknown: false, cat: d.catSet ? d.cat : autoCategory({ ...data, dir, party: name.trim(), title }, fin.rules) };
-      // Turned round: whatever it paid back, or was paid back by, no longer holds.
-      if (flipped) data = { ...data, dir, readDir: d.readDir || d.dir, split: null, paysFor: null, passOk: null };
-      // Count both halves (each keeps the other's id), or leave both out again.
-      const pairChanged = !flipped && partner && cancel !== isPassed(d);
-      if (pairChanged) data.passOk = cancel ? false : partner.id;
-      if (mvrChanged) {
-        data = { ...data, mvr: Math.round(typed * 100) / 100, mvrSet: true };
-        if (keepRate && scope) {
-          const rateBy = { ...fin.settings.rateBy, [scope]: { ...(fin.settings.rateBy[scope] || {}), [d.cur]: Math.round((typed / d.fx) * 10000) / 10000 } };
-          saveSettings(fin, { rateBy });
-        }
-      }
-      if (catChanged && !flipped && applyTo !== 'one' && !(d.unknown && !renamed)) {
-        // The merchant's rule decides from now on, for this one and every other.
-        const rules = setRule(fin, title, cat, applyTo === 'amount' ? data.mvr : null);
-        fin.repo.update(t.id, { title, data: { ...data, cat, catSet: false } });
-        const txns = fin.txns.map((x) => (x.id === t.id ? { ...x, title, data: { ...data, cat, catSet: false } } : x));
-        await refresh(fin, { rules, txns });
-      } else {
-        fin.repo.update(t.id, { title, data: catChanged || flipped ? { ...data, cat, catSet: true } : data });
-      }
-      if (pairChanged) await setPassOk(fin, partner, cancel ? false : t.id);
-      onClose();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = () => {
-    fin.repo.softDelete(t.id);
-    onClose();
-  };
-
-  // Its own sheet in place of this one.
-  if (splitting) return <SplitSheet fin={fin} {...(d.dir === 'out' ? { payments: [t.id] } : { payments: paysForOf(d), money: t.id })} onClose={onClose} />;
-
-  return (
-    <Sheet open onClose={onClose} title={t.title}
-      footer={(
-        <>
-          <Button variant="danger" onClick={remove}><Trash2 size={15} /> Delete</Button>
-          <span style={{ flex: 1 }} />
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={save} disabled={busy}>Save</Button>
-        </>
-      )}>
-      <div className="fin-txn-head">
-        <Amount dir={dir} value={mvrChanged ? typed : value} est={est && !mvrChanged} />
-        {d.fx != null && <span className="fin-txn-fx">{d.cur} {fmt(d.fx)}{rateNow ? ` · rate ${rateNow.toFixed(4)}` : ''}</span>}
-        <span className="fin-txn-when">
-          {dayLabel(d.date)}{d.time ? ` · ${d.time}` : ''} · {d.account || 'Unknown account'}
-          {d.statementDate && d.statementDate !== d.date ? ` · on the statement ${shortDay(d.statementDate)}` : ''}
-        </span>
-      </div>
-
-      {d.fx != null && (
-        <>
-          <Field label="MVR charged"
-            hint={d.mvr != null && !d.mvrSet ? 'From the statement.' : `Not on a statement yet — ${d.mvrSet ? 'as you typed it' : `worked out at ${rateFor(d.cur, fin.settings, scope)}`}. Type what the bank took.`}>
-            <Input inputMode="decimal" value={mvr} onChange={(e) => setMvr(e.target.value)} placeholder={fmt(value)} />
-          </Field>
-          {mvrChanged && scope && (
-            <OptionRow title={`Use this rate for ${scopeLabel(scope)}`}
-              hint={`${d.cur} 1 = MVR ${(typed / d.fx).toFixed(4)} for other ${d.cur} charges on it that the statement hasn't shown yet, and its subscriptions.`}
-              control={<Toggle checked={keepRate} onChange={setKeepRate} label="Use this rate" />} />
-          )}
-        </>
-      )}
-
-      <div className="segmented fin-txn-dir" role="radiogroup" aria-label="Which way the money went">
-        {[['out', 'Money out'], ['in', 'Money in']].map(([id, label]) => (
-          <button key={id} type="button" role="radio" aria-checked={dir === id} className={`segment ${dir === id ? 'is-on' : ''}`} onClick={() => turn(id)}>{label}</button>
-        ))}
-      </div>
-      <Field label={dir === 'in' ? 'From' : 'To'} hint={d.unknown ? 'Added from a balance check. When a statement shows it, the two join.' : undefined}>
-        <Picker allowNew value={name} onChange={(e) => setName(e.target.value)} placeholder="Not known yet" aria-label={dir === 'in' ? 'From' : 'To'}
-          options={[...(name && !names.includes(name) ? [name] : []), ...names].map((n) => ({ value: n, label: n }))} />
-      </Field>
-
-      <Field label="Category">
-        <Select value={cat} onChange={(e) => {
-          const next = e.target.value;
-          setCat(next);
-          // Rent usually shares its payee with a bill: only that amount by default.
-          if (next === 'rent' && d.mvr != null) setApplyTo('amount');
-          else if (applyTo === 'amount' && cat === 'rent') setApplyTo('all');
-        }}>
-          {pickableFor(dir).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-          {!pickableFor(dir).some((c) => c.id === cat) && <option value={cat}>{CAT[cat]?.label}</option>}
-        </Select>
-      </Field>
-      {catChanged && !flipped && !(d.unknown && !name.trim()) && (
-        <Field label="Apply to" hint={applyTo === 'amount'
-          ? `Past and future payments to ${t.title} of MVR ${fmt(d.mvr)} go in ${CAT[cat]?.label}; other amounts stay as they are.`
-          : applyTo === 'all' ? `Past and future transactions from ${t.title} go in ${CAT[cat]?.label} too.` : 'Only this transaction changes.'}>
-          <Select value={applyTo} onChange={(e) => setApplyTo(e.target.value)}>
-            <option value="one">Just this one</option>
-            <option value="all">{`Every ${t.title}`}</option>
-            {d.mvr != null && <option value="amount">{`Every ${t.title} of MVR ${fmt(d.mvr)}`}</option>}
-          </Select>
-        </Field>
-      )}
-      {cash && (
-        <OptionRow title="Put in Cash"
-          hint="Cash you take out counts as spent. Turn this on to keep it in your Cash account instead, and add what you buy with it as you go."
-          control={<Toggle checked={toCash} onChange={(on) => { setOwn(on); setOther(on ? CASH : ''); }} label="Put in Cash" />} />
-      )}
-      {!isOwn(d) && (
-        <div className="fin-actions">
-          <Button variant="outline" onClick={() => setSplitting(true)}>
-            <Users size={14} /> {d.dir === 'out' ? (d.split ? `Split · your share ${fmt(d.myMvr)}` : 'Others pay me back') : d.paysFor ? 'Change what it pays back' : 'This pays me back'}
-          </Button>
-        </div>
-      )}
-      <OptionRow title="Between my accounts"
-        hint={`Money moved to or from yourself: not spending, not money in.${d.ownAuto && d.ownWhy && d.own == null ? ` Marked automatically: ${OWN_WHY[d.ownWhy]?.toLowerCase() || 'your name'}.` : ''}`}
-        control={<Toggle checked={own} onChange={setOwn} label="Between my accounts" />} />
-      {own && ctx.list.length > 0 && (
-        <Field label={d.dir === 'in' ? 'Came from' : 'Went to'}>
-          <Select value={other} onChange={(e) => setOther(e.target.value)}>
-            <option value="">Matched on its own</option>
-            {ctx.list.filter((a) => a.key !== keyOf(d, ctx)).map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
-            {cash && !ctx.byKey.has(CASH) && <option value={CASH}>Cash</option>}
-            <option value={OUTSIDE}>An account that isn&apos;t here</option>
-          </Select>
-        </Field>
-      )}
-      {partner && !own && (
-        <OptionRow title="Cancels out"
-          hint={`The same amount ${d.dir === 'in' ? 'went out to' : 'came in from'} ${partner.title} (${dayLabel(partner.data.date)}${partner.data.account ? ` · ${partner.data.account}` : ''}), so neither is spending or money in. Turn off to count both.`}
-          control={<Toggle checked={cancel} onChange={setCancel} label="Cancels out" />} />
-      )}
-      <OptionRow title="Leave out of the summary" hint="Money for someone else, or that you don't want counted: still listed, not counted."
-        control={<Toggle checked={skip} onChange={setSkipOn} label="Leave out of the summary" />} />
-      <Field label="Note">
-        <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything to remember — who it was for" />
-      </Field>
-
-      {(d.raw || d.sms) && (
-        <details className="fin-source">
-          <summary>As the bank wrote it</summary>
-          {d.raw && <p><strong>Statement</strong> {d.raw}</p>}
-          {d.sms && <p><strong>SMS</strong> {d.sms}</p>}
-        </details>
-      )}
-    </Sheet>
   );
 }

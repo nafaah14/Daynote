@@ -7,7 +7,8 @@
  * No screen code: the app, the reminder Worker and the Claude check all use it.
  */
 import { movesOf, keyOf, otherOf, isCardPayment, addDays, daysBetween, positions, OUTSIDE, CASH } from './balance';
-import { counts, mvrOf, fmt } from './money';
+import { counts, mvrOf, fmt, isOwn, shortDay } from './money';
+import { paysForOf } from './split';
 
 /** How long the other account's statement gets to show its side (days). */
 const POSTS = 3;
@@ -36,13 +37,40 @@ function covered(ctx, txns) {
  *  - 'which': one side seen, the other account not known.
  *  - 'card': a credit card payment, and which card isn't known.
  *  - 'missing': the other account is known, but its statement for those days doesn't show it.
+ *  - 'differ': two you tied yourself whose amounts aren't the same (`off`: by how much).
+ *  - 'gone': tied to a transaction that was deleted or no longer fits.
+ *  - 'twice': in as a move between your accounts and as a split at once.
+ *  - 'turned': you turned it round, and the bank's statement says the other way.
+ * A transaction is listed once, for the first of these that holds.
  */
 export function unsettled(fin) {
   const ctx = fin.settings.accounts;
   const st = covered(ctx, fin.txns);
   const out = [];
+  const byId = new Map(fin.txns.map((t) => [t.id, t]));
+  const listed = new Set();
+  fin.txns.forEach((t) => {
+    const d = t.data;
+    const pays = paysForOf(d);
+    const side = d.moveWith && byId.get(d.moveWith);
+    const why = isOwn(d) && (d.split || pays.length) ? 'twice'
+      : (d.moveWith && (side?.data.moveWith !== t.id || side.data.dir === d.dir)) || pays.some((id) => !byId.get(id)?.data.split) ? 'gone'
+        : d.readDir && d.readDir !== d.dir && !d.turnOk && onStatement(d) ? 'turned' : null;
+    if (!why) return;
+    listed.add(t.id);
+    const key = keyOf(d, ctx);
+    out.push({ id: t.id, t, why, from: d.dir === 'out' ? key : null, to: d.dir === 'in' ? key : null, amount: mvrOf(d, fin.settings).value, date: d.date });
+  });
   movesOf(ctx, fin.txns).forEach((m) => {
     const d = m.t.data;
+    if (listed.has(m.t.id)) return;
+    if (m.tied && !d.settled && !listed.has(m.tin.id)) {
+      const sides = [d, m.tin.data];
+      const off = Math.abs(cents(mvrOf(sides[0], fin.settings).value) - cents(mvrOf(sides[1], fin.settings).value));
+      // A card's statement has the MVR worked back from USD cents.
+      if (off > (sides.some((x) => x.billed != null) ? 8 : 0)) out.push({ id: m.t.id, t: m.t, tin: m.tin, why: 'differ', off: off / 100, from: m.from, to: m.to, amount: m.amount, date: m.date });
+      return;
+    }
     if (m.both || d.settled || d.other === OUTSIDE) return;
     const known = d.dir === 'out' ? m.from : m.to;
     const far = d.dir === 'out' ? m.to : m.from;
@@ -56,16 +84,24 @@ export function unsettled(fin) {
   });
   fin.txns.forEach((t) => {
     const d = t.data;
-    if (d.own != null || d.settled || !isCardPayment(d) || otherOf(d, ctx)) return;
+    if (listed.has(t.id) || d.own != null || d.settled || !isCardPayment(d) || otherOf(d, ctx)) return;
     const from = keyOf(d, ctx);
     if (from) out.push({ id: t.id, t, why: 'card', from, to: null, amount: d.mvr ?? 0, date: d.date });
   });
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 
+/** The ones about a transfer's other account (Ask Claude can only fix these). */
+export const isTransferWhy = (why) => ['which', 'card', 'missing', 'differ'].includes(why);
+
 /** "MVR 8,000.00 left MIB ··1000. Which account got it?" */
 export function moveText(m, name) {
   const amt = `MVR ${fmt(m.amount)}`;
+  const at = m.from || m.to ? ` on ${name(m.from || m.to)}` : '';
+  if (m.why === 'differ') return `${amt} left ${name(m.from)}, but the one it’s tied to on ${name(m.to)} (${shortDay(m.tin.data.date)}) differs by MVR ${fmt(m.off)}.`;
+  if (m.why === 'gone') return `${amt}${at} is tied to a transaction that isn’t there any more.`;
+  if (m.why === 'twice') return `${amt}${at} is in twice: as a move between your accounts and as a split.`;
+  if (m.why === 'turned') return `${amt}${at} was changed to money ${m.t.data.dir}, but the statement says money ${m.t.data.readDir}.`;
   if (m.why === 'card') return `${amt} paid to a credit card from ${name(m.from)}. Which card?`;
   if (m.why === 'missing') return `${amt} from ${name(m.from)} to ${name(m.to)}, but it isn’t on ${name(m.t.data.dir === 'out' ? m.to : m.from)}’s statement.`;
   return m.from ? `${amt} left ${name(m.from)}. Which account got it?` : `${amt} reached ${name(m.to)}. Which account sent it?`;

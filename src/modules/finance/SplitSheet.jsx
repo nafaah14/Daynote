@@ -83,7 +83,7 @@ export default function SplitSheet({ fin, payments: startIds = [], money = null,
   const row = (t, set, flipIt, amount) => (
     <li key={t.id} className="fin-list-row" onClick={() => flipIt(t.id)}>
       <Checkbox checked={set.has(t.id)} onChange={() => flipIt(t.id)} label={`${t.title} ${fmt(value(t))}`} />
-      <span className="fin-list-name">{t.title}<small>{shortDay(t.data.date)} · {t.data.account || ''}{t.data.split ? ' · split' : ''}{left(t) ? ` · ${fmt(left(t))} left` : ''}{isPassed(t.data) ? ' · cancelled out' : ''}</small></span>
+      <span className="fin-list-name">{t.title}<small>{shortDay(t.data.date)} · {t.data.account || ''} · #{fin.refs.get(t.id)}{t.data.split ? ' · split' : ''}{left(t) ? ` · ${fmt(left(t))} left` : ''}{isPassed(t.data) ? ' · cancelled out' : ''}</small></span>
       <span className="fin-list-amt">{amount}</span>
     </li>
   );

@@ -19,6 +19,7 @@ import { PhoneReview, usePhoneSms } from './Phone';
 import { useFinance, TXN, refresh, saveSettings, resetDecisions } from './store';
 import { thisMonth } from './money';
 import { MonthBar } from './ui';
+import { refOf } from './ties';
 import { shortDay } from './money';
 import './finance.css';
 
@@ -199,11 +200,11 @@ export default {
   renderRef: (record) => <span className="ref-chip">{record.title}</span>,
   search: ({ repo }, q) =>
     repo.query({ type: TXN })
-      .filter((t) => t.title.toLowerCase().includes(q))
+      .filter((t) => t.title.toLowerCase().includes(q) || refOf(t.id).toLowerCase() === q.replace(/^#/, ''))
       .slice(-20)
       .map((t) => ({
         id: t.id, title: t.title,
-        sub: `${shortDay(t.data.date)} · MVR ${t.data.mvr ?? '—'}`,
+        sub: `#${refOf(t.id)} · ${shortDay(t.data.date)} · MVR ${t.data.mvr ?? '—'}`,
         to: `/finance?tab=transactions&m=${t.data.date.slice(0, 7)}&q=${encodeURIComponent(t.title)}`,
       })),
   quickActions: [{ id: 'finance-add', label: 'Add a transaction', icon: Plus, to: '/finance?add=1' }, { id: 'finance-import', label: 'Import statement or SMS', icon: Upload, to: '/finance/import' }],

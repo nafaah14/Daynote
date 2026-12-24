@@ -136,6 +136,16 @@ accounts: it never just leaves one, and is never spending or income. Keep track 
   each fix is applied by the app when accepted. Statement rows are never removed, and a balance is
   only set to a figure the owner typed. It gets the rows since the last statements, not all history.
 
+## Finance: numbers and ties (`ties.js`, `Txn.jsx`, `SettleActs.jsx`)
+
+Every transaction has a short number (`#7K3QF`, `fin.refs`): worked out from the record's id, never stored; searching
+for it finds it in any month. `tiesOf(fin)` says what each belongs with (move, pays / paidBy, cancels), shown in the
+list and under **Tied to** in the transaction (`Txn.jsx`). A move tied by hand is `data.moveWith` on both sides and
+always beats the matching (`tiedPairs`); `data.apart` lists pairs that must not be matched again. Any change to a tie goes
+through ties.js, which leaves the other side pinned rather than counted. `unsettled` (settle.js) also lists `differ`,
+`gone`, `twice` and `turned`. Money in / out is changed only through `turnRound`, after a confirmation: `readDir` keeps
+what the bank said, and one on a statement stays pinned until `turnOk`.
+
 ## Finance: the phone's home screen (Glass Launcher)
 
 `functions/_lib/phoneAdd.js` (waiting bank messages) and `quickAdd.js` (its own Add pop-up: `GET /api/finance/quick`,
