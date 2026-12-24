@@ -179,7 +179,7 @@
 
 /* -------- custom date range -------- */
 .ot-range-inputs { display: flex; align-items: flex-end; gap: 8px; }
-.ot-range-inputs span { padding-bottom: 8px; color: var(--muted); }
+.ot-range-inputs > span { padding-bottom: 8px; color: var(--muted); }
 
 /* -------- staff table (real <table>, header/data columns can't drift) -------- */
 .ot-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }

@@ -221,14 +221,15 @@ const manual = (d) => ({
 });
 
 /** What a balance check found missing: one transaction on that account. No name = not known yet. */
-export function addMissing(fin, acc, { dir, amount, date, name }) {
+export function addMissing(fin, acc, { dir, amount, date, name, cat }) {
   const known = !!name?.trim();
   const title = known ? displayName(name) : 'Not known yet';
   const data = manual({
     date, dir, mvr: inMvr(amount, acc.currency), ...(acc.currency === 'USD' ? { cur: 'USD', fx: amount, billed: amount } : {}), kind: acc.kind === 'cash' ? 'cash' : 'other', party: known ? name.trim() : '', unknown: !known,
     account: acc.key, bank: acc.bank, keys: [`manual:${Date.now()}`],
   });
-  data.cat = known ? autoCategory({ ...data, title }, fin.rules) : dir === 'in' ? 'income' : 'other';
+  const auto = known ? autoCategory({ ...data, title }, fin.rules) : dir === 'in' ? 'income' : 'other';
+  Object.assign(data, { cat: cat || auto, catSet: !!cat && cat !== auto });
   return fin.repo.create(TXN, { title, data });
 }
 

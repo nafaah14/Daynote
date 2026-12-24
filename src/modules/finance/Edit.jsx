@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Plus, X, Layers } from 'lucide-react';
 import { Sheet, Button, Field, Input, Select } from '../../core/ui/components';
+import { Suggest } from '../../core/ui/suggest';
 import { CAT, PICKABLE, FIXED, CATEGORIES, GROUPS, merchantKey } from './categories';
 import { catOf, fmt, mvrOf } from './money';
 import { editPlace, saveCategories } from './store';
@@ -55,8 +56,7 @@ export function PlaceSheet({ fin, placeKey, onClose }) {
       )}>
       <p className="fin-help">{items.length} transaction{items.length === 1 ? '' : 's'} · MVR {fmt(total)} in all</p>
       <Field label="Name" hint={into ? `Combines with ${into}: one place from now on, new ones included.` : 'Shown everywhere, and new imports from here go under it. Type another place\'s name to combine the two.'}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} list="fin-place-names" />
-        <datalist id="fin-place-names">{others.map((o) => <option key={o} value={o} />)}</datalist>
+        <Suggest value={name} onChange={setName} options={others} />
       </Field>
       <Field label="Category" hint={`Every transaction from ${into || clean || title} — past and future — goes in it, ones you set one by one too.`}>
         <Select value={cat} onChange={(e) => setCat(e.target.value)}>

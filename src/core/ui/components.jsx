@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { X, Check } from 'lucide-react';
 import './components.css';
 import { Picker, readOptions } from './picker';
+import { DateField } from './date';
 
 /**
  * Back-button handling for any overlay (sheets, full-screen detail views).
@@ -269,7 +270,8 @@ export function Field({ label, hint, children }) {
   );
 }
 
-export function Input(props) { return <input className="input" {...props} />; }
+/** `type="date"` is the app's own calendar (date.jsx), never the browser's. */
+export function Input(props) { return props.type === 'date' ? <DateField {...props} /> : <input className="input" {...props} />; }
 /**
  * A dropdown from ordinary <option> / <optgroup> children; onChange gets `e.target.value`.
  * Rendered as the app's own themed list (picker.jsx), never the native <select>, whose phone

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Timer, Upload, SlidersHorizontal, CalendarDays, Clock, ChevronLeft, ChevronRight, Plus, ArrowLeft, FileText } from 'lucide-react';
-import { Button, Select } from '../../core/ui/components';
+import { Button, Select, Input } from '../../core/ui/components';
 import { useOvertimeConfig, CONFIG_TYPE } from './state/useOvertimeConfig';
 import { useOvertimeStaff, STAFF_META_TYPE } from './state/useOvertimeStaff';
 import { useOvertimeDays, DAY_TYPE } from './state/useOvertimeDays';
@@ -163,18 +163,18 @@ function OvertimeScreen() {
           <div className="ot-range-inputs">
             <label className="ot-filter">
               <span className="eyebrow">From</span>
-              <input type="date" value={customFrom} max={customTo} onChange={(e) => setCustomFrom(e.target.value)} />
+              <Input type="date" value={customFrom} max={customTo} onChange={(e) => setCustomFrom(e.target.value)} />
             </label>
             <span>→</span>
             <label className="ot-filter">
               <span className="eyebrow">To</span>
-              <input type="date" value={customTo} min={customFrom} onChange={(e) => setCustomTo(e.target.value)} />
+              <Input type="date" value={customTo} min={customFrom} onChange={(e) => setCustomTo(e.target.value)} />
             </label>
           </div>
         )}
         <label className="ot-filter">
           <span className="eyebrow">Actuals to</span>
-          <input
+          <Input
             type="date" value={asOf}
             min={range.from} max={range.to}
             onChange={(e) => setAsOfOverride(e.target.value || null)}

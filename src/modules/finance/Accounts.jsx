@@ -2,6 +2,8 @@ import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Pencil, Upload, CheckCircle2, ArrowRight, Landmark, CreditCard, PiggyBank, Wallet, Scale } from 'lucide-react';
 import { Card, Sheet, Button, Field, Input, Select } from '../../core/ui/components';
+import { Suggest } from '../../core/ui/suggest';
+import { CAT, pickableFor } from './categories';
 import { KINDS, CASH, positions, compare, looseCards, nowParts, keyFor, haveText, signed, inMvr } from './balance';
 import { fmt, shortDay } from './money';
 import { maybeYours } from './review';
@@ -191,7 +193,9 @@ function CheckBalance({ fin, acc, onOpen, onUpload }) {
       )}
       {adding && c && (
         <MissingForm fin={fin} acc={acc} c={c} busy={busy} onCancel={() => setAdding(false)}
-          onAdd={(m) => run(() => addMissing(fin, acc, { dir: c.dir, amount: c.amount, ...m }), `Added. ${acc.name} is now ${signed(value)}.`)} />
+          onAdd={({ other, ...m }) => run(() => (other
+            ? addMove(fin, { from: c.dir === 'out' ? acc.key : other, to: c.dir === 'out' ? other : acc.key, amount: inMvr(c.amount, acc.currency), date: m.date })
+            : addMissing(fin, acc, { dir: c.dir, amount: c.amount, ...m })), `Added. ${acc.name} is now ${signed(value)}.`)} />
       )}
 
       <div className="fin-actions"><button type="button" className="fin-link" onClick={() => setAsking(true)}>Something doesn’t add up? Ask Claude</button></div>
@@ -224,19 +228,40 @@ function MissingForm({ fin, acc, c, busy, onAdd, onCancel }) {
   const today = nowParts().date;
   const [name, setName] = useState('');
   const [date, setDate] = useState(today);
+  const [other, setOther] = useState('');
+  const [cat, setCat] = useState('');
   const names = useMemo(() => [...new Set(fin.txns.map((t) => t.title))].sort((a, b) => a.localeCompare(b)), [fin]);
+  const out = c.dir === 'out';
+  // Your other accounts this could have gone to, or come from. Cash is offered before it exists.
+  const all = fin.settings.accounts.list.filter((a) => !a.closed && a.key !== acc.key);
+  const mine = out && acc.key !== CASH && !all.some((a) => a.key === CASH) ? [...all, { key: CASH, name: CASH }] : all;
   const early = acc.from && date < acc.from;
   return (
     <div className="fin-missing">
-      <Field label={c.dir === 'out' ? 'Where it went' : 'Where it came from'} hint="Leave it empty if you don’t know yet. When a statement shows it, the two join.">
-        <Input value={name} onChange={(e) => setName(e.target.value)} list="fin-missing-names" autoFocus />
-        <datalist id="fin-missing-names">{names.map((x) => <option key={x} value={x} />)}</datalist>
+      <Field label={out ? 'To one of your accounts?' : 'From one of your accounts?'} hint={other ? 'Recorded on both accounts.' : undefined}>
+        <Select value={other} onChange={(e) => setOther(e.target.value)}>
+          <option value="">{out ? 'No, it was paid to someone' : 'No, someone sent it'}</option>
+          {mine.map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
+        </Select>
       </Field>
+      {!other && (
+        <>
+          <Field label={out ? 'Where it went' : 'Where it came from'} hint="Leave it empty if you don’t know yet. When a statement shows it, the two join.">
+            <Suggest value={name} onChange={setName} options={names} autoFocus />
+          </Field>
+          <Field label="Category">
+            <Select value={cat} onChange={(e) => setCat(e.target.value)}>
+              <option value="">Work it out from the name</option>
+              {pickableFor(c.dir).map((x) => <option key={x.id} value={x.id}>{CAT[x.id].label}</option>)}
+            </Select>
+          </Field>
+        </>
+      )}
       <Field label="Day" hint={early ? `Pick ${shortDay(acc.from)} or later: the balance is known up to there.` : undefined}>
         <Input type="date" value={date} min={acc.from || undefined} max={today} onChange={(e) => setDate(e.target.value)} />
       </Field>
       <div className="fin-actions">
-        <Button variant="primary" disabled={busy || !date || early} onClick={() => onAdd({ name, date })}>Add {fmt(c.amount)}</Button>
+        <Button variant="primary" disabled={busy || !date || early} onClick={() => onAdd({ name, date, cat, other })}>Add {fmt(c.amount)}</Button>
         <Button onClick={onCancel}>Cancel</Button>
       </div>
     </div>
