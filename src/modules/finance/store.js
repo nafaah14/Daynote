@@ -2,10 +2,9 @@ import { linkSplit } from './split';
 import { useMemo } from 'react';
 import { useRepo } from '../../core/db/repo';
 import { planImport, ruleKeyOf } from './match';
-import { CARD_RATE } from './money';
 import { merchantKey, amountKey, autoCategory, displayName } from './categories';
-import { METHODS } from './quick';
-import { movesOf, nowParts, keyFor, addDays, inMvr, CASH } from './balance';
+import { manual, txnFields, moveFields, cashStart } from './entry';
+import { movesOf, nowParts, keyFor, inMvr, CASH } from './balance';
 import { financeFrom, planRecords, TXN, SUB, RULE, SETTINGS, IMPORT, ACCOUNT, TRIP, GOAL, WIDGET } from './load';
 
 /**
@@ -237,11 +236,6 @@ export const correctBalance = (fin, key, balance) => saveAccount(fin, key, { anc
 /** It matched: only when that was is kept. */
 export const markBalanceChecked = (fin, key) => saveAccount(fin, key, { checkedAt: new Date().toISOString() });
 
-const manual = (d) => ({
-  time: null, cur: 'MVR', fx: null, note: '', type: 'Added by you', bank: null, card: null, balance: null, seq: 0, ref: '',
-  sources: ['manual'], cat: null, catSet: false, own: null, ownAuto: false, skip: false, ...d,
-});
-
 /** What a balance check found missing: one transaction on that account. No name = not known yet. */
 export function addMissing(fin, acc, { dir, amount, date, name, cat }) {
   const known = !!name?.trim();
@@ -257,31 +251,13 @@ export function addMissing(fin, acc, { dir, amount, date, name, cat }) {
 
 /** One you added by tapping (QuickAdd). A statement or SMS that shows it joins it (match.js). */
 export function addTxn(fin, { dir, amount, cur, date, name, cat, method, account, note }) {
-  const acc = fin.settings.accounts.byKey.get(account);
-  const foreign = cur !== 'MVR';
-  // On a card billed in USD, dollars are what it will bill, at the rate you pay it at.
-  const billed = acc?.currency === 'USD' && cur === 'USD' ? amount : null;
-  const now = nowParts();
-  const data = manual({
-    date, time: date === now.date ? now.time : null, dir, method, kind: METHODS.find((m) => m.id === method).kind,
-    mvr: !foreign ? amount : billed != null ? Math.round(billed * CARD_RATE * 100) / 100 : null,
-    cur, fx: foreign ? amount : null, ...(billed != null ? { billed } : {}),
-    party: name, note: note.trim(), account, bank: acc?.bank || null, keys: [`manual:${Date.now()}`],
-  });
-  const auto = autoCategory({ ...data, title: name }, fin.rules);
-  Object.assign(data, { cat, catSet: cat !== auto });
-  return fin.repo.create(TXN, { title: name, data });
+  return fin.repo.create(TXN, txnFields(fin, { dir, amount, cur, date, name, cat, method, account, note }, nowParts()));
 }
 
 /** Money you moved between two of your accounts. The statements' own rows join it when they come. */
 export async function addMove(fin, { from, to, amount, date }) {
   if (to === CASH) await ensureCash(fin, date);
-  const at = fin.settings.accounts.byKey;
-  // Cash made just now isn't in this `fin` yet; its key is its name.
-  const rec = fin.repo.draft(TXN, {
-    title: `To ${at.get(to)?.name || to}`,
-    data: manual({ date, dir: 'out', mvr: amount, kind: 'transfer', party: at.get(to)?.name || to, account: from, bank: at.get(from)?.bank || null, own: true, other: to, cat: 'transfers', keys: [`manual:${Date.now()}`] }),
-  });
+  const rec = fin.repo.draft(TXN, moveFields(fin, { from, to, amount, date }));
   await fin.repo.bulkWrite([rec]);
   await refresh(fin, { txns: [rec, ...fin.txns] });
 }
@@ -317,7 +293,7 @@ export const removeTxn = (fin, t) => fin.repo.softDelete(t.id);
 /** Cash is an account from the first money put in it: empty the day before. */
 export async function ensureCash(fin, date) {
   if (fin.settings.accounts.byKey.has(CASH)) return;
-  await saveAccount(fin, CASH, { name: CASH, kind: 'cash', anchor: { date: addDays(date, -1), time: '23:59', at: new Date().toISOString(), balance: 0 } });
+  await saveAccount(fin, CASH, { name: CASH, ...cashStart(date) });
 }
 
 /** Whether a name on your transfers is you: moves from now on (yes), or someone else (no). */

@@ -16,12 +16,12 @@ import { nowIso } from './session.js';
 
 const SHOWN = 6;
 
-async function load(db, uid) {
+export async function load(db, uid) {
   const { results } = await db.prepare("SELECT body FROM records WHERE user_id = ? AND type >= 'finance.' AND type < 'finance/'").bind(uid).all();
   return financeFrom(results.map((r) => JSON.parse(r.body)));
 }
 
-async function save(db, uid, records) {
+export async function save(db, uid, records) {
   const stmts = records.map((rec) => db.prepare(
     `INSERT INTO records (user_id, id, type, updated_at, due_at, snooze_until, body) VALUES (?, ?, ?, ?, NULL, NULL, ?)
      ON CONFLICT (user_id, id) DO UPDATE SET updated_at = excluded.updated_at, body = excluded.body`,
@@ -30,7 +30,18 @@ async function save(db, uid, records) {
 }
 
 /** Today and this month in Maldives time (the server runs on UTC). */
-const maldives = () => new Date(Date.now() + 5 * 3600e3).toISOString();
+export const maldives = () => new Date(Date.now() + 5 * 3600e3).toISOString();
+
+/** The home screen's figures worked out again and saved, so the balance there moves too. */
+export async function saveFigures(db, uid) {
+  const after = await load(db, uid);
+  const data = widgetFigures(after, maldives().slice(0, 10), maldives().slice(0, 7));
+  const now = nowIso();
+  const rec = after.widgetRec
+    ? { ...after.widgetRec, data, updatedAt: now }
+    : makeRecord(WIDGET, { title: 'Finance figures for the home screen', data });
+  await save(db, uid, [rec]);
+}
 
 /** One waiting message as the widget shows it. */
 export function pendingItem(fin, id, text) {
@@ -79,14 +90,7 @@ export function registerPhoneAdd(app, needUser) {
       const p = plan(fin, [row]);
       const records = planRecords(fin, p, { files: [], sms: 1, revive: true }, makeRecord);
       await save(db, u.uid, records);
-      // The home screen's figures, so the balance there moves too.
-      const after = await load(db, u.uid);
-      const data = widgetFigures(after, maldives().slice(0, 10), maldives().slice(0, 7));
-      const now = nowIso();
-      const rec = after.widgetRec
-        ? { ...after.widgetRec, data, updatedAt: now }
-        : makeRecord(WIDGET, { title: 'Finance figures for the home screen', data });
-      await save(db, u.uid, [rec]);
+      await saveFigures(db, u.uid);
       return c.json({ ok: true, added: records.filter((r) => r.type === TXN).length });
     } catch (e) {
       await db.prepare('UPDATE phone_sms SET taken_at = NULL WHERE user_id = ? AND id = ?').bind(u.uid, id).run();

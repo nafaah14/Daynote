@@ -136,6 +136,12 @@ accounts: it never just leaves one, and is never spending or income. Keep track 
   each fix is applied by the app when accepted. Statement rows are never removed, and a balance is
   only set to a figure the owner typed. It gets the rows since the last statements, not all history.
 
+## Finance: the phone's home screen (Glass Launcher)
+
+`functions/_lib/phoneAdd.js` (waiting bank messages) and `quickAdd.js` (its own Add pop-up: `GET /api/finance/quick`,
+`POST /api/finance/add`, which answers `{ twin }` until sent with `force`). What a typed transaction is stored as lives
+in `src/modules/finance/entry.js`, shared by QuickAdd (store.js) and the server: change it there.
+
 ## Finance: settings (`SettingsPage.jsx`, `/finance/settings?s=section`)
 
 A screen of its own, not a pop-up: sections down the side on a computer, a list then the section

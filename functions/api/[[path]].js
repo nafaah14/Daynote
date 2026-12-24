@@ -19,6 +19,7 @@ import {
 import { registerFiles } from '../_lib/files.js';
 import { registerPhoneSms } from '../_lib/phoneSms.js';
 import { registerPhoneAdd } from '../_lib/phoneAdd.js';
+import { registerQuickAdd } from '../_lib/quickAdd.js';
 import { registerFinanceCheck } from '../_lib/financeCheck.js';
 
 const app = new Hono().basePath('/api');
@@ -307,6 +308,7 @@ registerFiles(app, needUser);
 
 registerPhoneSms(app, needUser);
 registerPhoneAdd(app, needUser);
+registerQuickAdd(app, needUser);
 registerFinanceCheck(app, needUser);
 
 /* ----------------------------- widgets --------------------------------- */
