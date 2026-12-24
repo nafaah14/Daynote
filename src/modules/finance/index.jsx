@@ -60,15 +60,16 @@ function FinanceScreen() {
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [more, setMore] = useState(false);
   const extra = TABS.find((t) => t.extra && t.id === params.get('tab'));
-  // Quick add: from the header, or ?add=1 (the phone's ＋ widget), which leaves the address at
+  // Quick add: from the header, or ?add=1 (the phone's ＋ widgets; &how=transfer picks the method), which leaves the address at
   // once: before the sheet takes its Back step, and so a reload doesn't open it again.
   const [adding, setAdding] = useState(null);
   useEffect(() => {
     if (!params.get('add')) return;
     const next = new URLSearchParams(params);
     next.delete('add');
+    next.delete('how');
     setParams(next, { replace: true });
-    setAdding({});
+    setAdding({ method: params.get('how') || undefined });
   }, [params, setParams]);
   // To check isn't one of the tabs: it opens from the Summary or after an import.
   const tab = params.get('tab') === 'review' || TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview';

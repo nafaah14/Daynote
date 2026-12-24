@@ -50,7 +50,7 @@ export default function QuickAdd({ fin, start = {}, onClose }) {
   const banks = accounts.filter((a) => a.kind !== 'cash');
 
   const [dir, setDir] = useState('out');
-  const [method, setMethod] = useState(last.method || 'card');
+  const [method, setMethod] = useState(start.method || last.method || 'card');
   const [account, setAccount] = useState(last.account || '');
   const [amount, setAmount] = useState('');
   const [cur, setCur] = useState('MVR');
