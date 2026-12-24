@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Search, ReceiptText, X, RotateCcw, Trash2, Pencil, Users, Eye, EyeOff } from 'lucide-react';
 import { Card, EmptyState, Sheet, Button, Field, Input, Select, Toggle, OptionRow } from '../../core/ui/components';
 import { Section, Cards, ItemCard } from '../../core/ui/kit';
+import { Picker } from '../../core/ui/picker';
 import { CAT, PICKABLE, pickableFor, GROUPS, groupOf, autoCategory, displayName, words, merchantKey, resolveCat } from './categories';
 import {
   catOf, isOwn, mvrOf, countedOf, inPeriod, isYear, fmt, scopeOf, scopeLabel, rateFor, counts, isPassed, leftOutWhy,
@@ -307,6 +308,18 @@ export function TxnSheet({ fin, id, onClose }) {
   // Who it was from or to, and which way the money went: both can be read wrong.
   const [name, setName] = useState(t && !t.data.unknown ? t.title : '');
   const [dir, setDir] = useState(t?.data.dir);
+  // The names already in use, most used first: picking one keeps a place from being added twice.
+  const names = useMemo(() => {
+    const by = new Map();
+    fin.txns.forEach((x) => {
+      const key = !x.data.unknown && merchantKey(x.title);
+      if (!key) return;
+      const g = by.get(key) || { name: x.title, n: 0 };
+      g.n++;
+      by.set(key, g);
+    });
+    return [...by.values()].sort((a, b) => b.n - a.n).map((g) => g.name);
+  }, [fin]);
   const [skip, setSkipOn] = useState(!!t?.data.skip);
   const [note, setNote] = useState(t?.data.note || '');
   const [mvr, setMvr] = useState(t?.data.mvr != null ? String(t.data.mvr) : '');
@@ -343,7 +356,7 @@ export function TxnSheet({ fin, id, onClose }) {
       if (own && (other || d.other)) data.other = other || null;
       else if (!own && d.other) data.other = null;
       if (toCash) await ensureCash(fin, d.date);
-      const title = renamed ? displayName(name.trim()) : t.title;
+      const title = !renamed ? t.title : names.includes(name) ? name : displayName(name.trim());
       if (renamed) data = { ...data, party: name.trim(), unknown: false, cat: d.catSet ? d.cat : autoCategory({ ...data, dir, party: name.trim(), title }, fin.rules) };
       // Turned round: whatever it paid back, or was paid back by, no longer holds.
       if (flipped) data = { ...data, dir, readDir: d.readDir || d.dir, split: null, paysFor: null, passOk: null };
@@ -420,7 +433,8 @@ export function TxnSheet({ fin, id, onClose }) {
         ))}
       </div>
       <Field label={dir === 'in' ? 'From' : 'To'} hint={d.unknown ? 'Added from a balance check. When a statement shows it, the two join.' : undefined}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={d.unknown ? 'Not known yet' : t.title} />
+        <Picker allowNew value={name} onChange={(e) => setName(e.target.value)} placeholder="Not known yet" aria-label={dir === 'in' ? 'From' : 'To'}
+          options={[...(name && !names.includes(name) ? [name] : []), ...names].map((n) => ({ value: n, label: n }))} />
       </Field>
 
       <Field label="Category">

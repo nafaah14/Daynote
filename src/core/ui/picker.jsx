@@ -40,7 +40,7 @@ let seq = 0;
 /** The page's CSS zoom (html is zoomed on phones): rects come back scaled, fixed offsets are not. */
 const pageZoom = () => parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
 
-export function Picker({ options, value, onChange, disabled, className = '', style, placeholder = 'Choose…', id, title, 'aria-label': ariaLabel }) {
+export function Picker({ options, value, onChange, disabled, className = '', style, placeholder = 'Choose…', id, title, allowNew = false, 'aria-label': ariaLabel }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [active, setActive] = useState(-1);
@@ -56,13 +56,16 @@ export function Picker({ options, value, onChange, disabled, className = '', sty
 
   const cur = String(value ?? '');
   const picked = options.find((o) => !o.heading && o.value === cur);
-  const searchable = options.filter((o) => !o.heading).length > SEARCH_FROM;
+  const searchable = allowNew || options.filter((o) => !o.heading).length > SEARCH_FROM;
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     if (!t) return options;
-    return options.filter((o) => !o.heading && o.label.toLowerCase().includes(t));
-  }, [options, q]);
+    const found = options.filter((o) => !o.heading && o.label.toLowerCase().includes(t));
+    // `allowNew`: what was typed can be picked as it is, offered last so a match comes first.
+    if (allowNew && !found.some((o) => o.label.toLowerCase() === t)) found.push({ value: q.trim(), label: `New: ${q.trim()}` });
+    return found;
+  }, [options, q, allowNew]);
   const choosable = shown.map((o, i) => (o.heading || o.disabled ? -1 : i)).filter((i) => i >= 0);
 
   // Closing: drop our history entry, then report the pick (see the note above).
