@@ -80,6 +80,17 @@ function FinanceScreen() {
     setParams(next, { replace: true });
     setAdding({ method: params.get('how') || undefined });
   }, [params, setParams]);
+  // ?connect=<payment> (from Payments) opens its sheet, and leaves the address at once for the same
+  // reason: closing the sheet steps Back, and an address still naming it would open it again.
+  const [connecting, setConnecting] = useState('');
+  useEffect(() => {
+    const id = params.get('connect');
+    if (!id) return;
+    const next = new URLSearchParams(params);
+    next.delete('connect');
+    setParams(next, { replace: true });
+    setConnecting(id);
+  }, [params, setParams]);
   // To check isn't one of the tabs: it opens from the Summary or after an import.
   const tab = params.get('tab') === 'review' || TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'overview';
   const month = /^\d{4}(-\d{2})?$/.test(params.get('m') || '') ? params.get('m') : thisMonth();
@@ -119,7 +130,7 @@ function FinanceScreen() {
    */
   const pickTab = (id) => {
     if (id === tab) return;
-    const clear = { q: '', cat: '', account: '', place: '', day: '', view: '', flow: '', trip: '', connect: '' };
+    const clear = { q: '', cat: '', account: '', place: '', day: '', view: '', flow: '', trip: '' };
     if (id === 'overview' && loc.state?.fromSummary) return nav(-1);
     if (tab === 'overview') return set({ ...clear, tab: id }, false, { fromSummary: true });
     set({ ...clear, tab: id === 'overview' ? '' : id });
@@ -192,7 +203,7 @@ function FinanceScreen() {
       {tab === 'subscriptions' && <Subscriptions fin={fin} />}
       {tab === 'reports' && <Reports fin={fin} />}
       {tab === 'savings' && <Savings fin={fin} />}
-      {tab === 'owed' && <Owed fin={fin} connect={params.get('connect') || ''} onConnect={(connect) => set({ connect })} />}
+      {tab === 'owed' && <Owed fin={fin} connect={connecting} onConnect={setConnecting} />}
       {tab === 'trips' && <Trips fin={fin} picked={params.get('trip') || ''} onPick={(trip) => set({ trip })} />}
 
       {adding && <QuickAdd fin={fin} start={adding} onClose={() => setAdding(null)} />}
