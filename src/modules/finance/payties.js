@@ -196,7 +196,7 @@ export function syncPay(fin, now = new Date()) {
   const refused = new Map();
   fin.payGone.forEach((p) => { if (!p.data.gone && items.has(p.data.itemId)) (p.data.txns || []).forEach((id) => refused.set(id, p.data.itemId)); });
   const linked = entryOf(fin);
-  // Entries whose transfers are gone, or changed amount since.
+  // Entries whose transfers are gone, or changed amount or day since.
   fin.payTx.forEach((p) => {
     const ids = p.data.txns || [];
     const item = items.get(p.data.itemId);
@@ -204,8 +204,9 @@ export function syncPay(fin, now = new Date()) {
     const live = ids.filter((id) => byId.has(id) && !isOwn(byId.get(id).data) && byId.get(id).data.dir === dirOf(item));
     let next = live.length === ids.length ? p : dropFrom(p, live, iso, true);
     const sum = live.reduce((n, id) => n + cents(mvrOf(byId.get(id).data, fin.settings).value), 0) / 100;
-    if (!next.deletedAt && p.data.auto && !p.data.edited && live.length && cents(sum) !== cents(p.data.amount)) {
-      next = { ...next, data: { ...next.data, amount: sum, allocations: allocate(item, entriesOf(fin, item).filter((x) => x.id !== p.id), p.data.date, sum, now) } };
+    const date = live.length ? byId.get(live[0]).data.date : p.data.date;
+    if (!next.deletedAt && p.data.auto && !p.data.edited && live.length && (cents(sum) !== cents(p.data.amount) || date !== p.data.date)) {
+      next = { ...next, data: { ...next.data, date, amount: sum, allocations: allocate(item, entriesOf(fin, item).filter((x) => x.id !== p.id), date, sum, now) } };
     }
     if (next !== p) entry.set(p.id, next);
     live.forEach((id) => { if (byId.get(id).data.payItem !== item.id) setTxn(byId.get(id), { payItem: item.id }); });

@@ -62,7 +62,8 @@ export function couldMatch(sms, st, settings = {}) {
   // A credit card's SMS is on that card's statement, and no other's.
   const known = settings.accounts?.byKey;
   if ((st.billed != null || known?.has(sms.account)) && sms.card && sms.account !== st.account) return false;
-  const late = days(st.statementDate || st.date, sms.date);
+  // By the day the bank gave, also when you changed the day shown (`readDate`).
+  const late = days(st.statementDate || st.date, sms.readDate || sms.date);
   if (late < -WINDOW.before || late > WINDOW.after) return false;
   return sameMerchant(sms, st) && sameAmount(sms, st, settings);
 }
@@ -113,7 +114,8 @@ export function fromRow(r) {
 function mergeInto(d, r) {
   const next = { ...d, keys: [...new Set([...(d.keys || []), r.key])], sources: [...new Set([...(d.sources || []), r.source])] };
   if (r.source === 'sms') {
-    Object.assign(next, { date: r.date, time: r.time, card: r.card, sms: r.raw });
+    // A day you set stays; the bank's is kept beside it.
+    Object.assign(next, d.dateSet ? { readDate: r.date } : { date: r.date, time: r.time }, { card: r.card, sms: r.raw });
     if (typed(d) && r.mvr != null) next.mvr = r.mvr;
     if (r.fx != null) Object.assign(next, { cur: r.cur, fx: r.fx });
     else if (d.billed != null && r.mvr != null) next.mvr = r.mvr;

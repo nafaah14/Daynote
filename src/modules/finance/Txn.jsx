@@ -7,7 +7,7 @@ import { Picker } from '../../core/ui/picker';
 import { CAT, pickableFor, autoCategory, displayName, merchantKey, resolveCat } from './categories';
 import { isOwn, mvrOf, countedOf, counts, fmt, scopeOf, scopeLabel, rateFor, isPassed, leftOutWhy, dayLabel, shortDay } from './money';
 import { setRule, saveSettings, setPassOk, ensureCash, removeTxn, saveTie, saveUntie, saveTurn, writeAnd, saveUnpay, savePay, outOfDebt, addRepayments } from './store';
-import { CASH, OUTSIDE, isWithdrawal, keyOf, otherOf, positions, signed } from './balance';
+import { CASH, OUTSIDE, isWithdrawal, keyOf, otherOf, positions, signed, nowParts } from './balance';
 import { Amount, MiniTxn } from './ui';
 import { OWN_WHY } from './review';
 import SplitSheet from './SplitSheet';
@@ -136,6 +136,11 @@ export function TxnSheet({ fin, id: startId, onClose }) {
   const name = edit.name ?? (d.unknown ? '' : t.title);
   const skip = edit.skip ?? !!d.skip;
   const note = edit.note ?? (d.note || '');
+  // The bank's own day is kept in `readDate` once you change it.
+  const date = edit.date || d.date;
+  const byHand = (d.sources || []).every((s) => s === 'manual');
+  const bankDay = byHand ? null : d.readDate || d.date;
+  const dateChanged = date !== d.date;
   const mvr = edit.mvr ?? (d.mvr != null ? String(d.mvr) : '');
   const keepRate = edit.keepRate ?? true;
   // The amount it cancels out with, and whether both stay left out or were counted (passOk).
@@ -150,7 +155,7 @@ export function TxnSheet({ fin, id: startId, onClose }) {
   const otherChanged = own && other !== otherNow;
   const ownChanged = own !== isOwn(d) || otherChanged;
   const pairChanged = !!partner && !own && cancel !== isPassed(d);
-  const dirty = renamed || catChanged || mvrChanged || ownChanged || pairChanged || skip !== !!d.skip || note.trim() !== (d.note || '');
+  const dirty = dateChanged || renamed || catChanged || mvrChanged || ownChanged || pairChanged || skip !== !!d.skip || note.trim() !== (d.note || '');
   const cash = isWithdrawal(d);
   const toCash = own && other === CASH;
   const rateNow = d.fx ? (typed || value) / d.fx : null;
@@ -159,6 +164,14 @@ export function TxnSheet({ fin, id: startId, onClose }) {
     // Saving is looking at it: To check stops asking.
     let data = { ...d, note: note.trim(), skip, checked: true };
     let rest = [];
+    // Another day: the time was for the old one, unless it's back on the bank's.
+    if (dateChanged) {
+      const back = date === bankDay;
+      Object.assign(data, {
+        date, dateSet: !back, readDate: back ? null : bankDay,
+        time: back ? d.readTime ?? d.time ?? null : null, readTime: back || byHand ? null : d.readTime ?? d.time ?? null,
+      });
+    }
     if (ownChanged) {
       // Stops being this move, or goes somewhere else: a tie you made no longer holds.
       rest = release(fin.txns, id).filter((x) => x.id !== id);
@@ -182,7 +195,8 @@ export function TxnSheet({ fin, id: startId, onClose }) {
       await writeAnd(fin, [...rest, { ...t, title, data: { ...data, cat, catSet: false } }], { rules });
     } else {
       if (catChanged) data = { ...data, cat, catSet: true };
-      if (ownChanged) await writeAnd(fin, [...rest, { ...t, title, data }]);
+      // Another day can match other transfers.
+      if (ownChanged || dateChanged) await writeAnd(fin, [...rest, { ...t, title, data }]);
       else await fin.repo.update(id, { title, data });
     }
     if (pairChanged) await setPassOk(fin, partner, cancel ? false : id);
@@ -289,6 +303,9 @@ export function TxnSheet({ fin, id: startId, onClose }) {
             <Field label={d.dir === 'in' ? 'From' : 'To'} hint={d.unknown ? 'Added from a balance check. When a statement shows it, the two join.' : undefined}>
               <Picker allowNew value={name} onChange={(e) => set({ name: e.target.value })} placeholder="Not known yet" aria-label={d.dir === 'in' ? 'From' : 'To'}
                 options={[...(name && !names.includes(name) ? [name] : []), ...names].map((n) => ({ value: n, label: n }))} />
+            </Field>
+            <Field label="Date" hint={bankDay && date !== bankDay ? `The bank says ${dayLabel(bankDay)}.` : undefined}>
+              <Input type="date" value={date} max={nowParts().date} onChange={(e) => set({ date: e.target.value })} aria-label="Date" />
             </Field>
             {/* A move between your accounts has no category. */}
             {!own && (

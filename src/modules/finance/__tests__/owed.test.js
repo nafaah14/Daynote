@@ -123,6 +123,13 @@ describe('monthly payments follow the bank', () => {
     expect(live(run([...by.values()]).fin)).toEqual([]);
   });
 
+  it('follows a transaction whose day you change', () => {
+    const one = run([item({ match: { names, any: true } }), txn('a', '2026-01-31', 'in', 3500, 'TENANT')]);
+    const two = run(one.all.map((r) => (r.id === 'a' ? { ...r, data: { ...r.data, date: '2026-02-01' } } : r)));
+    expect(two.fin.payTx[0].data).toMatchObject({ date: '2026-02-01', allocations: [{ month: '2026-02', amount: 3500 }] });
+    expect(syncPay(two.fin, NOW).write).toEqual([]);
+  });
+
   it('keeps your own entry when its transaction goes', () => {
     const one = run([item({ match: { names, any: true } }), typed('h1', '2026-01-10', 3500), txn('a', '2026-01-11', 'in', 3500, 'TENANT')]);
     const gone = run(one.all.map((r) => (r.id === 'a' ? { ...r, deletedAt: 'x' } : r)));
