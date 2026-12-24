@@ -283,7 +283,9 @@ export function keyIndex(records, value = () => true) {
   return by;
 }
 
-const sameRow = (a, b) => a.dir === b.dir && (a.billed ?? a.mvr) === (b.billed ?? b.mvr)
+/** The direction as the bank's row was read: you may have corrected `dir` since (`readDir`). */
+const read = (d) => d.readDir || d.dir;
+const sameRow = (a, b) => read(a) === read(b) && (a.billed ?? a.mvr) === (b.billed ?? b.mvr)
   && (a.account === b.account || !a.account?.includes('··') || !b.account?.includes('··'));
 const seenAs = (index, key, d) => (index.get(key) || []).find((s) => !key.startsWith('st:') || sameRow(s.d, d));
 
@@ -307,7 +309,7 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
   // One statement row is also known by where it left the balance, so the same month as CSV and
   // as PDF can't go in twice. Stored rows a key already names are not available to another.
   const spot = (d) => (d.balance == null || d.billed != null || !(d.sources || [d.source]).includes('statement')
-    ? null : `${d.account}|${d.book}|${d.dir}|${d.mvr}|${d.balance}`);
+    ? null : `${d.account}|${d.book}|${read(d)}|${d.mvr}|${d.balance}`);
   const named = keyIndex(rows.map((r) => ({ data: { ...r, keys: [r.key] } })));
   const spots = new Map();
   existing.forEach((t) => {

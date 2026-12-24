@@ -664,6 +664,9 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-split-extra { min-height: 2.8em; margin: 6px 0 0; }
 .fin-split-list { min-height: 240px; align-content: start; }
 .fin-split-list .fin-list-row { display: flex; align-items: center; gap: var(--sp-3); }
-.fin-split-row { display: flex; justify-content: space-between; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
+.fin-split-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
+.fin-split-gap { flex: 1; }
+.fin-txn-dir { flex: none; margin-bottom: var(--sp-3); }
+.fin-split-row [aria-pressed='true'] { border-color: var(--accent-finance); background: color-mix(in srgb, var(--accent-finance) 14%, transparent); }
 .fin-clear.is-off { visibility: hidden; }
 .fin-results.is-searching { min-height: 80vh; }

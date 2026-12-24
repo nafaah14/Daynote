@@ -98,6 +98,14 @@ describe('importing without doubles', () => {
     expect(again.create).toHaveLength(0);
   });
 
+  it('still knows a row you turned round when its statement comes again', () => {
+    const first = asRecords(planImport([], mib));
+    first[0].data = { ...first[0].data, readDir: first[0].data.dir, dir: first[0].data.dir === 'in' ? 'out' : 'in' };
+    const again = planImport(first, mib);
+    expect(again.dup).toBe(4);
+    expect(again.create).toHaveLength(0);
+  });
+
   it('skips the same SMS pasted twice, even in one paste', () => {
     const plan = planImport([], readSmsText(`${SMS_USD}\n\n${SMS_USD}`).rows);
     expect(plan.create).toHaveLength(1);

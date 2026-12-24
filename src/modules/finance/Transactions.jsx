@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Search, ReceiptText, X, RotateCcw, Trash2, Pencil, Users } from 'lucide-react';
+import { Search, ReceiptText, X, RotateCcw, Trash2, Pencil, Users, Eye, EyeOff } from 'lucide-react';
 import { Card, EmptyState, Sheet, Button, Field, Input, Select, Toggle, OptionRow } from '../../core/ui/components';
 import { Section, Cards, ItemCard } from '../../core/ui/kit';
 import { CAT, PICKABLE, pickableFor, GROUPS, groupOf, autoCategory, displayName, words, merchantKey, resolveCat } from './categories';
@@ -7,7 +7,7 @@ import {
   catOf, isOwn, mvrOf, countedOf, inPeriod, isYear, fmt, scopeOf, scopeLabel, rateFor, counts, isPassed, leftOutWhy,
 } from './money';
 import { setRule, refresh, restore, saveSettings, setPassOk, ensureCash } from './store';
-import { CASH, OUTSIDE, isWithdrawal, keyOf, otherOf } from './balance';
+import { CASH, OUTSIDE, isWithdrawal, keyOf, otherOf, nowParts } from './balance';
 import { CatBadge, Amount } from './ui';
 import { dayLabel, shortDay } from './money';
 import { OWN_WHY } from './review';
@@ -17,14 +17,22 @@ import { paysForOf } from './split';
 
 /**
  * The month's (or year's) transactions, newest first, a section per day with the day's spending.
- * Filters: words (merchant, person, note, account), category, account, place, one day. Deleted ones are
- * kept and listed at the foot to restore.
+ * Filters: words (merchant, person, note, account), category, account, place, one day. What the
+ * Summary doesn't count can be hidden (kept on this device). Deleted ones are kept and listed at the
+ * foot to restore.
  */
 export default function Transactions({ fin, month, filters, setFilters, onAdd }) {
   const [open, setOpen] = useState(null);
   const [editPlace, setEditPlace] = useState(null);
   const [showDeleted, setShowDeleted] = useState(false);
   const [splitting, setSplitting] = useState(false);
+  const [countedOnly, setCountedOnly] = useState(() => localStorage.getItem(COUNTED_KEY) === '1');
+  const toggleCounted = () => {
+    try { localStorage.setItem(COUNTED_KEY, countedOnly ? '' : '1'); } catch { /* ignore */ }
+    setCountedOnly(!countedOnly);
+  };
+  // Asking for what isn't counted shows it whatever the switch says.
+  const hiding = countedOnly && filters.cat !== 'skip' && filters.cat !== CAT.own.id;
   const { q = '', cat = '', account = '', day = '', place = '' } = filters;
   // The view is in the URL, and the last one picked is kept on this device as the default.
   const view = [filters.view, localStorage.getItem(VIEW_KEY)].find((v) => VIEWS.some((x) => x.id === v)) || 'date';
@@ -58,12 +66,14 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       if (day ? d.date !== day : !inPeriod(d.date, month)) return false;
       // 'skip' = Not counted: between your accounts, cancelled out, or left out by you.
       if (cat === 'skip' ? counts(d) : cat.startsWith('g-') ? groupOf(catOf(d))?.id !== cat : cat && catOf(d) !== cat) return false;
+      // Nothing of it counts: own transfers, left out, paid back in full. A part that counts stays.
+      if (hiding && !counts(d)) return false;
       if (account && d.account !== account) return false;
       if (place && merchantKey(t.title) !== place) return false;
       if (want && !words(`${t.title} ${d.party} ${d.note} ${d.account} ${d.cur}`).includes(` ${want}`)) return false;
       return true;
     });
-  }, [fin, month, q, cat, account, day, place]);
+  }, [fin, month, q, cat, account, day, place, hiding]);
 
   // By date (a section per day, newest first), by amount (one list, largest first), or a
   // section per category / place, the biggest spend first.
@@ -135,6 +145,9 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
             {places.map(([k, name]) => <option key={k} value={k}>{name}</option>)}
           </Select>
         )}
+        {/* Picking a day outside the month or year shown moves to its month. */}
+        <Input type="date" value={day} max={nowParts().date} placeholder="Any day" aria-label="Day"
+          onChange={(e) => { const d = e.target.value; setFilters(d && !inPeriod(d, month) ? { day: d, m: d.slice(0, 7) } : { day: d }); }} />
       </div>
       <div className="segmented fin-view" role="radiogroup" aria-label="Show transactions">
         {VIEWS.map((v) => (
@@ -149,14 +162,13 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
         {/* Kept in place when there is nothing to clear, so nothing moves. */}
         <Button variant="outline" size="sm" className={`btn btn-outline btn-sm fin-clear ${filterOn ? '' : 'is-off'}`}
           onClick={() => setFilters({ q: '', cat: '', account: '', place: '', day: '' })}><X size={14} /> Clear filters</Button>
+        <span className="fin-split-gap" />
+        <Button variant="outline" size="sm" aria-pressed={countedOnly} onClick={toggleCounted}
+          title={countedOnly ? 'Show what the Summary doesn’t count' : 'Hide what the Summary doesn’t count'}>
+          {countedOnly ? <EyeOff size={14} /> : <Eye size={14} />} Counted only
+        </Button>
         <Button variant="outline" size="sm" onClick={() => setSplitting(true)}><Users size={14} /> Split or paid back</Button>
       </div>
-      {day && (
-        <button type="button" className="kit-showing" onClick={() => setFilters({ day: '' })}>
-          Showing {dayLabel(day)} · <strong>Show the month</strong>
-        </button>
-      )}
-
  
       {/* Tall while searching, so fewer results don't pull the search box down the screen. */}
       <div className={q ? 'fin-results is-searching' : 'fin-results'}>
@@ -170,9 +182,9 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
 
       {groups.length === 0 ? (
         <Card>
-          <EmptyState icon={ReceiptText} title={filterOn ? 'Nothing matches' : `No transactions this ${isYear(month) ? 'year' : 'month'}`}
-            body={filterOn ? 'Try another word or category.' : 'Import a statement or paste SMS, or add one.'}
-            action={!filterOn && <Button variant="primary" onClick={() => onAdd('')}>Add</Button>} />
+          <EmptyState icon={ReceiptText} title={filterOn || hiding ? 'Nothing matches' : `No transactions this ${isYear(month) ? 'year' : 'month'}`}
+            body={filterOn ? 'Try another word or category.' : hiding ? 'Turn off Counted only to see the rest.' : 'Import a statement or paste SMS, or add one.'}
+            action={!filterOn && !hiding && <Button variant="primary" onClick={() => onAdd('')}>Add</Button>} />
         </Card>
       ) : groups.map((g) => {
         const cards = (
@@ -234,6 +246,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
 }
 
 const VIEW_KEY = 'daybook.finance.view';
+const COUNTED_KEY = 'daybook.finance.countedOnly';
 const VIEWS = [
   { id: 'date', label: 'Date' },
   { id: 'amount', label: 'Amount' },
@@ -291,8 +304,9 @@ export function TxnSheet({ fin, id, onClose }) {
   const ctx = fin.settings.accounts;
   const otherNow = t ? t.data.other || otherOf(t.data, ctx) || '' : '';
   const [other, setOther] = useState(otherNow);
-  // One added from a balance check without knowing what it was.
-  const [name, setName] = useState('');
+  // Who it was from or to, and which way the money went: both can be read wrong.
+  const [name, setName] = useState(t && !t.data.unknown ? t.title : '');
+  const [dir, setDir] = useState(t?.data.dir);
   const [skip, setSkipOn] = useState(!!t?.data.skip);
   const [note, setNote] = useState(t?.data.note || '');
   const [mvr, setMvr] = useState(t?.data.mvr != null ? String(t.data.mvr) : '');
@@ -306,7 +320,14 @@ export function TxnSheet({ fin, id, onClose }) {
   if (!t) return null;
   const d = t.data;
   const { value, est } = mvrOf(d, fin.settings);
+  const flipped = dir !== d.dir;
+  const renamed = !!name.trim() && (d.unknown || name.trim() !== t.title);
   const catChanged = cat !== resolveCat(d.cat || 'other');
+  const turn = (next) => {
+    setDir(next);
+    // The other way round has its own categories.
+    setCat(next === d.dir ? resolveCat(d.cat || 'other') : autoCategory({ ...d, dir: next, title: t.title }, fin.rules));
+  };
   const scope = scopeOf(d);
   const typed = Number(String(mvr).replace(/,/g, '')) || null;
   const mvrChanged = d.fx != null && typed != null && Math.abs(typed - (d.mvr ?? -1)) > 0.004;
@@ -322,11 +343,12 @@ export function TxnSheet({ fin, id, onClose }) {
       if (own && (other || d.other)) data.other = other || null;
       else if (!own && d.other) data.other = null;
       if (toCash) await ensureCash(fin, d.date);
-      const named = d.unknown && name.trim();
-      const title = named ? displayName(named) : t.title;
-      if (named) data = { ...data, party: named, unknown: false, cat: d.catSet ? d.cat : autoCategory({ ...data, party: named, title }, fin.rules) };
+      const title = renamed ? displayName(name.trim()) : t.title;
+      if (renamed) data = { ...data, party: name.trim(), unknown: false, cat: d.catSet ? d.cat : autoCategory({ ...data, dir, party: name.trim(), title }, fin.rules) };
+      // Turned round: whatever it paid back, or was paid back by, no longer holds.
+      if (flipped) data = { ...data, dir, readDir: d.readDir || d.dir, split: null, paysFor: null, passOk: null };
       // Count both halves (each keeps the other's id), or leave both out again.
-      const pairChanged = partner && cancel !== isPassed(d);
+      const pairChanged = !flipped && partner && cancel !== isPassed(d);
       if (pairChanged) data.passOk = cancel ? false : partner.id;
       if (mvrChanged) {
         data = { ...data, mvr: Math.round(typed * 100) / 100, mvrSet: true };
@@ -335,14 +357,14 @@ export function TxnSheet({ fin, id, onClose }) {
           saveSettings(fin, { rateBy });
         }
       }
-      if (catChanged && applyTo !== 'one' && !(d.unknown && !named)) {
+      if (catChanged && !flipped && applyTo !== 'one' && !(d.unknown && !renamed)) {
         // The merchant's rule decides from now on, for this one and every other.
         const rules = setRule(fin, title, cat, applyTo === 'amount' ? data.mvr : null);
         fin.repo.update(t.id, { title, data: { ...data, cat, catSet: false } });
         const txns = fin.txns.map((x) => (x.id === t.id ? { ...x, title, data: { ...data, cat, catSet: false } } : x));
         await refresh(fin, { rules, txns });
       } else {
-        fin.repo.update(t.id, { title, data: catChanged ? { ...data, cat, catSet: true } : data });
+        fin.repo.update(t.id, { title, data: catChanged || flipped ? { ...data, cat, catSet: true } : data });
       }
       if (pairChanged) await setPassOk(fin, partner, cancel ? false : t.id);
       onClose();
@@ -370,7 +392,7 @@ export function TxnSheet({ fin, id, onClose }) {
         </>
       )}>
       <div className="fin-txn-head">
-        <Amount dir={d.dir} value={mvrChanged ? typed : value} est={est && !mvrChanged} />
+        <Amount dir={dir} value={mvrChanged ? typed : value} est={est && !mvrChanged} />
         {d.fx != null && <span className="fin-txn-fx">{d.cur} {fmt(d.fx)}{rateNow ? ` · rate ${rateNow.toFixed(4)}` : ''}</span>}
         <span className="fin-txn-when">
           {dayLabel(d.date)}{d.time ? ` · ${d.time}` : ''} · {d.account || 'Unknown account'}
@@ -392,11 +414,14 @@ export function TxnSheet({ fin, id, onClose }) {
         </>
       )}
 
-      {d.unknown && (
-        <Field label={d.dir === 'in' ? 'Where it came from' : 'Where it went'} hint="Added from a balance check. When a statement shows it, the two join.">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Not known yet" />
-        </Field>
-      )}
+      <div className="segmented fin-txn-dir" role="radiogroup" aria-label="Which way the money went">
+        {[['out', 'Money out'], ['in', 'Money in']].map(([id, label]) => (
+          <button key={id} type="button" role="radio" aria-checked={dir === id} className={`segment ${dir === id ? 'is-on' : ''}`} onClick={() => turn(id)}>{label}</button>
+        ))}
+      </div>
+      <Field label={dir === 'in' ? 'From' : 'To'} hint={d.unknown ? 'Added from a balance check. When a statement shows it, the two join.' : undefined}>
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={d.unknown ? 'Not known yet' : t.title} />
+      </Field>
 
       <Field label="Category">
         <Select value={cat} onChange={(e) => {
@@ -406,11 +431,11 @@ export function TxnSheet({ fin, id, onClose }) {
           if (next === 'rent' && d.mvr != null) setApplyTo('amount');
           else if (applyTo === 'amount' && cat === 'rent') setApplyTo('all');
         }}>
-          {pickableFor(d.dir).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-          {!pickableFor(d.dir).some((c) => c.id === cat) && <option value={cat}>{CAT[cat]?.label}</option>}
+          {pickableFor(dir).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          {!pickableFor(dir).some((c) => c.id === cat) && <option value={cat}>{CAT[cat]?.label}</option>}
         </Select>
       </Field>
-      {catChanged && !(d.unknown && !name.trim()) && (
+      {catChanged && !flipped && !(d.unknown && !name.trim()) && (
         <Field label="Apply to" hint={applyTo === 'amount'
           ? `Past and future payments to ${t.title} of MVR ${fmt(d.mvr)} go in ${CAT[cat]?.label}; other amounts stay as they are.`
           : applyTo === 'all' ? `Past and future transactions from ${t.title} go in ${CAT[cat]?.label} too.` : 'Only this transaction changes.'}>

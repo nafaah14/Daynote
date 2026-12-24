@@ -22,7 +22,7 @@ const monthOf = (v) => { const [y, m] = v.split('-').map(Number); return { y, m:
 const pageZoom = () => parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
 let seq = 0;
 
-export function DateField({ value, onChange, min, max, disabled, className = '', style, id, title, 'aria-label': ariaLabel }) {
+export function DateField({ value, onChange, min, max, disabled, className = '', style, id, title, placeholder = 'Pick a date', 'aria-label': ariaLabel }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState(() => monthOf(value || todayIso()));
   const [pos, setPos] = useState(null);
@@ -122,7 +122,7 @@ export function DateField({ value, onChange, min, max, disabled, className = '',
         className={`input picker-field ${open ? 'is-open' : ''} ${className}`}
         aria-haspopup="dialog" aria-expanded={open} aria-label={ariaLabel && value ? `${ariaLabel}: ${show(value)}` : ariaLabel}
         onClick={toggle}>
-        <span className={`picker-value ${value ? '' : 'is-empty'}`}>{value ? show(value) : 'Pick a date'}</span>
+        <span className={`picker-value ${value ? '' : 'is-empty'}`}>{value ? show(value) : placeholder}</span>
         <CalendarDays size={16} className="date-icon" aria-hidden />
       </button>
       {open && createPortal(
