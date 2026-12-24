@@ -9,6 +9,10 @@ import './picker.css';
  * 'YYYY-MM-DD' (or ''), min, max, onChange with `e.target.value`. `Input type="date"`
  * (components.jsx) renders this.
  *
+ * The month and year at the top zoom out: the title of the days shows the months, the year shows
+ * years, so another year is three taps away. `level` 'month' or 'year' picks one of those instead
+ * ('YYYY-MM' / 'YYYY'), with `label` as the text to press.
+ *
  * Back closes only the calendar, and a pick is reported once its history entry is gone — the
  * same way as picker.jsx.
  */
@@ -22,9 +26,13 @@ const monthOf = (v) => { const [y, m] = v.split('-').map(Number); return { y, m:
 const pageZoom = () => parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
 let seq = 0;
 
-export function DateField({ value, onChange, min, max, disabled, className = '', style, id, title, placeholder = 'Pick a date', 'aria-label': ariaLabel }) {
+export function DateField({ value, onChange, min, max, disabled, className = '', style, id, title, placeholder = 'Pick a date', level = 'day', label, 'aria-label': ariaLabel }) {
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState(() => monthOf(value || todayIso()));
+  // A month or year value as a day, so it can be read like one.
+  const dayOf = (v) => (v.length === 4 ? `${v}-01-01` : v.length === 7 ? `${v}-01` : v);
+  const base = level === 'day' ? 'days' : level === 'month' ? 'months' : 'years';
+  const [zoom, setZoom] = useState(base);
+  const [view, setView] = useState(() => monthOf(dayOf(value || todayIso())));
   const [pos, setPos] = useState(null);
   const fieldRef = useRef(null);
   const popRef = useRef(null);
@@ -53,8 +61,9 @@ export function DateField({ value, onChange, min, max, disabled, className = '',
 
   const toggle = () => {
     if (open) return close(undefined);
-    const at = value || (min && today < min ? min : max && today > max ? max : today);
+    const at = value ? dayOf(value) : (min && today < min ? min : max && today > max ? dayOf(max) : today);
     setView(monthOf(at));
+    setZoom(base);
     setOpen(true);
   };
 
@@ -113,43 +122,104 @@ export function DateField({ value, onChange, min, max, disabled, className = '',
   const step = (d) => setView(({ y, m }) => { const x = new Date(y, m + d, 1); return { y: x.getFullYear(), m: x.getMonth() }; });
   const first = new Date(view.y, view.m, 1).getDay();
   const length = new Date(view.y, view.m + 1, 0).getDate();
-  const prevOff = min && iso(view.y, view.m, 1) <= min;
-  const nextOff = max && iso(view.y, view.m, length) >= max;
+  // Twelve years to a page.
+  const from = view.y - ((view.y - 2016) % 12 + 12) % 12;
+  // The first and last day of what is on the page, and how far an arrow moves.
+  const page = zoom === 'days' ? { first: iso(view.y, view.m, 1), last: iso(view.y, view.m, length), by: 1, unit: 'Month' }
+    : zoom === 'months' ? { first: iso(view.y, 0, 1), last: iso(view.y, 11, 31), by: 12, unit: 'Year' }
+      : { first: iso(from, 0, 1), last: iso(from + 11, 11, 31), by: 144, unit: 'Years' };
+  const prevOff = min && page.first <= dayOf(min);
+  const nextOff = max && page.last >= dayOf(max);
+  // A month or year with no day inside min and max.
+  const outOf = (v) => (min && v < min.slice(0, v.length)) || (max && v > max.slice(0, v.length));
+  const pickMonth = (m) => {
+    if (level === 'month') return close(`${view.y}-${two(m + 1)}`);
+    setView({ y: view.y, m });
+    return setZoom('days');
+  };
+  const pickYear = (y) => {
+    if (level === 'year') return close(String(y));
+    setView({ y, m: view.m });
+    return setZoom('months');
+  };
 
   return (
     <>
-      <button ref={fieldRef} type="button" id={id} title={title} style={style} disabled={disabled}
-        className={`input picker-field ${open ? 'is-open' : ''} ${className}`}
-        aria-haspopup="dialog" aria-expanded={open} aria-label={ariaLabel && value ? `${ariaLabel}: ${show(value)}` : ariaLabel}
-        onClick={toggle}>
-        <span className={`picker-value ${value ? '' : 'is-empty'}`}>{value ? show(value) : placeholder}</span>
-        <CalendarDays size={16} className="date-icon" aria-hidden />
-      </button>
+      {level === 'day' ? (
+        <button ref={fieldRef} type="button" id={id} title={title} style={style} disabled={disabled}
+          className={`input picker-field ${open ? 'is-open' : ''} ${className}`}
+          aria-haspopup="dialog" aria-expanded={open} aria-label={ariaLabel && value ? `${ariaLabel}: ${show(value)}` : ariaLabel}
+          onClick={toggle}>
+          <span className={`picker-value ${value ? '' : 'is-empty'}`}>{value ? show(value) : placeholder}</span>
+          <CalendarDays size={16} className="date-icon" aria-hidden />
+        </button>
+      ) : (
+        <button ref={fieldRef} type="button" id={id} title={title} style={style} disabled={disabled} className={className}
+          aria-haspopup="dialog" aria-expanded={open} aria-label={ariaLabel} onClick={toggle}>{label}</button>
+      )}
       {open && createPortal(
         <div ref={popRef} className="picker-pop date-pop" role="dialog" aria-label={ariaLabel || 'Pick a date'}
           style={pos || { visibility: 'hidden' }}>
           <div className="date-head">
-            <button type="button" className="date-nav" aria-label="Month before" disabled={!!prevOff} onClick={() => step(-1)}><ChevronLeft size={18} /></button>
-            <strong>{MONTHS[view.m]} {view.y}</strong>
-            <button type="button" className="date-nav" aria-label="Month after" disabled={!!nextOff} onClick={() => step(1)}><ChevronRight size={18} /></button>
+            <button type="button" className="date-nav" aria-label={`${page.unit} before`} disabled={!!prevOff} onClick={() => step(-page.by)}><ChevronLeft size={18} /></button>
+            {zoom === 'years' ? <strong>{from} – {from + 11}</strong> : (
+              <button type="button" className="date-title" title={zoom === 'days' ? 'Pick a month' : 'Pick a year'}
+                onClick={() => setZoom(zoom === 'days' ? 'months' : 'years')}>
+                {zoom === 'days' ? `${MONTHS[view.m]} ${view.y}` : view.y}
+              </button>
+            )}
+            <button type="button" className="date-nav" aria-label={`${page.unit} after`} disabled={!!nextOff} onClick={() => step(page.by)}><ChevronRight size={18} /></button>
           </div>
-          {/* Always six weeks, so the calendar never changes height between months. */}
-          <div className="date-grid">
-            {DAYS.map((d) => <span key={d} className="date-dow">{d}</span>)}
-            {Array.from({ length: 42 }, (_, i) => {
-              const n = i - first + 1;
-              if (n < 1 || n > length) return <span key={i} />;
-              const d = iso(view.y, view.m, n);
-              return (
-                <button key={i} type="button" disabled={!!out(d)} aria-pressed={d === value}
-                  className={`date-day ${d === value ? 'is-picked' : ''} ${d === today ? 'is-today' : ''}`}
-                  onClick={() => close(d)}>{n}</button>
-              );
-            })}
-          </div>
+          {zoom === 'days' && (
+            // Always six weeks, so the calendar never changes height between months.
+            <div className="date-grid">
+              {DAYS.map((d) => <span key={d} className="date-dow">{d}</span>)}
+              {Array.from({ length: 42 }, (_, i) => {
+                const n = i - first + 1;
+                if (n < 1 || n > length) return <span key={i} />;
+                const d = iso(view.y, view.m, n);
+                return (
+                  <button key={i} type="button" disabled={!!out(d)} aria-pressed={d === value}
+                    className={`date-day ${d === value ? 'is-picked' : ''} ${d === today ? 'is-today' : ''}`}
+                    onClick={() => close(d)}>{n}</button>
+                );
+              })}
+            </div>
+          )}
+          {zoom === 'months' && (
+            <div className="date-big">
+              {MONTHS.map((name, m) => {
+                const v = `${view.y}-${two(m + 1)}`;
+                const picked = value?.slice(0, 7) === v;
+                return (
+                  <button key={name} type="button" disabled={!!outOf(v)} aria-pressed={picked}
+                    className={`date-day ${picked ? 'is-picked' : ''} ${today.startsWith(v) ? 'is-today' : ''}`}
+                    onClick={() => pickMonth(m)}>{name.slice(0, 3)}</button>
+                );
+              })}
+            </div>
+          )}
+          {zoom === 'years' && (
+            <div className="date-big">
+              {Array.from({ length: 12 }, (_, i) => String(from + i)).map((y) => {
+                const picked = value?.slice(0, 4) === y;
+                return (
+                  <button key={y} type="button" disabled={!!outOf(y)} aria-pressed={picked}
+                    className={`date-day ${picked ? 'is-picked' : ''} ${today.startsWith(y) ? 'is-today' : ''}`}
+                    onClick={() => pickYear(Number(y))}>{y}</button>
+                );
+              })}
+            </div>
+          )}
           <div className="date-foot">
-            <button type="button" onClick={() => close('')}>Clear</button>
-            <button type="button" disabled={!!out(today)} onClick={() => close(today)}>Today</button>
+            {level === 'day' ? (
+              <>
+                <button type="button" onClick={() => close('')}>Clear</button>
+                <button type="button" disabled={!!out(today)} onClick={() => close(today)}>Today</button>
+              </>
+            ) : (
+              <button type="button" onClick={() => close(today.slice(0, level === 'month' ? 7 : 4))}>{level === 'month' ? 'This month' : 'This year'}</button>
+            )}
           </div>
         </div>,
         document.body,

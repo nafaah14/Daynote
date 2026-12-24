@@ -19,7 +19,8 @@ html:has(.fin-page) { scrollbar-gutter: stable; }
 .fin-q-search { margin: 0; }
 .fin-q-places { min-height: 86px; align-content: flex-start; }
 .fin-month { display: inline-flex; align-items: center; gap: 2px; }
-.fin-month-label { min-width: 132px; text-align: center; font-weight: 600; font-size: 14.5px; }
+.fin-month-label { min-width: 132px; height: 34px; padding: 0 6px; border: 0; border-radius: var(--r); background: none; color: var(--ink); font: inherit; text-align: center; font-weight: 600; font-size: 14.5px; cursor: pointer; }
+.fin-month-label:hover { background: var(--hover); }
 .fin-month-btn {
   display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r);
   border: 1px solid var(--rule); background: var(--card); color: var(--ink-2); cursor: pointer;

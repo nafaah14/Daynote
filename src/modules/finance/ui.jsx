@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { DateField } from '../../core/ui/date';
 import { CAT } from './categories';
 import { iconOf } from './icons';
 import { fmt, monthLabel, shiftMonth, thisMonth, isYear } from './money';
@@ -24,7 +25,9 @@ export function MonthBar({ value, onChange }) {
         <button type="button" className="fin-month-btn" aria-label={year ? 'Previous year' : 'Previous month'} onClick={() => onChange(shiftMonth(value, -1))}>
           <ChevronLeft size={18} />
         </button>
-        <span className={`fin-month-label ${year ? 'is-year' : ''}`}>{monthLabel(value)}</span>
+        <DateField level={year ? 'year' : 'month'} value={value} max={last} onChange={(e) => onChange(e.target.value)}
+          className={`fin-month-label ${year ? 'is-year' : ''}`} label={monthLabel(value)}
+          aria-label={`${monthLabel(value)}: pick another ${year ? 'year' : 'month'}`} />
         <button type="button" className="fin-month-btn" aria-label={year ? 'Next year' : 'Next month'} disabled={value >= last} onClick={() => onChange(shiftMonth(value, 1))}>
           <ChevronRight size={18} />
         </button>

@@ -59,6 +59,10 @@
 .date-pop { padding: 10px; }
 .date-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .date-head strong { font-size: 15px; }
+.date-title { border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; padding: 6px 12px; border-radius: var(--r-sm); cursor: pointer; }
+.date-title:hover { background: var(--hover); }
+/* Months or years: the same height as the six weeks, so nothing jumps between them. */
+.date-big { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(4, 1fr); gap: 4px; margin-top: 6px; height: 254px; }
 .date-nav, .date-day, .date-foot button { border: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; border-radius: var(--r-sm); }
 .date-nav { display: grid; place-items: center; width: 34px; height: 34px; }
 .date-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: 26px repeat(6, 36px); gap: 2px; margin-top: 6px; }
