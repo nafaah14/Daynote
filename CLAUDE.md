@@ -130,3 +130,9 @@ accounts: it never just leaves one, and is never spending or income. Keep track 
 - Ask Claude (`functions/_lib/financeCheck.js`, `POST /api/finance/check`): Claude only proposes;
   each fix is applied by the app when accepted. Statement rows are never removed, and a balance is
   only set to a figure the owner typed. It gets the rows since the last statements, not all history.
+
+## Finance: split bills and paying for someone (`split.js`, `SplitSheet.jsx`)
+
+The payment has `data.split` ('share' | 'theirs'), each transfer paying it back `data.paysFor`.
+`myMvr` is worked out on load, never trusted from storage. Totals of spending and money in use
+`countedOf`; balances and a row's own amount use `mvrOf` (the money did move).

@@ -13,6 +13,11 @@
 
 .fin-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: var(--sp-2) 0 var(--sp-3); }
 .fin-tabs { flex: 1 1 320px; }
+.fin-when { display: flex; justify-content: flex-end; margin-bottom: var(--sp-3); }
+/* A short tab has no scrollbar: keep its room so nothing shifts sideways between tabs. */
+html:has(.fin-page) { scrollbar-gutter: stable; }
+.fin-q-search { margin: 0; }
+.fin-q-places { min-height: 86px; align-content: flex-start; }
 .fin-month { display: inline-flex; align-items: center; gap: 2px; }
 .fin-month-label { min-width: 132px; text-align: center; font-weight: 600; font-size: 14.5px; }
 .fin-month-btn {
@@ -647,3 +652,15 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-settle-summary { margin: var(--sp-3) 0 0; font-size: 14px; white-space: pre-line; }
 .fin-settle-fixes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); padding: 10px 0; border-top: 1px solid var(--rule); font-size: 14px; }
 .fin-settle-fixes li > span { display: flex; flex-direction: column; gap: 2px; }
+
+/* Split a bill / paid for someone (Split.jsx). */
+.fin-split-search { margin: var(--sp-2) 0; }
+.fin-split-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: var(--sp-2); }
+.fin-split-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); padding: 10px 12px; border-radius: var(--r); background: var(--paper); }
+.fin-split-sum span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fin-split-sum small { font-size: 12px; color: var(--muted); }
+.fin-split-sum strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.fin-split-extra { min-height: 2.8em; margin: 6px 0 0; }
+.fin-split-list { min-height: 240px; align-content: start; }
+.fin-split-list .fin-list-row { display: flex; align-items: center; gap: var(--sp-3); }
+.fin-split-row { display: flex; justify-content: flex-end; margin: 0 0 var(--sp-2); }

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Plane, Plus, Pencil, X, Search, ChevronDown } from 'lucide-react';
 import { Card, EmptyState, Sheet, Button, Field, Input, Select } from '../../core/ui/components';
 import { CAT, pickableFor } from './categories';
-import { fmt, shortDay, mvrOf } from './money';
+import { countedOf, fmt, shortDay } from './money';
 import { nowParts } from './balance';
 import { accountName } from './report';
 import { KINDS, startLines, tripSummary, lineOf, isSpend, isPast, mainTrip } from './tripmath';
@@ -79,7 +79,7 @@ function Trip({ fin, trip, onEdit }) {
             {added.has(t.id) ? ' · added by you' : ''}{on ? '' : ' · taken out'}
           </small>
         </button>
-        <span className="fin-trip-amt">{fmt(mvrOf(t.data, fin.settings).value)}</span>
+        <span className="fin-trip-amt">{fmt(countedOf(t.data, fin.settings).value)}</span>
         {on && (data.lines || []).length > 0 ? (
           <button type="button" className="fin-trip-line" aria-expanded={moving === t.id} onClick={() => setMoving((m) => (m === t.id ? null : t.id))}>
             {line?.name || 'Other'} <ChevronDown size={12} />
@@ -167,7 +167,7 @@ function AddSheet({ fin, inside, onAdd, onClose }) {
   const [sel, setSel] = useState([]);
   const have = new Set(inside.map((t) => t.id));
   const want = q.trim().toLowerCase();
-  const list = fin.txns.filter((t) => isSpend(t) && !have.has(t.id) && (!want || `${t.title} ${mvrOf(t.data, fin.settings).value}`.toLowerCase().includes(want))).slice(0, 60);
+  const list = fin.txns.filter((t) => isSpend(t) && !have.has(t.id) && (!want || `${t.title} ${countedOf(t.data, fin.settings).value}`.toLowerCase().includes(want))).slice(0, 60);
   return (
     <Sheet open onClose={onClose} title="Add payments"
       footer={(<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!sel.length} onClick={() => onAdd(sel)}>Add {sel.length || ''}</Button></>)}>
@@ -182,7 +182,7 @@ function AddSheet({ fin, inside, onAdd, onClose }) {
             <label>
               <input type="checkbox" checked={sel.includes(t.id)} onChange={() => setSel((x) => (x.includes(t.id) ? x.filter((i) => i !== t.id) : [...x, t.id]))} />
               <span className="fin-list-name">{t.title}<small>{shortDay(t.data.date)}{year(t.data.date)} · {accountName(t.data, fin.settings.accounts)}</small></span>
-              <span className="fin-list-amt">{fmt(mvrOf(t.data, fin.settings).value)}</span>
+              <span className="fin-list-amt">{fmt(countedOf(t.data, fin.settings).value)}</span>
             </label>
           </li>
         ))}

@@ -1,4 +1,4 @@
-import { counts, catOf, mvrOf, fmt, shiftMonth } from './money';
+import { countedOf, counts, catOf, fmt, shiftMonth } from './money';
 import { CAT, groupOf, merchantKey, resolveCat } from './categories';
 import { positions } from './balance';
 import { chargesBySub, priceChange, servicesOf, subPerMonth, subScope } from './subs';
@@ -77,7 +77,7 @@ const takes = (cat, t) => {
 
 export const spentOn = (cat, txns, month, settings) => round2(txns
   .filter((t) => spends(t) && inMonth(t, month) && takes(cat, t))
-  .reduce((n, t) => n + mvrOf(t.data, settings).value, 0));
+  .reduce((n, t) => n + countedOf(t.data, settings).value, 0));
 
 /** The three months before this one that have anything in them. */
 const before = (txns, month) => [1, 2, 3].map((n) => shiftMonth(month, -n)).filter((m) => txns.some((t) => spends(t) && inMonth(t, m)));
@@ -117,7 +117,7 @@ export function ideas({ txns, subs, settings, month }) {
   const out = [];
   const months = before(txns, month);
   const now = txns.filter((t) => spends(t) && inMonth(t, month));
-  const value = (t) => mvrOf(t.data, settings).value;
+  const value = (t) => countedOf(t.data, settings).value;
   if (months.length) {
     const cats = [...new Set(now.map((t) => catOf(t.data)))].filter((c) => !FIXED_COSTS.has(c));
     cats.map((cat) => ({ cat, spent: spentOn(cat, txns, month, settings), usual: usual(cat, txns, month, settings) }))

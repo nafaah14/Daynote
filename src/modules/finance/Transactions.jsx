@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Search, ReceiptText, X, RotateCcw, Trash2, Pencil } from 'lucide-react';
+import { Search, ReceiptText, X, RotateCcw, Trash2, Pencil, Users } from 'lucide-react';
 import { Card, EmptyState, Sheet, Button, Field, Input, Select, Toggle, OptionRow } from '../../core/ui/components';
 import { Section, Cards, ItemCard } from '../../core/ui/kit';
 import { CAT, PICKABLE, pickableFor, GROUPS, groupOf, autoCategory, displayName, words, merchantKey, resolveCat } from './categories';
 import {
-  catOf, isOwn, mvrOf, inPeriod, isYear, fmt, scopeOf, scopeLabel, rateFor, counts, isPassed, leftOutWhy,
+  catOf, isOwn, mvrOf, countedOf, inPeriod, isYear, fmt, scopeOf, scopeLabel, rateFor, counts, isPassed, leftOutWhy,
 } from './money';
 import { setRule, refresh, restore, saveSettings, setPassOk, ensureCash } from './store';
 import { CASH, OUTSIDE, isWithdrawal, keyOf, otherOf } from './balance';
@@ -12,6 +12,7 @@ import { CatBadge, Amount } from './ui';
 import { dayLabel, shortDay } from './money';
 import { OWN_WHY } from './review';
 import { PlaceSheet } from './Edit';
+import SplitSheet from './SplitSheet';
 
 /**
  * The month's (or year's) transactions, newest first, a section per day with the day's spending.
@@ -22,6 +23,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
   const [open, setOpen] = useState(null);
   const [editPlace, setEditPlace] = useState(null);
   const [showDeleted, setShowDeleted] = useState(false);
+  const [splitting, setSplitting] = useState(false);
   const { q = '', cat = '', account = '', day = '', place = '' } = filters;
   // The view is in the URL, and the last one picked is kept on this device as the default.
   const view = [filters.view, localStorage.getItem(VIEW_KEY)].find((v) => VIEWS.some((x) => x.id === v)) || 'date';
@@ -81,7 +83,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       const k = keyOf(t);
       const g = by.get(k) || { key: k, items: [], out: 0, in: 0 };
       g.items.push(t);
-      if (counted(t)) g[t.data.dir === 'in' ? 'in' : 'out'] += val(t);
+      if (counted(t)) g[t.data.dir === 'in' ? 'in' : 'out'] += countedOf(t.data, fin.settings).value;
       by.set(k, g);
     });
     const list = [...by.values()];
@@ -101,7 +103,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     const s = { out: 0, in: 0 };
     rows.forEach((t) => {
       if (cat !== 'skip' && !counts(t.data)) return;
-      s[t.data.dir === 'in' ? 'in' : 'out'] += mvrOf(t.data, fin.settings).value;
+      s[t.data.dir === 'in' ? 'in' : 'out'] += (cat === 'skip' ? mvrOf : countedOf)(t.data, fin.settings).value;
     });
     return s;
   }, [rows, cat, fin.settings]);
@@ -141,6 +143,9 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
             {v.label}
           </button>
         ))}
+      </div>
+      <div className="fin-split-row">
+        <Button variant="outline" size="sm" onClick={() => setSplitting(true)}><Users size={14} /> Split or paid back</Button>
       </div>
       {day && (
         <button type="button" className="kit-showing" onClick={() => setFilters({ day: '' })}>
@@ -213,6 +218,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       )}
 
       {open && <TxnSheet fin={fin} id={open} onClose={() => setOpen(null)} />}
+      {splitting && <SplitSheet fin={fin} onClose={() => setSplitting(false)} />}
       {editPlace && <PlaceSheet fin={fin} placeKey={editPlace} onClose={() => setEditPlace(null)} />}
     </>
   );
@@ -246,6 +252,7 @@ function TxnCard({ t, fin, pair, onOpen, showDate }) {
           {meta}
           {(d.sources || []).length > 1 && <span className="fin-tag">SMS + statement</span>}
           {why && !isOwn(d) && <span className="fin-tag">{pair ? 'not counted' : why}</span>}
+          {!why && d.myMvr != null && <span className="fin-tag">{d.dir === 'out' ? `your share ${fmt(d.myMvr)}` : `${fmt(d.myMvr)} counts`}</span>}
           {pair && (
             <span className="fin-pair">
               {pair.data.dir === 'in' ? 'came in from' : 'went on to'} {pair.title} · {shortDay(pair.data.date)}
@@ -286,6 +293,7 @@ export function TxnSheet({ fin, id, onClose }) {
   const partner = t && fin.txns.find((x) => x.id === (t.data.passWith || (typeof t.data.passOk === 'string' ? t.data.passOk : null)));
   const [cancel, setCancel] = useState(() => !!t && isPassed(t.data));
   const [busy, setBusy] = useState(false);
+  const [splitting, setSplitting] = useState(false);
   if (!t) return null;
   const d = t.data;
   const { value, est } = mvrOf(d, fin.settings);
@@ -338,6 +346,9 @@ export function TxnSheet({ fin, id, onClose }) {
     fin.repo.softDelete(t.id);
     onClose();
   };
+
+  // Its own sheet in place of this one.
+  if (splitting) return <SplitSheet fin={fin} {...(d.dir === 'out' ? { payment: t.id } : { payment: d.paysFor || null, money: t.id })} onClose={onClose} />;
 
   return (
     <Sheet open onClose={onClose} title={t.title}
@@ -405,6 +416,13 @@ export function TxnSheet({ fin, id, onClose }) {
         <OptionRow title="Put in Cash"
           hint="Cash you take out counts as spent. Turn this on to keep it in your Cash account instead, and add what you buy with it as you go."
           control={<Toggle checked={toCash} onChange={(on) => { setOwn(on); setOther(on ? CASH : ''); }} label="Put in Cash" />} />
+      )}
+      {!isOwn(d) && (
+        <div className="fin-actions">
+          <Button variant="outline" onClick={() => setSplitting(true)}>
+            <Users size={14} /> {d.dir === 'out' ? (d.split ? `Split · your share ${fmt(d.myMvr)}` : 'Others pay me back') : d.paysFor ? 'Change what it pays back' : 'This pays me back'}
+          </Button>
+        </div>
       )}
       <OptionRow title="Between my accounts"
         hint={`Money moved to or from yourself: not spending, not money in.${d.ownAuto && d.ownWhy && d.own == null ? ` Marked automatically: ${OWN_WHY[d.ownWhy]?.toLowerCase() || 'your name'}.` : ''}`}

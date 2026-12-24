@@ -1,5 +1,5 @@
 import { merchantKey, words, CAT, resolveCat } from './categories';
-import { counts, catOf, mvrOf, monthLabel, shortDay } from './money';
+import { countedOf, counts, catOf, mvrOf, monthLabel, shortDay } from './money';
 import { keyOf } from './balance';
 import { methodOf, METHODS } from './quick';
 import { serviceOf } from './subs';
@@ -66,7 +66,7 @@ export function select(txns, f, settings, today) {
     if (cats.size && !cats.has(catOf(d))) return false;
     if (f.where !== 'all' && isAbroad(t) !== (f.where === 'intl')) return false;
     if (f.method && methodOf(d) !== f.method) return false;
-    const { value } = mvrOf(d, settings);
+    const { value } = countedOf(d, settings);
     if ((min != null && value < min) || (max != null && value > max)) return false;
     return !want || words(`${t.title} ${d.party} ${d.note}`).includes(` ${want}`);
   });
@@ -96,7 +96,7 @@ export function group(list, by, settings) {
     const [key, label] = keyFor(t, by, settings.accounts);
     const g = map.get(key) || { key, label, count: 0, total: 0 };
     g.count++;
-    g.total += mvrOf(t.data, settings).value;
+    g.total += countedOf(t.data, settings).value;
     map.set(key, g);
   });
   const rows = [...map.values()].map((g) => ({ ...g, avg: g.total / g.count }));
@@ -104,7 +104,7 @@ export function group(list, by, settings) {
 }
 
 export function totals(list, f, settings, today) {
-  const values = list.map((t) => mvrOf(t.data, settings).value);
+  const values = list.map((t) => countedOf(t.data, settings).value);
   const total = values.reduce((a, b) => a + b, 0);
   let [from, to] = rangeOf(f, today);
   if (!from) from = list.reduce((m, t) => (!m || t.data.date < m ? t.data.date : m), '');
@@ -152,7 +152,7 @@ export function chart(list, f, settings, today) {
     const key = ident(t);
     const s = used.get(key) || { key, label: byPlace ? t.title : accountName(t.data, ctx), total: 0, values: buckets.map(() => 0) };
     const i = at.get(t.data.date.slice(0, unit === 'day' ? 10 : unit === 'month' ? 7 : 4));
-    const v = mvrOf(t.data, settings).value;
+    const v = countedOf(t.data, settings).value;
     if (i != null) s.values[i] += v;
     s.total += v;
     used.set(key, s);

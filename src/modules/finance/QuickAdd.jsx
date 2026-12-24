@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Delete, CheckCircle2 } from 'lucide-react';
+import { Delete, CheckCircle2, Search, X } from 'lucide-react';
 import { Sheet, Button, Field, Input, Select } from '../../core/ui/components';
 import { CAT, pickableFor, displayName, placeName, merchantKey } from './categories';
 import { CASH, nowParts, addDays } from './balance';
@@ -55,7 +55,8 @@ export default function QuickAdd({ fin, start = {}, onClose }) {
   const [amount, setAmount] = useState('');
   const [cur, setCur] = useState('MVR');
   const [place, setPlace] = useState(start.name || '');
-  const [typing, setTyping] = useState(!!start.name);
+  // What is typed in the place search; a new name typed there is the place.
+  const [q, setQ] = useState(start.name || '');
   const [cat, setCat] = useState('');
   const [date, setDate] = useState(today);
   const [from, setFrom] = useState('');
@@ -76,9 +77,11 @@ export default function QuickAdd({ fin, start = {}, onClose }) {
   const places = useMemo(() => (move ? [] : placesFor(fin.txns, dir, how, today)), [fin, dir, how, move, today]);
   const known = places.find((p) => merchantKey(p.name) === merchantKey(place));
   const shown = touch ? SHOW_PLACES - 1 : SHOW_PLACES;
-  const matches = typing && place.trim()
-    ? places.filter((p) => p.name.toLowerCase().includes(place.trim().toLowerCase())).slice(0, shown)
-    : places.slice(0, shown);
+  const want = q.trim().toLowerCase();
+  const found = (want ? places.filter((p) => p.name.toLowerCase().includes(want)) : places).slice(0, shown);
+  // What is chosen is always among the chips, first when it isn't one of the suggestions.
+  const chosen = place.trim() ? known || { key: merchantKey(place), name: place.trim() } : null;
+  const matches = chosen && !found.some((p) => p.key === chosen.key) ? [chosen, ...found] : found;
   const name = place.trim() ? known?.name || placeName(displayName(place), fin.settings) : '';
   const auto = name ? usualCat(fin.txns, name, dir, fin.rules, how) : dir === 'in' ? 'income' : 'other';
   const useCat = cat || auto;
@@ -93,7 +96,7 @@ export default function QuickAdd({ fin, start = {}, onClose }) {
   const ok = value > 0 && date && (move ? fromKey && toKey : !!name);
 
   const dayName = date === today ? 'Today' : date === addDays(today, -1) ? 'Yesterday' : shortDay(date);
-  const pickDir = (d) => { setDir(d); setPlace(''); setTyping(false); setCat(''); };
+  const pickDir = (d) => { setDir(d); setPlace(''); setQ(''); setCat(''); };
   const pickAccount = (k) => { setAccount(k); if (ctx.byKey.get(k)?.currency === 'USD') setCur('USD'); else if (acc?.currency === 'USD') setCur('MVR'); };
 
   const save = async (again) => {
@@ -105,7 +108,7 @@ export default function QuickAdd({ fin, start = {}, onClose }) {
       try { localStorage.setItem(LAST_KEY, JSON.stringify({ method: how, account: acc?.kind === 'cash' ? account : acc?.key || account })); } catch { /* ignore */ }
       if (!again) return onClose();
       setSaved(`Added ${cur} ${fmt(value)}${move ? '' : ` · ${name}`}`);
-      setAmount(''); setPlace(''); setTyping(false); setCat(''); setNote('');
+      setAmount(''); setPlace(''); setQ(''); setCat(''); setNote('');
     } finally {
       setBusy(false);
     }
@@ -159,15 +162,16 @@ export default function QuickAdd({ fin, start = {}, onClose }) {
 
             <div className="fin-q-group">
               <span className="eyebrow">{dir === 'in' ? 'From' : 'Place'}</span>
-              {typing && <Input value={place} autoFocus aria-label="Place name" placeholder="Type its name" onChange={(e) => { setPlace(e.target.value); setCat(''); }} />}
-              <div className="fin-q-picks">
+              <label className="fin-search fin-q-search">
+                <Search size={16} />
+                <input value={q} aria-label="Search places" placeholder="Search, or type a new name" onChange={(e) => { setQ(e.target.value); setPlace(e.target.value); setCat(''); }} />
+                {q && <button type="button" aria-label="Clear" onClick={() => { setQ(''); setPlace(''); setCat(''); }}><X size={15} /></button>}
+              </label>
+              <div className="fin-q-picks fin-q-places">
                 {matches.map((p) => (
-                  <button key={p.key} type="button" className={`fin-q-pick ${known?.key === p.key ? 'is-on' : ''}`} aria-pressed={known?.key === p.key}
-                    onClick={() => { setPlace(p.name); setTyping(false); setCat(''); }}>{p.name}</button>
+                  <button key={p.key} type="button" className={`fin-q-pick ${chosen?.key === p.key ? 'is-on' : ''}`} aria-pressed={chosen?.key === p.key}
+                    onClick={() => { setPlace(p.name); setQ(''); setCat(''); }}>{places.some((x) => x.key === p.key) ? p.name : `New: ${p.name}`}</button>
                 ))}
-                <button type="button" className={`fin-q-pick is-new ${typing ? 'is-on' : ''}`} onClick={() => { setTyping((x) => !x); setPlace(''); setCat(''); }}>
-                  {typing ? 'Close' : 'Other place…'}
-                </button>
               </div>
             </div>
 

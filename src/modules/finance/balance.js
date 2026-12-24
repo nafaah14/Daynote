@@ -1,4 +1,4 @@
-import { mvrOf, isOwn, fmt, CARD_RATE, counts, inPeriod, periodEnd, shiftMonth } from './money';
+import { countedOf, mvrOf, isOwn, fmt, CARD_RATE, counts, inPeriod, periodEnd, shiftMonth } from './money';
 
 /**
  * Your accounts and what each holds now.
@@ -335,9 +335,11 @@ export function breakdown(ctx, txns, settings, period, current) {
     by.get(a.key).forEach((r) => {
       if (!inPeriod(r.date, period)) return;
       n++;
-      if (r.virtual || !counts(r.t.data)) moved += inMvr(r.delta, a.currency);
-      else if (r.t.data.dir === 'in') came += mvrOf(r.t.data, settings).value;
-      else spent += mvrOf(r.t.data, settings).value;
+      if (r.virtual || !counts(r.t.data)) { moved += inMvr(r.delta, a.currency); return; }
+      // Of a split bill only your part is spent; the rest moved, like the money that pays it back.
+      const mine = countedOf(r.t.data, settings).value;
+      const rest = round2(mvrOf(r.t.data, settings).value - mine);
+      if (r.t.data.dir === 'in') { came += mine; moved += rest; } else { spent += mine; moved -= rest; }
     });
     const gap = start == null || a.mvr == null ? 0 : round2(a.mvr - start - came + spent - moved);
     return { key: a.key, name: a.name, start, came: round2(came), spent: round2(spent), moved: round2(moved), end: a.mvr, gap, n };
@@ -347,7 +349,7 @@ export function breakdown(ctx, txns, settings, period, current) {
   txns.forEach((t) => {
     const d = t.data;
     if (!inPeriod(d.date, period) || !counts(d) || shown.has(keyOf(d, ctx))) return;
-    loose[d.dir === 'in' ? 'came' : 'spent'] += mvrOf(d, settings).value;
+    loose[d.dir === 'in' ? 'came' : 'spent'] += countedOf(d, settings).value;
   });
   const sum = (k) => round2(rows.reduce((t, r) => t + (r[k] || 0), 0));
   const total = {

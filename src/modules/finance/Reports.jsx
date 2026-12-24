@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Download, X, Search, BookmarkPlus } from 'lucide-react';
 import { Card, Sheet, Button, Field, Input, Select, EmptyState } from '../../core/ui/components';
 import { pickableFor, merchantKey, CAT } from './categories';
-import { fmt, fmtShort, shortDay, dayLabel, mvrOf, monthLabel, catOf } from './money';
+import { countedOf, fmt, fmtShort, shortDay, dayLabel, monthLabel, catOf } from './money';
 import { nowParts } from './balance';
 import { METHODS } from './quick';
 import { saveSettings } from './store';
@@ -184,7 +184,7 @@ export default function Reports({ fin }) {
                   <button type="button" className="fin-list-row" onClick={() => setOpen(t.id)}>
                     <CatBadge id={catOf(t.data)} size="sm" />
                     <span className="fin-list-name">{t.title}<small>{dayLabel(t.data.date)} {t.data.date.slice(0, 4)} · {accountName(t.data, ctx)}{t.data.fx != null && t.data.cur !== 'MVR' ? ` · ${t.data.cur} ${fmt(t.data.fx)}` : ''}</small></span>
-                    <Amount dir={t.data.dir} value={mvrOf(t.data, fin.settings).value} est={mvrOf(t.data, fin.settings).est} />
+                    <Amount dir={t.data.dir} value={countedOf(t.data, fin.settings).value} est={countedOf(t.data, fin.settings).est} />
                   </button>
                 </li>
               ))}

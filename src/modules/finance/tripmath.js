@@ -1,4 +1,4 @@
-import { counts, catOf, mvrOf } from './money';
+import { countedOf, counts, catOf } from './money';
 import { accountName } from './report';
 
 /**
@@ -51,7 +51,7 @@ export const lineOf = (trip, t) => {
 /** Planned, spent and left, line by line, and where the money came from. */
 export function tripSummary(trip, txns, settings) {
   const { inside, out } = members(trip, txns);
-  const value = (t) => mvrOf(t.data, settings).value;
+  const value = (t) => countedOf(t.data, settings).value;
   const lines = (trip.data.lines || []).map((l) => ({ ...l, spent: 0 }));
   const by = new Map();
   let spent = 0; let there = 0; let other = 0;

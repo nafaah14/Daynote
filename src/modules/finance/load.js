@@ -4,6 +4,7 @@
  */
 import { planImport, rulesFrom, ownTransfers, keyIndex } from './match';
 import { DEFAULT_RATES, learnedRates, withPairs } from './money';
+import { applySplits } from './split';
 import { applyCategories } from './categories';
 import { buildAccounts } from './balance';
 
@@ -24,7 +25,7 @@ const byWhen = (a, b) => `${b.data.date}${b.data.time || ''}`.localeCompare(`${a
 export function financeFrom(all) {
   const query = ({ type }) => all.filter((r) => r.type === type && !r.deletedAt);
     // Same amount in and out → both cancel out (passWith), worked out fresh every time.
-    const txns = withPairs(query({ type: TXN }).sort(byWhen));
+    let txns = withPairs(query({ type: TXN }).sort(byWhen));
     const subs = query({ type: SUB });
     const ruleRecs = query({ type: RULE });
     const settingsRec = query({ type: SETTINGS })[0] || null;
@@ -57,6 +58,8 @@ export function financeFrom(all) {
       limitNotify: s.limitNotify !== false,
       learned: learnedRates(txns),
     };
+    // Your part of split bills and what you paid for others (split.js).
+    txns = applySplits(txns, settings);
     const accountRecs = query({ type: ACCOUNT });
     const trips = query({ type: TRIP });
     const goals = query({ type: GOAL });

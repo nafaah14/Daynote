@@ -89,9 +89,11 @@ export const isPassed = (d) => !!d.passWith && !d.passOk && !isOwn(d);
  * Counted in the figures: money that really left (spending) or really came (money in). Not
  * between your own accounts, not cancelled out by the same amount the other way, not left out by you.
  */
-export const counts = (d) => !isOwn(d) && !d.skip && !isPassed(d);
+export const counts = (d) => !isOwn(d) && !d.skip && !isPassed(d) && d.myMvr !== 0;
+/** What it counts for in the figures: your part of a split bill (split.js), else all of it. */
+export const countedOf = (d, settings) => (d.myMvr != null ? { value: d.myMvr, est: false } : mvrOf(d, settings));
 /** Why a transaction isn't counted, in a word or two (null when it is). */
-export const leftOutWhy = (d) => (isOwn(d) ? 'between your accounts' : d.skip ? 'left out' : isPassed(d) ? (d.dir === 'in' ? 'went straight out' : 'came straight back in') : null);
+export const leftOutWhy = (d) => (isOwn(d) ? 'between your accounts' : d.skip ? 'left out' : isPassed(d) ? (d.dir === 'in' ? 'went straight out' : 'came straight back in') : d.myMvr === 0 ? (d.dir === 'in' ? 'paid you back' : 'paid for someone') : null);
 
 export const monthOf = (iso) => (iso || '').slice(0, 7);
 export const thisMonth = () => {
@@ -151,7 +153,7 @@ export function monthSummary(txns, period, settings) {
       else if (isPassed(d) && d.dir === 'in') passed += d.mvr;
       return;
     }
-    const { value, est } = mvrOf(d, settings);
+    const { value, est } = countedOf(d, settings);
     if (d.dir === 'in') { income += value; byIncome.set(catOf(d), (byIncome.get(catOf(d)) || 0) + value); return; }
     spent += value;
     if (est) estimated += value;
@@ -233,7 +235,7 @@ export const PASS_BIG = 1000;
  * Returns id → the other half's id.
  */
 export function passPairs(txns) {
-  const ok = (t) => t.data.mvr != null && t.data.mvr > 0 && !isOwn(t.data) && !t.data.skip && !t.data.passOk;
+  const ok = (t) => t.data.mvr != null && t.data.mvr > 0 && !isOwn(t.data) && !t.data.skip && !t.data.passOk && !t.data.split && !t.data.paysFor;
   const outs = new Map();
   txns.forEach((t) => {
     if (t.data.dir !== 'out' || !ok(t)) return;

@@ -164,8 +164,11 @@ function FinanceScreen() {
             )}
           </span>
         </div>
-        {(tab === 'overview' || tab === 'transactions') && <MonthBar value={month} onChange={(m) => set({ m: m === thisMonth() ? '' : m, day: '' })} />}
       </div>
+      )}
+      {/* Under the tabs, not beside them: the tabs stay the same size on every tab. */}
+      {(tab === 'overview' || tab === 'transactions') && (
+        <div className="fin-when"><MonthBar value={month} onChange={(m) => set({ m: m === thisMonth() ? '' : m, day: '' })} /></div>
       )}
 
       {tab === 'overview' && <Overview fin={fin} month={month} go={go} />}
