@@ -25,9 +25,11 @@
 import webpush from 'web-push';
 import {
   listUserIds, queryDue, querySnoozed, queryByType, patchDeletedAt, patchPushed,
-  waitingSms, saveRecord,
+  waitingSms, saveRecord, financeChanged, financeRecords,
 } from './store.js';
 import { limitAlerts, SENT_ID, SENT_TYPE } from '../../../src/modules/finance/limitalert.js';
+import { financeFrom } from '../../../src/modules/finance/load.js';
+import { unsettled, moveText } from '../../../src/modules/finance/settle.js';
 
 /* Comfortably wider than the schedule, so a slow or skipped run doesn't drop a
    reminder. pushedAt prevents the overlap from sending twice. */
@@ -112,7 +114,11 @@ async function run(env) {
     // Finance limits: near or passed, with the card SMS not reviewed yet counted in.
     const limits = await dueLimits(db, uid, now).catch((e) => { console.log(`limits: ${e.message}`); return null; });
 
-    if (!due.length && !limits?.alerts.length) continue;
+    // Finance: a move between your accounts that isn't settled, told once.
+    const moves = await dueMoves(db, uid, now).catch((e) => { console.log(`moves: ${e.message}`); return null; });
+    if (moves && !moves.fresh.length) await saveRecord(db, uid, moves.record);
+
+    if (!due.length && !limits?.alerts.length && !moves?.fresh.length) continue;
 
     const subRecords = await queryByType(db, uid, SUB);
     const subs = subRecords.filter((r) => !r.deletedAt && r.data?.endpoint);
@@ -141,6 +147,16 @@ async function run(env) {
         sent++;
       }
       await saveRecord(db, uid, limits.record);
+    }
+
+    if (moves?.fresh.length) {
+      const n = moves.fresh.length;
+      await pushTo(db, uid, subs, JSON.stringify({
+        title: n === 1 ? 'A transfer isn’t settled' : `${moves.total} transfers aren’t settled`,
+        body: moves.text, tag: 'finance-moves', url: '/finance',
+      }));
+      sent++;
+      await saveRecord(db, uid, moves.record);
     }
   }
 
@@ -176,6 +192,32 @@ async function dueLimits(db, uid, now) {
     record: {
       id: SENT_ID, type: SENT_TYPE, title: 'Limits told about', createdAt: before?.createdAt || now, updatedAt: now, deletedAt: null, dueAt: null,
       doneAt: null, home: 'auto', tags: [], links: [], notes: '', schemaVersion: 1, data: sent,
+    },
+  };
+}
+
+const MOVES_TYPE = 'finance.movesTold';
+
+/**
+ * Unsettled moves not told about yet (src/modules/finance/settle.js). Worked out only when a
+ * finance record changed since the last look: `seen` is the newest one then.
+ */
+async function dueMoves(db, uid, now) {
+  const before = (await queryByType(db, uid, MOVES_TYPE))[0];
+  const seen = await financeChanged(db, uid, MOVES_TYPE);
+  if (!seen || seen === before?.data?.seen) return null;
+  const fin = financeFrom(await financeRecords(db, uid));
+  // Not before the app has worked the stored transfers out with today's matching (CALC in index.jsx).
+  if ((fin.settingsRec?.data?.calc ?? 0) < 5) return null;
+  const open = unsettled(fin);
+  const told = new Set(before?.data?.told || []);
+  const fresh = open.filter((m) => !told.has(m.id));
+  const name = (k) => fin.settings.accounts.byKey.get(k)?.name || 'an account';
+  return {
+    fresh, total: open.length, text: fresh.length ? moveText(fresh[0], name) : '',
+    record: {
+      id: 'finance-moves-told', type: MOVES_TYPE, title: 'Moves told about', createdAt: before?.createdAt || now, updatedAt: now, deletedAt: null, dueAt: null,
+      doneAt: null, home: 'auto', tags: [], links: [], notes: '', schemaVersion: 1, data: { seen, told: open.map((m) => m.id) },
     },
   };
 }

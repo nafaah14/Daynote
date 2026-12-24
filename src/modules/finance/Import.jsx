@@ -12,6 +12,7 @@ import { useBackTo } from '../../core/backTo';
 import { toCheck } from './review';
 import { useWidgetFigures } from './widget';
 import { PhoneSetup, PhoneReview, usePhoneSms } from './Phone';
+import { BooksCheck } from './Pinned';
 
 /**
  * A file's text, whatever the phone thinks it is: UTF-8 or UTF-16 (BOM), refusing what isn't
@@ -219,6 +220,8 @@ export default function ImportPage() {
           </span>
         </Card>
       )}
+
+      {done && <BooksCheck fin={fin} />}
 
       {p && (
         <Card className="fin-card fin-review">

@@ -270,6 +270,17 @@ export async function setOther(fin, t, other) {
   await refresh(fin, { txns: fin.txns.map((x) => (x.id === t.id ? { ...x, data } : x)) });
 }
 
+/** A move that turned out to be a payment to or from someone else: spending or money in again. */
+export async function notMine(fin, t) {
+  const data = { ...t.data, own: false, other: null, checked: true };
+  await fin.repo.bulkWrite([{ ...t, data, updatedAt: new Date().toISOString() }]);
+  await refresh(fin, { txns: fin.txns.map((x) => (x.id === t.id ? { ...x, data } : x)) });
+}
+
+/** Right as it is, though the other account's statement doesn't show it. */
+export const settleMove = (fin, t) => fin.repo.update(t.id, { data: { ...t.data, settled: true } });
+export const removeTxn = (fin, t) => fin.repo.softDelete(t.id);
+
 /** Cash is an account from the first money put in it: empty the day before. */
 export async function ensureCash(fin, date) {
   if (fin.settings.accounts.byKey.has(CASH)) return;

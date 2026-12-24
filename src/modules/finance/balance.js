@@ -142,7 +142,9 @@ export function otherOf(d, ctx) {
 
 /** Could these two be the two sides of one move? */
 export const isOtherSide = (a, b) => a.dir !== b.dir && a.mvr != null && b.mvr != null
-  && Math.abs(cents(a.mvr) - cents(b.mvr)) <= (a.billed != null || b.billed != null ? 8 : 0) && Math.abs(daysBetween(a.date, b.date)) <= MOVE_DAYS;
+  && Math.abs(cents(a.mvr) - cents(b.mvr)) <= (a.billed != null || b.billed != null ? 8 : 0)
+  // A card's statement can post a payment days after the bank took it.
+  && Math.abs(daysBetween(a.date, b.date)) <= (a.billed != null || b.billed != null ? PENDING_DAYS : MOVE_DAYS);
 
 /**
  * Money moved between your accounts, newest first: { t, from, to, amount, date, both }. The two
@@ -229,8 +231,10 @@ function afterTyped(r, a) {
 }
 
 /** Not on the statement yet: later than its last day (or that day, added by you), or a card payment that hasn't reached it. */
-function afterStatement(r, day) {
+function afterStatement(r, day, kind) {
   if (r.statement) return false;
+  // A payment to a card that its statement doesn't show yet: it left the bank, so it's paid here.
+  if (r.virtual && kind === 'card') return r.date >= addDays(day, -PENDING_DAYS);
   if (!r.virtual && r.t.data.sources?.includes('manual')) return r.date >= day;
   if (r.virtual || r.t.data.kind !== 'card') return r.date > day;
   return r.date >= addDays(day, -PENDING_DAYS);
@@ -260,7 +264,7 @@ export function balanceAt(acc, rows, until = null) {
   const st = statementAnchor(rows, until);
   const anchor = typed && (!st || typed.day >= st.day) ? typed : st;
   if (!anchor) return { balance: until ? backwards(acc, rows, until) : null, anchor: null, since: [] };
-  const since = rows.filter((r) => (!until || r.date <= until) && (anchor.kind === 'typed' ? afterTyped(r, anchor) : afterStatement(r, anchor.day)));
+  const since = rows.filter((r) => (!until || r.date <= until) && (anchor.kind === 'typed' ? afterTyped(r, anchor) : afterStatement(r, anchor.day, acc.kind)));
   return { balance: round2(anchor.balance + since.reduce((n, r) => n + r.delta, 0)), anchor, since };
 }
 
@@ -279,7 +283,7 @@ export function positions(ctx, txns, settings, until = null, today = nowParts().
     const st = rows.filter((r) => r.statement);
     const statementTo = st.reduce((m, r) => (coveredTo(r.t.data) > m ? coveredTo(r.t.data) : m), '') || null;
     const from = statementTo || a.anchor?.date || null;
-    const since = (anchor?.kind === 'statement' ? after : rows.filter((r) => (statementTo ? afterStatement(r, statementTo) : !r.statement && (!a.anchor || afterTyped(r, a.anchor))))).sort(newest);
+    const since = (anchor?.kind === 'statement' ? after : rows.filter((r) => (statementTo ? afterStatement(r, statementTo, a.kind) : !r.statement && (!a.anchor || afterTyped(r, a.anchor))))).sort(newest);
     return { ...a, balance, mvr: balance == null ? null : inMvr(balance, a.currency), anchorUsed: anchor, statementTo, old: statementTo ? daysBetween(statementTo, today) > (a.kind === 'card' ? OLD_CARD_DAYS : OLD_DAYS) : false, from, since };
   });
   const known = accounts.filter((a) => a.balance != null);

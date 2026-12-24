@@ -629,3 +629,21 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-goal-add:hover { border-color: var(--accent-finance); color: var(--accent-finance); }
 .fin-list-name.fin-wrap { white-space: normal; }
 .fin-limit-name { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
+
+/* The finance rule: moves not settled, pinned; Ask Claude */
+.fin-settle { margin: var(--sp-3) 0; border-color: color-mix(in srgb, var(--accent-finance) 55%, var(--rule)); }
+.fin-settle ul, .fin-settle-fixes, .fin-settle-bals, .fin-settle-found { list-style: none; margin: var(--sp-2) 0 0; padding: 0; }
+.fin-settle li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); padding: 10px 0; border-top: 1px solid var(--rule); }
+.fin-settle-what { display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.fin-settle-what small, .fin-settle-fixes small { color: var(--muted); font-size: 12px; }
+.fin-settle-acts { display: flex; align-items: center; gap: var(--sp-2); }
+.fin-settle-acts select { min-width: 190px; }
+@media (max-width: 640px) {
+  .fin-settle li { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+  .fin-settle-acts select { flex: 1; min-width: 0; }
+}
+.fin-settle-found li, .fin-settle-bals li { padding: 6px 0; border-top: 1px solid var(--rule); font-size: 14px; }
+.fin-settle-bals li { display: flex; justify-content: space-between; gap: var(--sp-3); }
+.fin-settle-summary { margin: var(--sp-3) 0 0; font-size: 14px; white-space: pre-line; }
+.fin-settle-fixes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); padding: 10px 0; border-top: 1px solid var(--rule); font-size: 14px; }
+.fin-settle-fixes li > span { display: flex; flex-direction: column; gap: 2px; }

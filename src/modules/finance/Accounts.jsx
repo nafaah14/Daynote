@@ -2,21 +2,19 @@ import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Pencil, Upload, CheckCircle2, ArrowRight, Landmark, CreditCard, PiggyBank, Wallet, Scale } from 'lucide-react';
 import { Card, Sheet, Button, Field, Input, Select } from '../../core/ui/components';
-import { KINDS, CASH, OUTSIDE, positions, compare, looseCards, nowParts, keyFor, addDays, haveText, signed, inMvr } from './balance';
+import { KINDS, CASH, positions, compare, looseCards, nowParts, keyFor, haveText, signed, inMvr } from './balance';
 import { fmt, shortDay } from './money';
 import { maybeYours } from './review';
 import {
-  moves as movesFor, saveAccount, addAccount, correctBalance, markBalanceChecked, addMissing, addMove, setOther, answerName,
+  moves as movesFor, saveAccount, addAccount, correctBalance, markBalanceChecked, addMissing, addMove, answerName,
 } from './store';
+import { AskClaude } from './Pinned';
 import { TxnSheet } from './Transactions';
 
 const KIND_ICON = { bank: Landmark, savings: PiggyBank, card: CreditCard, cash: Wallet };
 const BANKS = ['MIB', 'BML'];
 const hasStatement = (a) => a.kind !== 'cash';
 const usd = (a) => a.currency === 'USD';
-/** Only recent moves are asked about: older ones are inside a statement's balance already. */
-const ASK_DAYS = 45;
-
 /** "1,234.50" → 1234.5; null when it isn't a number. */
 const typed = (s) => {
   const t = String(s ?? '').replace(/[,\s]/g, '').replace('−', '-');
@@ -137,6 +135,7 @@ function CheckBalance({ fin, acc, onOpen, onUpload }) {
   const [adding, setAdding] = useState(false);
   const [done, setDone] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const n = typed(shown);
   // On a credit card you type what you owe, as the bank writes it; it is held as a minus.
   const owes = acc.kind === 'card';
@@ -194,6 +193,9 @@ function CheckBalance({ fin, acc, onOpen, onUpload }) {
         <MissingForm fin={fin} acc={acc} c={c} busy={busy} onCancel={() => setAdding(false)}
           onAdd={(m) => run(() => addMissing(fin, acc, { dir: c.dir, amount: c.amount, ...m }), `Added. ${acc.name} is now ${signed(value)}.`)} />
       )}
+
+      <div className="fin-actions"><button type="button" className="fin-link" onClick={() => setAsking(true)}>Something doesn’t add up? Ask Claude</button></div>
+      {asking && <AskClaude fin={fin} account={acc.key} shows={value ?? undefined} onClose={() => setAsking(false)} />}
 
       {acc.since.length > 0 && (
         <>
@@ -268,7 +270,7 @@ function LooseCards({ fin, cards, onNewCard }) {
   );
 }
 
-/** Moves between the accounts, newest first; ones whose other end isn't known, and names that may be you. */
+/** Moves between the accounts, newest first (ones not settled are pinned above, Pinned.jsx), and names that may be you. */
 function Between({ fin, accounts, onOpen }) {
   const list = useMemo(() => movesFor(fin), [fin]);
   const ask = useMemo(() => maybeYours(fin), [fin]);
@@ -276,8 +278,6 @@ function Between({ fin, accounts, onOpen }) {
   const [adding, setAdding] = useState(false);
   const at = fin.settings.accounts.byKey;
   const name = (k) => at.get(k)?.name || 'Not known';
-  const since = addDays(nowParts().date, -ASK_DAYS);
-  const unknown = list.filter((m) => !m.both && (!m.from || !m.to) && m.date >= since && m.t.data.other !== OUTSIDE);
   const shown = all ? list.slice(0, 200) : list.slice(0, 6);
   return (
     <Card className="fin-card">
@@ -302,20 +302,6 @@ function Between({ fin, accounts, onOpen }) {
       )}
       {list.length > 6 && <button type="button" className="fin-link fin-more" onClick={() => setAll((x) => !x)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button>}
 
-      {unknown.length > 0 && (
-        <div className="fin-ask">
-          <strong>{unknown[0].from ? 'Which account did this go to?' : 'Which account did this come from?'}</strong>
-          <span className="fin-help">
-            MVR {fmt(unknown[0].amount)} {unknown[0].from ? `left ${name(unknown[0].from)}` : `reached ${name(unknown[0].to)}`} on {shortDay(unknown[0].date)} ({unknown[0].t.title}).
-            {unknown.length > 1 ? ` ${unknown.length - 1} more after this one.` : ''}
-          </span>
-          <Select value="" aria-label="The other account" onChange={(e) => e.target.value && setOther(fin, unknown[0].t, e.target.value)}>
-            <option value="">Pick an account…</option>
-            {accounts.filter((a) => a.key !== (unknown[0].from || unknown[0].to)).map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
-            <option value={OUTSIDE}>An account that isn’t here</option>
-          </Select>
-        </div>
-      )}
       {ask.length > 0 && (
         <div className="fin-ask">
           <strong>Is “{ask[0].party}” you?</strong>

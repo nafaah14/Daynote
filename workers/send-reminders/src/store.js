@@ -67,3 +67,17 @@ export async function saveRecord(db, uid, rec) {
      ON CONFLICT (user_id, id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at`,
   ).bind(uid, rec.id, rec.type, rec.updatedAt, JSON.stringify(rec)).run();
 }
+
+/** When a finance record last changed, leaving out the Worker's own note of `except`. */
+export async function financeChanged(db, uid, except) {
+  const row = await db.prepare(
+    "SELECT MAX(updated_at) AS at FROM records WHERE user_id = ? AND type >= 'finance.' AND type < 'finance/' AND type NOT IN (?, 'finance.limitsTold')",
+  ).bind(uid, except).first();
+  return row?.at || null;
+}
+
+/** Every finance record of one account. */
+export async function financeRecords(db, uid) {
+  const { results } = await db.prepare("SELECT body FROM records WHERE user_id = ? AND type >= 'finance.' AND type < 'finance/'").bind(uid).all();
+  return parse(results);
+}

@@ -117,3 +117,16 @@ push when the user asks.
 Work inside this repo. A sibling project, `DB-Panel-Designer`, lives at
 `C:\Users\salaf\Documents\2.VS Code\DB-Panel-Designer` with its own
 `CLAUDE.md`; don't mix the two.
+
+## Finance: the finance rule (always)
+
+Money moved between the owner's own accounts, paying a credit card included, shows on **both**
+accounts: it never just leaves one, and is never spending or income. Keep track of the money.
+
+- `src/modules/finance/settle.js` is the one place that says what isn't settled (other account
+  unknown, card unknown, the other statement doesn't show it), where statement balances don't
+  follow, and what's counted but not on a statement. Unsettled moves stay pinned on Finance
+  (`Pinned.jsx`) until settled, and `workers/send-reminders` pushes each once. Never hide one by age.
+- Ask Claude (`functions/_lib/financeCheck.js`, `POST /api/finance/check`): Claude only proposes;
+  each fix is applied by the app when accepted. Statement rows are never removed, and a balance is
+  only set to a figure the owner typed. It gets the rows since the last statements, not all history.

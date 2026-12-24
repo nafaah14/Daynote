@@ -14,6 +14,7 @@ import QuickAdd from './QuickAdd';
 import ImportPage from './Import';
 import FinanceSettings from './Settings';
 import ToCheck from './ToCheck';
+import { Unsettled } from './Pinned';
 import { PhoneReview, usePhoneSms } from './Phone';
 import { useFinance, TXN, refresh, saveSettings, resetDecisions } from './store';
 import { thisMonth } from './money';
@@ -31,8 +32,9 @@ import './finance.css';
  * once. v1.16: own account marking. v1.17: own transfers marked without asking, same amount in
  * and out left out — so the earlier To check answers about them are cleared first (calc < 3).
  * v1.25 (4): money in gets its own kinds (salary, refunds…).
+ * v1.33 (5): the other side of your own transfer is found even without your name on it.
  */
-const CALC = 4;
+const CALC = 5;
 const OPENED = new Date().toISOString();
 
 const TABS = [
@@ -135,6 +137,8 @@ function FinanceScreen() {
           <Button aria-label="Finance settings" title="Finance settings" onClick={() => setSettings(true)}><Settings2 size={17} /></Button>
         </div>
       </div>
+
+      {tab !== 'review' && <Unsettled fin={fin} />}
 
       {tab === 'review' ? <ToCheck fin={fin} onBack={() => pickTab('overview')} /> : (
       <div className="fin-toolbar">

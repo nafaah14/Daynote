@@ -229,8 +229,40 @@ export function ownTransfers(items, settings = {}) {
     taken.add(side.id);
     if (!own.has(side.id)) own.set(side.id, 'move');
   });
+  otherSides(items, own, ctx);
   own.learned = [...learned];
   return own;
+}
+
+/**
+ * A transfer known to be yours has two sides. Banks don't always write your name on both, so the
+ * side that's missing is the same amount going the other way on another of your accounts, the
+ * same or the next day. Without this it left one account as a move and reached the other as
+ * money in.
+ */
+function otherSides(items, own, ctx) {
+  const mine = (t) => t.data.own !== false && (own.has(t.id) || t.data.own === true);
+  const taken = new Set();
+  const opposite = (t, x) => !taken.has(x.id) && x.data.dir !== t.data.dir && x.data.kind === 'transfer'
+    && x.data.mvr != null && Math.abs(x.data.mvr - t.data.mvr) <= 0.01 && Math.abs(days(x.data.date, t.data.date)) <= 1
+    && keyOf(x.data, ctx) && keyOf(x.data, ctx) !== keyOf(t.data, ctx);
+  const closest = (t, list) => list.filter((x) => opposite(t, x)).sort((a, b) => Math.abs(days(a.data.date, t.data.date)) - Math.abs(days(b.data.date, t.data.date))
+    || Math.abs((minutes(a.data.time) ?? 0) - (minutes(t.data.time) ?? 0)) - Math.abs((minutes(b.data.time) ?? 0) - (minutes(t.data.time) ?? 0)))[0];
+  const outs = items.filter((t) => t.data.dir === 'out' && t.data.mvr != null && mine(t));
+  const ins = items.filter((t) => t.data.dir === 'in' && t.data.mvr != null && mine(t));
+  // Sides already both known first, so neither is given away.
+  const alone = outs.filter((t) => {
+    const side = closest(t, ins);
+    if (side) taken.add(side.id).add(t.id);
+    return !side;
+  }).concat(ins);
+  alone.forEach((t) => {
+    if (taken.has(t.id) || t.data.kind !== 'transfer' || t.data.other || !keyOf(t.data, ctx)) return;
+    const side = closest(t, items.filter((x) => x.data.own == null && !own.has(x.id)));
+    if (!side) return;
+    taken.add(side.id).add(t.id);
+    own.set(side.id, 'move');
+  });
 }
 
 /**
