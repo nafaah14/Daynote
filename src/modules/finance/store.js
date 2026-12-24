@@ -281,6 +281,9 @@ export async function notMine(fin, t) {
 
 /** Right as it is, though the other account's statement doesn't show it. */
 export const settleMove = (fin, t) => fin.repo.update(t.id, { data: { ...t.data, settled: true } });
+
+/** Closed on the pinned card, or back on it. It stays unsettled either way. */
+export const setUnpinned = (fin, txns, unpinned) => fin.repo.bulkWrite(txns.map((t) => ({ ...t, data: { ...t.data, unpinned }, updatedAt: new Date().toISOString() })));
 /** A split bill or a payment for someone else, and the money that pays it back. kind null = undo. */
 export async function saveSplit(fin, payments, kind, backIds, dropped) {
   const now = new Date().toISOString();

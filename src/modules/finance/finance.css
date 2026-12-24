@@ -643,6 +643,7 @@ button.fin-list-row:hover { background: var(--hover-weak); }
 .fin-settle-what small, .fin-settle-fixes small { color: var(--muted); font-size: 12px; }
 .fin-settle-acts { display: flex; align-items: center; gap: var(--sp-2); }
 .fin-settle-acts select { min-width: 190px; }
+.fin-settle-close { flex: none; }
 @media (max-width: 640px) {
   .fin-settle li { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
   .fin-settle-acts select { flex: 1; min-width: 0; }

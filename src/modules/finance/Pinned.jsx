@@ -4,13 +4,13 @@
  * fixes that only happen when you accept them.
  */
 import { useMemo, useState } from 'react';
-import { ArrowLeftRight, CheckCircle2, AlertTriangle, Sparkles } from 'lucide-react';
+import { ArrowLeftRight, CheckCircle2, AlertTriangle, Sparkles, X } from 'lucide-react';
 import { Card, Sheet, Button, Field, Select, Textarea } from '../../core/ui/components';
 import { api } from '../../core/db/cloud';
 import { unsettled, moveText, checkBooks } from './settle';
 import { keyOf, OUTSIDE, signed } from './balance';
 import { fmt, shortDay } from './money';
-import { setOther, notMine, settleMove, removeTxn, addMissing, correctBalance } from './store';
+import { setOther, notMine, settleMove, setUnpinned, removeTxn, addMissing, correctBalance } from './store';
 import { TxnSheet } from './Transactions';
 
 const SHOWN = 3;
@@ -19,13 +19,28 @@ const NOT_MINE = 'not-mine';
 const namer = (fin) => (k) => (k === OUTSIDE ? 'an account that isn’t here' : fin.settings.accounts.byKey.get(k)?.name || k || 'an unknown account');
 
 export function Unsettled({ fin }) {
-  const list = useMemo(() => unsettled(fin), [fin]);
+  const found = useMemo(() => unsettled(fin), [fin]);
+  // Ones you closed are off the card, not settled: they can be brought back.
+  const list = found.filter((m) => !m.t.data.unpinned);
+  const closed = found.filter((m) => m.t.data.unpinned);
+  const reopen = closed.length > 0 && (
+    <button type="button" className="fin-link fin-more" onClick={() => setUnpinned(fin, closed.map((m) => m.t), false)}>
+      {closed.length === 1 ? '1 closed transfer isn’t settled' : `${closed.length} closed transfers aren’t settled`} · Show
+    </button>
+  );
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState(null);
   const [asking, setAsking] = useState(false);
   const name = namer(fin);
   const accounts = fin.settings.accounts.list.filter((a) => !a.closed);
-  if (!list.length) return open ? <TxnSheet fin={fin} id={open} onClose={() => setOpen(null)} /> : null;
+  if (!list.length) {
+    return (
+      <>
+        {reopen}
+        {open && <TxnSheet fin={fin} id={open} onClose={() => setOpen(null)} />}
+      </>
+    );
+  }
 
   const pick = (m, v) => {
     if (v === NOT_MINE) notMine(fin, m.t);
@@ -52,11 +67,14 @@ export function Unsettled({ fin }) {
                 <option value={OUTSIDE}>My account that isn’t here</option>
                 <option value={NOT_MINE}>Not my account: someone else</option>
               </Select>
+              <button type="button" className="icon-btn fin-settle-close" title="Close here" aria-label={`Close: ${moveText(m, name)}`}
+                onClick={() => setUnpinned(fin, [m.t], true)}><X size={16} /></button>
             </span>
           </li>
         ))}
       </ul>
       {list.length > SHOWN && <button type="button" className="fin-link fin-more" onClick={() => setAll((x) => !x)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button>}
+      {reopen}
       {open && <TxnSheet fin={fin} id={open} onClose={() => setOpen(null)} />}
       {asking && <AskClaude fin={fin} onClose={() => setAsking(false)} />}
     </Card>

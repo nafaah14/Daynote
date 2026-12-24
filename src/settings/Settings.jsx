@@ -721,7 +721,7 @@ export default function Settings() {
     return TABS.some((t) => t.id === want) ? want : 'appearance';
   });
   return (
-    <div className="page">
+    <div className="page settings-page">
       <button className="back" onClick={() => nav(-1)}><ArrowLeft size={15} /> Back</button>
       <div className="settings-head">
         <span className="settings-badge"><Cog size={18} /></span>
