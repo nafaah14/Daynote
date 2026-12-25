@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BellRing, Repeat, Eraser, CheckSquare, AlarmClock, X, Star, CalendarDays, Clock3, AlertCircle, Inbox,
@@ -13,7 +13,10 @@ import { PinMenu } from '../../core/ui/extras';
 import { Tiles, Showing, Section, Cards, ItemCard, AddBar } from '../../core/ui/kit';
 import { registerProvider, isOnAgendaDay } from '../../core/dashboardRegistry';
 import './reminders.css';
-import { FREQ_OPTIONS, describeRule, nextFutureOccurrence } from './recurrence';
+import { FREQ_OPTIONS, describeRule } from './recurrence';
+import { donePatch, snoozedTo } from './act';
+import { NO_WHEN, whenIso, ymd } from './quickwhen';
+import { DueSheet, WhenTray } from './When';
 import { alarmRinging, clockIntent, snoozedData, stoppedData } from './alarm';
 
 const isAndroid = () => typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
@@ -31,7 +34,7 @@ const taskOf = (repo, rec) => {
 
 /* ------------------------------ quick picks ----------------------------- */
 
-const toDateInput = (d) => d.toLocaleDateString('en-CA'); // matches the <input type="date"> value format
+const toDateInput = ymd; // matches the <input type="date"> value format
 
 /** The next occurrence of a weekday strictly after today — so "Friday" on a
  *  Friday means next week's, not today's (which "Today" already covers). */
@@ -76,15 +79,15 @@ function QuickPicks({ picks, value, onPick }) {
 
 /* --------------------------------- edit -------------------------------- */
 
-export function ReminderSheet({ open, onClose, existing, initialTitle }) {
+export function ReminderSheet({ open, onClose, existing, initialTitle, initialWhen }) {
   const repo = useRepo();
   const [title, setTitle] = useState(existing?.title || initialTitle || '');
   const [dueDate, setDueDate] = useState(() => {
-    if (!existing?.dueAt) return '';
+    if (!existing?.dueAt) return initialWhen?.day || '';
     return new Date(existing.dueAt).toLocaleDateString('en-CA'); // YYYY-MM-DD
   });
   const [dueTime, setDueTime] = useState(() => {
-    if (!existing?.dueAt) return '';
+    if (!existing?.dueAt) return initialWhen?.time || '';
     const d = new Date(existing.dueAt);
     return d.getHours() || d.getMinutes()
       ? `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
@@ -225,14 +228,8 @@ export const renderEditor = (record, close) => (
 
 /** Completing a repeating reminder rolls it forward instead of closing it. */
 export function completeReminder(repo, rec) {
-  const rule = rec.data?.rule;
-  if (rule?.freq && rec.dueAt) {
-    const next = nextFutureOccurrence(rec.dueAt, rule);
-    // The next date is a fresh one: it pushes and rings again.
-    repo.update(rec.id, { dueAt: next, doneAt: null, data: { ...rec.data, lastDoneAt: new Date().toISOString(), pushedAt: null, alarmSnoozeUntil: null, alarmSnoozePushed: null } });
-  } else {
-    repo.update(rec.id, { doneAt: rec.doneAt ? null : new Date().toISOString() });
-  }
+  const repeats = rec.data?.rule?.freq && rec.dueAt;
+  repo.update(rec.id, rec.doneAt && !repeats ? { doneAt: null } : donePatch(rec));
 }
 
 
@@ -270,6 +267,8 @@ export function ReminderCard({ rec, onEdit, showDay = true }) {
   const task = taskOf(repo, rec);
   const when = rec.dueAt ? (showDay ? dueLabel(rec.dueAt) : timeOf(rec.dueAt)) : null;
   const pinned = rec.home === 'pinned';
+  const until = !rec.doneAt && snoozedTo(rec);
+  const snoozed = until && !isOverdue(until) ? until : null;
 
   return (
     <ItemCard
@@ -278,9 +277,10 @@ export function ReminderCard({ rec, onEdit, showDay = true }) {
       late={overdue}
       title={rec.title}
       onOpen={onEdit}
-      meta={(when || rule || rec.data?.alarm || task) && (
+      meta={(when || rule || snoozed || rec.data?.alarm || task) && (
         <>
           {when && <span className={overdue ? 'kit-when is-late' : 'kit-when'}>{when}</span>}
+          {snoozed && <span className="kit-tag"><Clock3 size={12} /> Again {dueLabel(snoozed)}</span>}
           {rec.data?.alarm && <span className="kit-tag"><AlarmClock size={12} /> Alarm</span>}
           {rule && <span className="kit-tag"><Repeat size={12} /> {rule}</span>}
           {task && <span className="kit-tag"><CheckSquare size={12} /> {task.title === rec.title ? 'Task' : task.title}</span>}
@@ -310,7 +310,22 @@ export function RemindersScreen() {
   const repo = useRepo();
   const [editing, setEditing] = useState(undefined);
   const [draft, setDraft] = useState('');
+  const [when, setWhen] = useState(NO_WHEN);
   const [params, setParams] = useSearchParams();
+  // ?due=<id> (its notification, or the bell) opens it, and leaves the address at once: closing the
+  // sheet steps Back, and an address still naming it would open it again.
+  const [acting, setActing] = useState('');
+  useEffect(() => {
+    const id = params.get('due');
+    if (!id) return;
+    const next = new URLSearchParams(params);
+    next.delete('due');
+    setParams(next, { replace: true });
+    setActing(id);
+  }, [params, setParams]);
+  // Not here yet right after opening? It shows once the record arrives.
+  const told = acting ? repo.get(acting) : null;
+  const due = told && told.dueAt && !told.doneAt && !told.deletedAt ? told : null;
   const [showDone, setShowDone] = useState(false);
   const filter = params.get('show');
   const setFilter = (id) => {
@@ -352,8 +367,9 @@ export function RemindersScreen() {
   const quickAdd = () => {
     const t = draft.trim();
     if (!t) { setEditing(null); return; }
-    repo.create(TYPE, { title: t, dueAt: null, home: 'auto', data: { rule: null, alarm: false } });
+    repo.create(TYPE, { title: t, dueAt: whenIso(when), home: 'auto', data: { rule: null, alarm: false } });
     setDraft('');
+    setWhen(NO_WHEN);
   };
 
   let body;
@@ -414,11 +430,18 @@ export function RemindersScreen() {
 
       <AddBar value={draft} onChange={setDraft} onSubmit={quickAdd} placeholder="Add reminder"
         onMore={() => setEditing(null)} moreIcon={CalendarClock} moreLabel="Add with date and time"
-        accent="var(--accent-reminders)" />
+        accent="var(--accent-reminders)" trayOpen={!!when.day}
+        tray={<WhenTray when={when} setWhen={setWhen} dates={DATE_PICKS} times={TIME_PICKS} onMore={() => setEditing(null)} />} />
+
+      {due && editing === undefined && (
+        <DueSheet rec={due} task={taskOf(repo, due)} onDone={() => completeReminder(repo, due)}
+          onClose={() => setActing('')} onEdit={() => { setActing(''); setEditing(due); }} />
+      )}
 
       {editing !== undefined && (
-        <ReminderSheet open onClose={() => { setEditing(undefined); setDraft(''); }}
-          existing={editing || undefined} initialTitle={editing ? undefined : draft.trim()} />
+        <ReminderSheet open onClose={() => { setEditing(undefined); if (!editing) { setDraft(''); setWhen(NO_WHEN); } }}
+          existing={editing || undefined} initialTitle={editing ? undefined : draft.trim()}
+          initialWhen={editing ? undefined : when} />
       )}
     </div>
   );
@@ -446,6 +469,9 @@ registerProvider({
   // reminder rolls its date forward instead of ever being marked done.
   toggleComplete: (repo, item) => completeReminder(repo, item.record),
 });
+
+/** workers/send-reminders pushes the same one, with this tag. */
+const sentToo = (r) => ({ tag: `${TYPE}-${r.id}`, remind: { id: r.id, due: r.dueAt }, sent: true });
 
 /* ------------------------------- manifest ------------------------------ */
 
@@ -476,17 +502,19 @@ export default {
     const events = due.map((r) => ({
       title: r.data?.alarm ? 'Alarm' : 'Reminder due',
       body: r.title,
-      url: r.data?.alarm ? `/reminders?alarm=${r.id}` : '/reminders',
+      url: r.data?.alarm ? `/reminders?alarm=${r.id}` : `/reminders?due=${r.id}`,
       kind: 'reminder',
+      ...sentToo(r),
       alarm: !!r.data?.alarm,
       // one event per reminder per due date, so re-opening the app is quiet
       dedupeKey: `reminder:${r.id}:${r.dueAt}`,
     }));
-    // A snoozed alarm notifies again when its snooze ends.
+    // A snoozed one notifies again when its snooze ends.
     repo.query({ type: TYPE, done: false })
-      .filter((r) => r.data?.alarm && r.data.alarmSnoozeUntil && r.data.alarmSnoozeUntil <= now && alarmRinging(r))
+      .filter((r) => snoozedTo(r) && snoozedTo(r) <= now && (!r.data.alarm || alarmRinging(r)))
       .forEach((r) => events.push({
-        title: 'Alarm', body: r.title, url: `/reminders?alarm=${r.id}`, kind: 'reminder', alarm: true,
+        title: r.data.alarm ? 'Alarm' : 'Reminder due', body: r.title, url: `/reminders?${r.data.alarm ? 'alarm' : 'due'}=${r.id}`,
+        kind: 'reminder', alarm: !!r.data.alarm, ...sentToo(r),
         dedupeKey: `alarm:${r.id}:${r.data.alarmSnoozeUntil}`,
       }));
     return events;

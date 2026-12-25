@@ -55,6 +55,13 @@ Run `npm test` and `npm run build` before committing anything non-trivial.
   files in `migrations/` — never edit one that has been applied remotely.
 - Notifications: no in-app timers (unreliable in PWAs). Reminders are sent by
   the scheduled worker in `workers/send-reminders`.
+  One notification per thing: an event the worker also pushes carries the worker's `tag` and, when it
+  always pushes it, `sent` (`pushEvent`, core/notify), so the open app stays quiet on a device the push reaches.
+  A task with an open reminder that came due isn't also told as overdue (`lateToTell`).
+- A reminder's notification has Done and Snooze (30 min / 1 hour): `public/sw.js` → `POST /api/reminders/act`
+  (`functions/_lib/reminderAct.js`). Tapping it opens `/reminders?due=<id>` (`DueSheet`, more times). The rules are
+  `src/modules/reminders/act.js`, shared by app, API and worker; a snooze is `data.alarmSnoozeUntil` for every reminder.
+  A change there needs the worker deployed too (`cd workers/send-reminders && npx wrangler deploy`).
 
 ## Layout
 
@@ -160,7 +167,7 @@ what the bank said, and one on a statement stays pinned until `turnOk`.
 ## Finance: the phone's home screen (Glass Launcher)
 
 `functions/_lib/phoneAdd.js` (waiting bank messages) and `quickAdd.js` (its own Add pop-up: `GET /api/finance/quick`,
-`POST /api/finance/add`, which answers `{ twin }` until sent with `force`). What a typed transaction is stored as lives
+`POST /api/finance/add`, which answers `{ twin }` until sent with `force`). `/finance?phone=1` opens the From your phone review (To add widget). What a typed transaction is stored as lives
 in `src/modules/finance/entry.js`, shared by QuickAdd (store.js) and the server: change it there.
 
 ## Finance: settings (`SettingsPage.jsx`, `/finance/settings?s=section`)

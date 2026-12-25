@@ -67,6 +67,14 @@ function FinanceScreen() {
   // Transaction SMS from the phone: the header button shows how many wait, and opens their review.
   const phone = usePhoneSms();
   const [phoneOpen, setPhoneOpen] = useState(false);
+  // ?phone=1 (the launcher's To add widget) opens it, and leaves the address at once like ?add below.
+  useEffect(() => {
+    if (!params.get('phone')) return;
+    const next = new URLSearchParams(params);
+    next.delete('phone');
+    setParams(next, { replace: true });
+    setPhoneOpen(true);
+  }, [params, setParams]);
   const [more, setMore] = useState(false);
   const extra = TABS.find((t) => t.extra && t.id === params.get('tab'));
   // Quick add: from the header, or ?add=1 (the phone's ＋ widgets; &how=transfer picks the method), which leaves the address at

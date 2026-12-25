@@ -152,6 +152,15 @@ button.kit-section-head { cursor: pointer; }
   border: none; border-radius: 50%; cursor: pointer;
   color: #fff; background: var(--add, var(--ink-2));
 }
+/* choices over the list while adding, on top of the bar */
+.kit-add-tray {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 8px);
+  padding: 10px 12px 12px; border-radius: 20px;
+  background: var(--card); border: 1px solid var(--rule); box-shadow: var(--shadow-lg);
+  animation: kit-tray .16s ease-out;
+}
+@keyframes kit-tray { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .kit-add-tray { animation: none; } }
 @media (min-width: 1000px) {
   .kit-add { left: calc(50% + 126px); bottom: 24px; }
 }

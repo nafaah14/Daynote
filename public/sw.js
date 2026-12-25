@@ -102,6 +102,34 @@ self.addEventListener('fetch', (event) => {
   })());
 });
 
+/*
+ * A reminder's buttons. Browsers show two at most, so Snooze swaps the notification for one that
+ * asks how long; tapping the notification itself opens the app with every choice.
+ */
+const REMIND_ACTIONS = [{ action: 'done', title: 'Done' }, { action: 'snooze', title: 'Snooze' }];
+const SNOOZE_ACTIONS = [{ action: 'snooze-30', title: '30 min' }, { action: 'snooze-60', title: '1 hour' }];
+
+async function remindAction(action, note) {
+  const { data, tag, body } = note;
+  const base = { body, tag, data, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png' };
+  if (action === 'snooze') {
+    // Same tag: it takes the old one's place, without a sound.
+    await self.registration.showNotification('Remind me again in…', { ...base, silent: true, requireInteraction: true, actions: SNOOZE_ACTIONS });
+    return;
+  }
+  note.close();
+  const minutes = Number(action.split('-')[1]);
+  const ask = minutes ? { action: 'snooze', minutes } : { action: 'done', tz: new Date().getTimezoneOffset() };
+  const res = await fetch('/api/reminders/act', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...data.remind, ...ask }),
+  }).catch(() => null);
+  // Never lose it quietly: offline or signed out, it comes back to be opened or tried again.
+  if (!res?.ok) {
+    await self.registration.showNotification(minutes ? 'Not snoozed, try again' : 'Not marked done, try again',
+      { ...base, silent: true, actions: REMIND_ACTIONS });
+  }
+}
+
 /* A server POSTs a push here; we turn it into a notification. */
 self.addEventListener('push', (event) => {
   let payload = {};
@@ -110,10 +138,12 @@ self.addEventListener('push', (event) => {
   const options = {
     body: payload.body || '',
     tag: payload.tag,
-    data: { url: payload.url || '/' },
+    data: { url: payload.url || '/', remind: payload.remind },
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     renotify: !!payload.tag,
+    // src/core/notify/notify.js shows the same buttons.
+    ...(payload.remind ? { actions: REMIND_ACTIONS } : {}),
   };
   // An alarm reminder: stays on screen until tapped or swiped, and buzzes
   // hard. Sound is the phone's notification sound — a closed web app can't
@@ -128,6 +158,10 @@ self.addEventListener('push', (event) => {
 
 /* Tapping a notification focuses the app, or opens it at the right route. */
 self.addEventListener('notificationclick', (event) => {
+  if (event.action && event.notification.data?.remind) {
+    event.waitUntil(remindAction(event.action, event.notification));
+    return;
+  }
   event.notification.close();
   const url = event.notification.data?.url || '/';
   event.waitUntil((async () => {

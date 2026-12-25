@@ -13,7 +13,7 @@ import { Tiles, Showing, ChipFilter, Section, Cards, ItemCard, AddBar } from '..
 import { registerProvider, isOnAgendaDay } from '../../core/dashboardRegistry';
 import {
   TYPE, PRIORITIES, dayIso, ymdOf, addDays, isLate, parseQuick, priorityOf, stepsOf, groupTasks, tagsOf,
-  REMINDER_TYPE, remindersOf, nextReminders, setTaskDone, deleteTask, syncReminders,
+  REMINDER_TYPE, lateToTell, remindersOf, nextReminders, setTaskDone, deleteTask, syncReminders,
 } from './lib/tasks';
 import './tasks.css';
 
@@ -394,8 +394,7 @@ export default {
 
   quickActions: [{ id: 'new-task', label: 'New task', icon: CheckSquare, to: '/tasks' }],
 
-  raiseEvents: ({ repo }) => repo.query({ type: TYPE, done: false })
-    .filter((t) => t.dueAt && isLate(t))
+  raiseEvents: ({ repo }) => lateToTell(repo.query({ type: TYPE, done: false }), repo.query({ type: REMINDER_TYPE }))
     .map((t) => ({
       title: 'Task overdue',
       body: t.title,

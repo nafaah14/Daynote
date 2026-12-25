@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Check, ChevronDown, Plus } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowUp, Check, ChevronDown, Plus } from 'lucide-react';
 import './kit.css';
 
 /**
@@ -143,17 +143,31 @@ function typingInAddBar(on) {
 /**
  * The add bar, floating above the bottom bar: type and press Enter for a quick add; the round
  * button opens the full form (with what you typed, when the screen passes it on).
+ * With a `tray` (Reminders' day and time), it opens over the list while you're adding, and the
+ * round button adds once something is typed; the bar itself never moves.
  */
-export function AddBar({ value, onChange, onSubmit, placeholder, onMore, moreIcon: MoreIcon, moreLabel, accent }) {
+export function AddBar({ value, onChange, onSubmit, placeholder, onMore, moreIcon: MoreIcon, moreLabel, accent, tray, trayOpen }) {
+  const [inside, setInside] = useState(false);
+  const adds = !!tray && !!value.trim();
   useEffect(() => typingInAddBar(false), []);
   return (
     <form className="kit-add" style={accent ? { '--add': accent } : undefined}
+      onFocus={() => setInside(true)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setInside(false); }}
       onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
+      {tray && (inside || trayOpen || adds) && (
+        // A tap on a choice leaves the field focused, so the keyboard stays up.
+        <div className="kit-add-tray" onMouseDown={(e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); }}>{tray}</div>
+      )}
       <Plus size={18} className="kit-add-plus" />
       <input className="kit-add-input" value={value} onChange={(e) => onChange(e.target.value)}
         onFocus={() => typingInAddBar(true)} onBlur={() => typingInAddBar(false)}
         placeholder={placeholder} aria-label={placeholder} enterKeyHint="done" />
-      {onMore && (
+      {adds ? (
+        <button type="submit" className="kit-add-more" aria-label="Add" title="Add" onMouseDown={(e) => e.preventDefault()}>
+          <ArrowUp size={20} strokeWidth={2.4} />
+        </button>
+      ) : onMore && (
         <button type="button" className="kit-add-more" aria-label={moreLabel} title={moreLabel} onClick={onMore}>
           {MoreIcon ? <MoreIcon size={19} /> : <Plus size={19} />}
         </button>

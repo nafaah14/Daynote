@@ -10,12 +10,24 @@
  * searchable like anything else.
  */
 
+import { SUB_TYPE } from '../notifications/push';
+
 export const NOTIFY_TYPE = 'notify.event';
+
+/** Does the reminder sender push to this very device? Then it tells, and the open app stays quiet. */
+async function pushedHere(repo, reg) {
+  const sub = await reg.pushManager?.getSubscription();
+  return !!sub && repo.query({ type: SUB_TYPE }).some((r) => r.data.endpoint === sub.endpoint);
+}
 
 /**
  * data: { kind, body, url, readAt, dedupeKey }
  *   kind      — 'reminder' | 'alert' | 'system' | 'info', drives the icon
  *   dedupeKey — stops the same event being raised twice on every app open
+ * Not stored, for the device's notification only:
+ *   tag       — the one workers/send-reminders pushes it with, so the two never stand side by side
+ *   sent      — the sender always pushes this one too: not shown here on a device it reaches
+ *   remind    — { id, due } of a reminder, for its Done and Snooze buttons
  */
 
 /**
@@ -26,15 +38,18 @@ export const NOTIFY_TYPE = 'notify.event';
  * reminder coming due while you have the app open, which is otherwise silent.
  * Real push for a closed app still needs the scheduled function.
  */
-async function showLocally({ title, body, url, alarm }) {
+async function showLocally(repo, { title, body, url, alarm, tag, remind, sent }) {
   try {
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     const reg = await navigator.serviceWorker?.ready;
     if (!reg) return;
+    if (sent && await pushedHere(repo, reg)) return;
     await reg.showNotification(title, {
       body,
-      tag: url || title,
-      data: { url: url || '/' },
+      tag: tag || url || title,
+      data: { url: url || '/', remind },
+      // sw.js has the same buttons, and answers them.
+      ...(remind ? { actions: [{ action: 'done', title: 'Done' }, { action: 'snooze', title: 'Snooze' }] } : {}),
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
       ...(alarm ? ALARM_NOTICE : {}),
@@ -49,7 +64,7 @@ export const ALARM_NOTICE = {
   vibrate: [800, 300, 800, 300, 800, 300, 800, 300, 800],
 };
 
-export function pushEvent(repo, { title, body = '', url = null, kind = 'info', dedupeKey = null, alarm = false }) {
+export function pushEvent(repo, { title, body = '', url = null, kind = 'info', dedupeKey = null, alarm = false, tag, remind, sent = false }) {
   if (dedupeKey) {
     const existing = repo
       .query({ type: NOTIFY_TYPE })
@@ -61,7 +76,7 @@ export function pushEvent(repo, { title, body = '', url = null, kind = 'info', d
     data: { kind, body, url, readAt: null, dedupeKey },
   });
   // only for genuinely new events — the dedupe check above already returned
-  if (kind === 'reminder' || kind === 'alert') showLocally({ title, body, url, alarm });
+  if (kind === 'reminder' || kind === 'alert') showLocally(repo, { title, body, url, alarm, tag, remind, sent });
   return rec;
 }
 

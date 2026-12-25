@@ -29,6 +29,7 @@ import {
 } from './store.js';
 import { limitAlerts, SENT_ID, SENT_TYPE } from '../../../src/modules/finance/limitalert.js';
 import { financeFrom } from '../../../src/modules/finance/load.js';
+import { snoozedTo, snoozeDue } from '../../../src/modules/reminders/act.js';
 import { unsettled, moveText } from '../../../src/modules/finance/settle.js';
 
 /* Comfortably wider than the schedule, so a slow or skipped run doesn't drop a
@@ -45,12 +46,18 @@ const SUB = 'system.pushSubscription';
 const DUE_TYPES = [
   {
     type: 'reminders.task',
-    test: (r) => !r.doneAt,
+    // Snoozed already: it is told again when the snooze ends, below.
+    test: (r) => !r.doneAt && !snoozedTo(r),
     // An alarm reminder: the app makes the notification sticky and buzzing
     // (sw.js) and opening it shows the ringing alarm.
-    notice: (r) => (r.data?.alarm
-      ? { title: 'Alarm', url: `/reminders?alarm=${r.id}`, body: r.title, alarm: true }
-      : { title: 'Reminder due', url: '/reminders', body: r.title }),
+    // `remind` gives it the Done and Snooze buttons.
+    notice: (r) => ({
+      ...(r.data?.alarm
+        ? { title: 'Alarm', url: `/reminders?alarm=${r.id}`, alarm: true }
+        : { title: 'Reminder due', url: `/reminders?due=${r.id}` }),
+      body: r.title,
+      remind: { id: r.id, due: r.dueAt },
+    }),
   },
   {
     type: 'payments.item',
@@ -99,15 +106,14 @@ async function run(env) {
       .map((r) => ({ r, cfg: DUE_TYPES.find((c) => c.type === r.type) }))
       .filter(({ r, cfg }) => cfg && cfg.test(r));
 
-    // A snoozed alarm rings again when the snooze ends (once per snooze).
+    // A snoozed reminder is told again when the snooze ends (once per snooze).
     const snoozed = (await querySnoozed(db, uid, from, now).catch(() => []))
-      .filter((r) => r.type === 'reminders.task' && !r.deletedAt && !r.doneAt && r.data?.alarm
-        && r.data.alarmSnoozePushed !== r.data.alarmSnoozeUntil && r.data.alarmStopped !== r.dueAt);
+      .filter((r) => r.type === 'reminders.task' && snoozeDue(r, now));
     for (const r of snoozed) {
       due.push({
         r,
-        cfg: { type: 'reminders.task', notice: () => ({ title: 'Alarm', url: `/reminders?alarm=${r.id}`, body: r.title, alarm: true }) },
-        mark: { ...r.data, alarmSnoozePushed: r.data.alarmSnoozeUntil },
+        cfg: DUE_TYPES.find((c) => c.type === 'reminders.task'),
+        mark: { ...r.data, pushedAt: r.data.pushedAt || now, alarmSnoozePushed: r.data.alarmSnoozeUntil },
       });
     }
 
@@ -133,6 +139,7 @@ async function run(env) {
         tag: `${cfg.type}-${rec.id}`,
         url: notice.url,
         alarm: !!notice.alarm,
+        remind: notice.remind,
       });
 
       await pushTo(db, uid, subs, payload);

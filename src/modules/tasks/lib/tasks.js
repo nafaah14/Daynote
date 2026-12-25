@@ -77,6 +77,13 @@ export const REMINDER_TYPE = 'reminders.task';
 export const linksTask = (rec, taskId) => (rec.links || []).some((l) => l.rel === 'task' && l.id === taskId);
 export const remindersOf = (repo, taskId) => repo.query({ type: REMINDER_TYPE }).filter((r) => linksTask(r, taskId));
 
+/** Late tasks to tell about: not one whose own reminder came due and is still open, as that told already. */
+export function lateToTell(tasks, reminders, now = new Date()) {
+  const told = new Set(reminders.filter((r) => !r.doneAt && r.dueAt && new Date(r.dueAt) <= now)
+    .flatMap((r) => (r.links || []).filter((l) => l.rel === 'task').map((l) => l.id)));
+  return tasks.filter((t) => isLate(t, now) && !told.has(t.id));
+}
+
 /** The soonest reminder still to come for each task id. */
 export function nextReminders(reminders) {
   const out = new Map();
@@ -117,7 +124,7 @@ export function syncReminders(repo, taskId, title, alarms) {
       continue;
     }
     const r = current.find((x) => x.id === a.id);
-    if (r && (r.title !== title || r.dueAt !== a.at)) repo.update(r.id, r.dueAt === a.at ? { title } : { title, dueAt: a.at, doneAt: null, data: { ...r.data, pushedAt: null } });
+    if (r && (r.title !== title || r.dueAt !== a.at)) repo.update(r.id, r.dueAt === a.at ? { title } : { title, dueAt: a.at, doneAt: null, data: { ...r.data, pushedAt: null, alarmSnoozeUntil: null } });
   }
 }
 

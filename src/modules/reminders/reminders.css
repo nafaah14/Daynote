@@ -19,3 +19,27 @@
 .rem-notice span { flex: 1; }
 
 .rem-done-tools { display: flex; justify-content: flex-end; margin: 6px 0; }
+
+/* the add bar's day and time */
+.rem-when-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 26px; font-size: 13px; color: var(--muted); }
+.rem-when-head strong { color: var(--ink); font-weight: 600; }
+.rem-when-head button { border: none; background: none; padding: 4px 0; font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.rem-when-row { display: flex; gap: 6px; margin-top: 6px; overflow-x: auto; scrollbar-width: none; }
+.rem-when-row::-webkit-scrollbar { display: none; }
+.rem-pick {
+  position: relative; flex: 1 0 auto; height: 34px; padding: 0 8px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--rule); background: var(--paper); color: var(--ink-2);
+  font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.rem-pick.is-on { border-color: var(--accent-reminders); color: var(--ink); background: color-mix(in srgb, var(--accent-reminders) 20%, var(--paper)); }
+.rem-pick:disabled { opacity: .4; cursor: default; }
+.rem-pick:focus-within { outline: 2px solid var(--accent-reminders); outline-offset: -1px; }
+.rem-pick.is-other { min-width: 70px; }
+.rem-pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+/* opened from a notification */
+.rem-due-when { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+.rem-due-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rem-due-grid > button { justify-content: center; white-space: nowrap; padding-inline: 6px; }
+.rem-due-more { display: flex; gap: 8px; }

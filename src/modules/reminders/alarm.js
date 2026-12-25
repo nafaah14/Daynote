@@ -23,7 +23,7 @@ export function alarmRinging(rec, now = Date.now()) {
 export const stoppedData = (rec) => ({ ...rec.data, alarmStopped: rec.dueAt, alarmSnoozeUntil: null });
 
 export const snoozedData = (rec, minutes, now = Date.now()) =>
-  ({ ...rec.data, alarmSnoozeUntil: new Date(now + minutes * 60_000).toISOString() });
+  ({ ...rec.data, alarmStopped: null, alarmSnoozeUntil: new Date(now + minutes * 60_000).toISOString() });
 
 /**
  * The phone's Clock app, ready to save an alarm (Android). Chrome may refuse

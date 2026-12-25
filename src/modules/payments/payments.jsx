@@ -662,7 +662,7 @@ export default {
     items.forEach((i) => {
       if (!i.dueAt || i.dueAt > now) return;
       if (i.data.remind !== false) {
-        notices.push({ title: i.data.kind === 'pay' ? 'Payment due' : 'Payment expected', body: i.title, url: '/payments', kind: 'reminder', dedupeKey: `payment:${i.id}:${i.dueAt}` });
+        notices.push({ title: i.data.kind === 'pay' ? 'Payment due' : 'Payment expected', body: i.title, url: '/payments', kind: 'reminder', tag: `payments.item-${i.id}`, dedupeKey: `payment:${i.id}:${i.dueAt}` });
       }
       const next = nextDueDate(i.data, new Date(Date.parse(i.dueAt) + 1000));
       if (next !== i.dueAt) repo.update(i.id, { dueAt: next, data: { ...i.data, pushedAt: null } });

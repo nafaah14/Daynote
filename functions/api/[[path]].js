@@ -6,6 +6,7 @@
  *   /api/docs/*     small per-user documents (PIN check, MV Network backup, File Organizer)
  *   /api/files/*    Canvas images and PDFs in R2 (functions/_lib/files.js)
  *   /api/finance/*  transaction SMS sent from the phone with a key (functions/_lib/phoneSms.js)
+ *   /api/reminders/act  Done / Snooze pressed on a notification (functions/_lib/reminderAct.js)
  *
  * Every route but sign-in needs the session cookie, and every query is scoped to that
  * account's id — the server decides, never the browser.
@@ -21,6 +22,7 @@ import { registerPhoneSms } from '../_lib/phoneSms.js';
 import { registerPhoneAdd } from '../_lib/phoneAdd.js';
 import { registerQuickAdd } from '../_lib/quickAdd.js';
 import { registerFinanceCheck } from '../_lib/financeCheck.js';
+import { registerReminderAct } from '../_lib/reminderAct.js';
 
 const app = new Hono().basePath('/api');
 
@@ -235,6 +237,8 @@ app.delete('/records/:id', needUser, async (c) => {
   await c.env.DB.prepare('DELETE FROM records WHERE user_id = ? AND id = ?').bind(u.uid, c.req.param('id')).run();
   return c.json({ ok: true });
 });
+
+registerReminderAct(app, needUser);
 
 /* ------------------------------ docs ----------------------------------- */
 
