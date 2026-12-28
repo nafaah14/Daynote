@@ -76,6 +76,7 @@ export function PhoneSetup() {
       <p className="fin-help">
         An automation on your phone (MacroDroid, Tasker) sends each bank transaction SMS here. Only messages
         Finance reads as a transaction are kept — an OTP or anything else is dropped. They wait above for you to review.
+        Transfers BML’s app only notifies about come from Glass Launcher (its Settings → Daybook), and need no key.
       </p>
 
       {info === undefined && !error && <p className="fin-help is-faint">Checking…</p>}
@@ -276,7 +277,7 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
       ) : !shown ? (
         <p className="fin-help is-faint">Checking for messages…</p>
       ) : !messages.length ? (
-        <p className="fin-help">Nothing waiting. Transaction SMS your phone sends show here for review.</p>
+        <p className="fin-help">Nothing waiting. Bank messages and BML transfers your phone sends show here for review.</p>
       ) : (
         <div className="fin-phone-review">
           <p className="fin-help">

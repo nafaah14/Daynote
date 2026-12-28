@@ -51,11 +51,12 @@ export function pendingItem(fin, id, text) {
   // New, or the transaction it joins (a statement row, one you typed), or one already there.
   const made = p.create[0] || p.update[0];
   const d = made?.data || row;
+  const own = d.own ?? d.ownAuto;
   const key = keyOf(d, fin.settings.accounts);
   const account = fin.settings.accounts.byKey.get(key)?.name || (row.card ? `Card ··${row.card}` : row.bank || '');
   return {
-    id, title: made?.title || row.party, amount: row.fx ?? row.mvr, cur: row.cur || 'MVR', account,
-    date: row.date, time: row.time || null, cat: CAT[d.cat]?.label || null, out: row.dir === 'out',
+    id, title: (own && fin.settings.accounts.byKey.get(d.other)?.name) || made?.title || row.party, amount: row.fx ?? row.mvr, cur: row.cur || 'MVR', account,
+    date: row.date, time: row.time || null, cat: CAT[own ? 'own' : d.cat]?.label || null, out: row.dir === 'out',
     // Already in Finance: approving only clears it from the list.
     known: !p.create.length,
   };

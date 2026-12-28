@@ -12,7 +12,8 @@ import { CARD_CENT } from './parse';
  *     and the amount — in MVR, or an SMS in USD / GBP against the MVR the bank charged.
  *     The SMS's day and time win (they're when you paid); the statement's MVR amount wins.
  *  3. One you added yourself on that account and its statement row (same amount, close by): one.
- *  4. Anything else → new.
+ *  4. A notification from BML's app and its statement row: same account and amount, at that time.
+ *  5. Anything else → new.
  *
  * Then transfers between your own accounts are marked (both sides seen with your name on them,
  * or a name you gave in Settings or seen that way), and categories are worked out again for
@@ -106,6 +107,7 @@ export function fromRow(r) {
   };
   if (r.billed != null) Object.assign(base, { billed: r.billed, stTo: r.stTo });
   if (r.bankRef) Object.assign(base, { bankRef: r.bankRef, unknown: !!r.unknown });
+  if (r.notice) Object.assign(base, { notice: true, far: r.far, unknown: !!r.unknown });
   if (r.source === 'sms') base.sms = r.raw;
   else Object.assign(base, { raw: r.raw, statementDate: r.date, book: r.book });
   return base;
@@ -118,13 +120,28 @@ const sameTransfer = (d, r) => {
   const ref = bankRefOf(r);
   return !!ref && (!!r.bankRef || !!d.bankRef) && ref === bankRefOf(d) && d.account === r.account && (d.readDir || d.dir) === r.dir && Math.abs(d.mvr - r.mvr) <= 0.01;
 };
+/** How far a notification may come from the time on its statement row (minutes). */
+const NOTICE_NEAR = 60;
+/** Minutes between a bank notification (BML's app: no number in it) and a statement row that could be its own; null when it can't be. */
+const noticeGap = (d, r) => {
+  if (!d.notice === !r.notice || d.account !== r.account || (d.readDir || d.dir) !== r.dir || d.mvr == null || r.mvr == null || Math.abs(d.mvr - r.mvr) > 0.01) return null;
+  if (r.source !== 'statement' && !(d.sources || []).includes('statement')) return null;
+  const gap = days(d.statementDate || d.readDate || d.date, r.date);
+  const a = minutes(d.time);
+  const b = minutes(r.time);
+  if (a == null || b == null) return Math.abs(gap) <= 1 ? 1440 * Math.abs(gap) + NOTICE_NEAR : null;
+  const off = Math.abs(gap * 1440 + a - b);
+  return off <= NOTICE_NEAR ? off : null;
+};
+/** What a notification adds to a transaction it joins. */
+const noticeOf = (r) => (r.notice ? { notice: true, far: r.far } : {});
 /** The message named nobody, and you haven't either. */
 const nameless = (d) => !!d.unknown || d.party === d.type;
 
 /** Fold a row into the transaction it matched. */
 function mergeInto(d, r) {
-  if (sameTransfer(d, r)) {
-    const both = { ...d, keys: [...new Set([...(d.keys || []), r.key])], sources: [...new Set([...(d.sources || []), r.source])], bankRef: bankRefOf(r) };
+  if (sameTransfer(d, r) || noticeGap(d, r) != null) {
+    const both = { ...d, keys: [...new Set([...(d.keys || []), r.key])], sources: [...new Set([...(d.sources || []), r.source])], bankRef: bankRefOf(r) || d.bankRef || null, ...noticeOf(r) };
     if (r.source === 'sms') return { ...both, sms: r.raw };
     return {
       ...both, ...(nameless(d) ? { party: r.party, unknown: false } : {}), ...(d.dateSet ? {} : { date: r.date, time: r.time ?? d.time }),
@@ -136,6 +153,7 @@ function mergeInto(d, r) {
   if (r.source === 'sms') {
     // A day you set stays; the bank's is kept beside it.
     Object.assign(next, d.dateSet ? { readDate: r.date } : { date: r.date, time: r.time }, { card: r.card, sms: r.raw });
+    Object.assign(next, noticeOf(r));
     if (typed(d) && r.mvr != null) next.mvr = r.mvr;
     if (r.fx != null) Object.assign(next, { cur: r.cur, fx: r.fx });
     else if (d.billed != null && r.mvr != null) next.mvr = r.mvr;
@@ -254,6 +272,7 @@ export function ownTransfers(items, settings = {}) {
   items.forEach((t) => {
     const d = t.data;
     if (!own.has(t.id) && d.own == null && (isCardReceipt(d) || (isCardPayment(d) && otherOf(d, ctx)))) own.set(t.id, 'card');
+    if (!own.has(t.id) && d.own == null && d.far && d.other === d.far && ctx.byKey.has(d.far)) own.set(t.id, 'move');
   });
   // One transfer number on two of your accounts: proven, whatever the names or days.
   const taken = new Set(tied.keys());
@@ -377,7 +396,10 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
     if (gone) { revive.add(gone.v); return; }
     keys.set(r.key, [...(keys.get(r.key) || []), { d: r }]);
     // A transfer's message and its statement row carry the same number.
-    const same = pool.find((p) => !(p.data.sources || []).includes(r.source) && sameTransfer(p.data, r));
+    const free = pool.filter((p) => !(p.data.sources || []).includes(r.source));
+    const same = free.find((p) => sameTransfer(p.data, r))
+      // A notification and its statement row: the nearest in time.
+      || free.map((p) => ({ p, gap: noticeGap(p.data, r) })).filter((x) => x.gap != null).sort((a, b) => a.gap - b.gap)[0]?.p;
     if (same) {
       if (r.source === 'statement' && nameless(same.data)) same.title = placeName(r.party, settings);
       same.data = mergeInto(same.data, r);
@@ -418,6 +440,12 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
 
   // Own transfers and categories, across everything (a new row can pair with an old one), with
   // the accounts this import brings (a card's first statement makes its past payments moves).
+  pool.forEach((p) => {
+    // The notification names the other account too, and it's one of yours: both sides at once.
+    if (!p.data.far || p.data.other || p.data.own === false || p.data.far === p.data.account || !settings.accounts?.byKey.has(p.data.far)) return;
+    p.data = { ...p.data, other: p.data.far };
+    p.changed = true;
+  });
   const items = pool.map((p, i) => ({ id: p.id || `new${i}`, data: p.data }));
   const own = ownTransfers(items, { ...settings, accounts: buildAccounts(settings.accounts?.recs || [], items, settings) });
   pool.forEach((p, i) => {

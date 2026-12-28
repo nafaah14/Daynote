@@ -429,6 +429,45 @@ function readTransferSms(t) {
   });
 }
 
+/** A notification says no time: the phone's (Maldives time) is written after it, so the text is whole on its own. */
+export function noticeText(text, at) {
+  const t = new Date(Date.parse(at) + 5 * 3600e3).toISOString();
+  return `${String(text || '').replace(/\s+/g, ' ').trim()} on ${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)} ${t.slice(11, 19)}`;
+}
+
+/**
+ * BML's app notifications, sent by Glass Launcher, with their time added (noticeText):
+ *   "You have sent MVR 305.00 from 7705*****5101 to SOMEONE" (or to 7705*****5102, an account: `far`)
+ *   "You have received MVR 95.00 from SOMEONE to 7704*****5001"
+ *   "You have received MVR 500.00 to your 7704*****5001 from another bank."
+ * They carry no number, so a statement's row is joined by account, amount and time (match.js, sameNotice).
+ */
+export function readNotice(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  const m = t.match(/^You have (sent|received) ([A-Z]{3}) ?([\d,]+(?:\.\d+)?) (.+?)\.? on (\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2})$/i);
+  if (!m) return null;
+  const dir = m[1].toLowerCase() === 'sent' ? 'out' : 'in';
+  const ways = dir === 'out'
+    ? [/^from (?:your )?\d{2,}\*+(\d{4}) to (.+)$/i]
+    : [/^to (?:your )?\d{2,}\*+(\d{4}) from (.+)$/i, /^from (.+) to (?:your )?\d{2,}\*+(\d{4})$/i];
+  const at = ways.map((re) => m[4].match(re));
+  const last4 = at[0]?.[1] || at[1]?.[2];
+  const who = (at[0]?.[2] || at[1]?.[1] || '').trim();
+  const when = dayFirst(m[5]);
+  const value = round2(num(m[3]));
+  if (!last4 || !who || !when || !value) return null;
+  const cur = m[2].toUpperCase();
+  const other = who.match(/^(?:your )?\d{2,}\*+(\d{4})$/i);
+  const unknown = /^another bank$/i.test(who);
+  const type = unknown ? 'Favara transfer' : 'Transfer';
+  return {
+    date: when.date, time: when.time, dir,
+    mvr: cur === 'MVR' ? value : null, cur, fx: cur === 'MVR' ? null : value,
+    kind: 'transfer', party: unknown ? type : other ? `BML ··${other[1]}` : who, note: '', bank: 'BML', account: `BML ··${last4}`, card: null,
+    balance: null, seq: 0, ref: '', notice: true, far: other ? `BML ··${other[1]}` : null, unknown, type, raw: t, source: 'sms', key: `sms:${hash(t)}`,
+  };
+}
+
 /**
  * One transaction SMS → a transaction, or null when it isn't one (OTPs, declines).
  * Knows the two card formats seen so far and falls back to "amount CUR … at MERCHANT … date".
@@ -437,7 +476,7 @@ export function readSms(text) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
   if (!t || /declin|unsuccessful|not processed|failed|insufficient|\bOTP\b|one[- ]time/i.test(t)) return null;
 
-  const moved = readTransferSms(t);
+  const moved = readNotice(t) || readTransferSms(t);
   if (moved) return moved;
 
   let card = null; let amount = null; let cur = null; let party = null; let when = null; let approval = null;

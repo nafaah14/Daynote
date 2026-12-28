@@ -170,6 +170,14 @@ what the bank said, and one on a statement stays pinned until `turnOk`.
 `POST /api/finance/add`, which answers `{ twin }` until sent with `force`). `/finance?phone=1` opens the From your phone review (To add widget). What a typed transaction is stored as lives
 in `src/modules/finance/entry.js`, shared by QuickAdd (store.js) and the server: change it there.
 
+## Finance: transfers from BML's app (`readNotice` in parse.js, `noticeGap` in match.js)
+
+BML only notifies about transfers in its app (card payments come as SMS). Glass Launcher (`notify/BankNotices.kt`) sends those
+notifications, with the time they came, to `POST /api/finance/notices` (its session, no phone key); the server writes the time into
+the text (`noticeText`) and they wait with the SMS. They carry no number: a statement row joins by account, way, amount and time
+(within 60 min; the nearest). One naming another of your accounts (`far`) is both sides of a move at once (`other`).
+If BML changes its wording, change `readNotice` here and `BankWords` in the launcher.
+
 ## Finance: settings (`SettingsPage.jsx`, `/finance/settings?s=section`)
 
 A screen of its own, not a pop-up: sections down the side on a computer, a list then the section

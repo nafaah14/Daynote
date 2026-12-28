@@ -5,6 +5,7 @@
  * other text is dropped, never stored). Import then lists what waits for review.
  *
  *   POST   /api/finance/sms            the phone: header X-Daybook-Key, body JSON {text, from?} or plain text
+ *   POST   /api/finance/notices        BML app notifications from Glass Launcher (signed in): {items: [{text, at}]}
  *   GET    /api/finance/sms            waiting messages (signed in)
  *   POST   /api/finance/sms/taken      {ids} reviewed — added or set aside
  *   GET    /api/finance/sms/log        History: every message sent and what happened (dropped ones digit-masked)
@@ -13,7 +14,7 @@
  *   POST   /api/finance/phone-key      a new key (replaces the old one), shown once
  *   DELETE /api/finance/phone-key      turn it off
  */
-import { readSms } from '../../src/modules/finance/parse.js';
+import { readSms, readNotice, noticeText } from '../../src/modules/finance/parse.js';
 import { nowIso, sha256 } from './session.js';
 
 const MAX_TEXT = 2000;
@@ -54,7 +55,46 @@ async function bodyOf(c) {
   return { text: raw, from: null };
 }
 
+const MAX_NOTICES = 50;
+const hideDigits = (t) => t.replace(/\d/g, '•').slice(0, 400);
+
+/**
+ * Notifications as the messages they become: [{ text, ok, masked }]. Each gets its own time in its
+ * text, so the same payment twice is two, and the same notification sent twice is one.
+ */
+export function noticesOf(items, now = Date.now()) {
+  return items.map((i) => {
+    const at = Number(i?.at);
+    const raw = String(i?.text || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+    if (!raw || !(at > now - KEEP_DAYS * 864e5) || at > now + 10 * 60e3) return null;
+    const text = noticeText(raw, new Date(at).toISOString());
+    return { text, ok: !!readNotice(text) };
+  }).filter(Boolean);
+}
+
 export function registerPhoneSms(app, needUser) {
+  app.post('/finance/notices', needUser, async (c) => {
+    const db = c.env.DB;
+    const { uid } = c.get('user');
+    const { items } = await c.req.json().catch(() => ({}));
+    if (!Array.isArray(items) || !items.length || items.length > MAX_NOTICES) return c.json({ error: 'Nothing to add.' }, 400);
+    const now = nowIso();
+    let kept = 0;
+    for (const n of noticesOf(items)) {
+      const id = n.ok ? await sha256(n.text) : null;
+      const log = (result) => db.prepare('INSERT INTO phone_log (user_id, at, result, sms_id, masked, content_type, length) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(uid, now, result, id, n.ok ? null : hideDigits(n.text), 'notification', n.text.length).run();
+      if (!n.ok) { await log('not_transaction'); continue; }
+      const res = await db.prepare('INSERT OR IGNORE INTO phone_sms (user_id, id, body, sender, received_at) VALUES (?, ?, ?, ?, ?)')
+        .bind(uid, id, n.text, 'BML app', now).run();
+      // Sent again (the answer got lost): nothing to say.
+      if (!res.meta?.changes) continue;
+      kept++;
+      await log('kept');
+    }
+    return c.json({ ok: true, kept });
+  });
+
   app.post('/finance/sms', async (c) => {
     const db = c.env.DB;
     const key = keyOf(c);
@@ -78,7 +118,7 @@ export function registerPhoneSms(app, needUser) {
         .bind(uid, now, result, smsId, masked, type, t.length),
       db.prepare('DELETE FROM phone_log WHERE user_id = ? AND at < ?').bind(uid, old),
     ]);
-    const hide = () => t.replace(/\d/g, '•').slice(0, 400);
+    const hide = () => hideDigits(t);
     if (!t) {
       await note(`empty — the request had no message text (content type ${type})`, 'empty');
       return c.json({ kept: false, reason: 'No text.' });
