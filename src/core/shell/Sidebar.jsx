@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { NavLink } from 'react-router-dom';
-import { ChevronDown, Search, Settings as Cog, Trash2, X, Cloud, CloudOff, HardDrive, Sparkles } from 'lucide-react';
+import { NavLink, useNavigate } from 'react-router-dom';
+import { ChevronDown, Search, Settings as Cog, Trash2, X, Cloud, CloudOff, HardDrive, Sparkles, MonitorDown } from 'lucide-react';
 import { openAssistant } from '../assistant';
 import { useRepo } from '../db/repo';
+import { useInstall } from '../pwa/install';
 import { dueLabel } from '../dates';
 import { navGroups } from '../../registry';
 import './sidebar.css';
@@ -40,6 +41,23 @@ function SyncStatus() {
       <Icon size={14} />
       <span>{text}</span>
     </NavLink>
+  );
+}
+
+/** Stays until Daybook is installed, also after a no to the browser's own offer. */
+function InstallItem({ onClose }) {
+  const nav = useNavigate();
+  const { state, install } = useInstall();
+  if (state === 'app' || state === 'installed') return null;
+  const go = async () => {
+    onClose();
+    if (!(await install())) nav('/settings?tab=about');
+  };
+  return (
+    <button type="button" className="side-item side-install" onClick={go}>
+      <span className="side-icon"><MonitorDown size={16} strokeWidth={1.9} /></span>
+      <span className="side-label">Install app</span>
+    </button>
   );
 }
 
@@ -114,6 +132,7 @@ export default function Sidebar({ open, onClose, onSearch }) {
         </nav>
 
         <div className="side-foot">
+          <InstallItem onClose={onClose} />
           {item({ to: '/trash', title: 'Trash', icon: Trash2 })}
           {item({ to: '/settings', title: 'Settings', icon: Cog })}
           <SyncStatus />

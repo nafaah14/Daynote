@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './core/ui/tokens.css';
+import './core/pwa/install'; // hears the browser's install offer, which can come before the app shows
 import App from './App';
 import { preloadMirror, loadLastUid } from './core/db/mirror';
 

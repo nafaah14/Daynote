@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Settings as Cog, Palette, LayoutGrid, BellRing, Info, ArrowLeft,
   Sun, Moon, Monitor, BookOpen, Sparkles, Sunset, Check, AlertCircle, Cloud, LogOut, KeyRound,
-  Lock, Smartphone, Eye, EyeOff,
+  Lock, Smartphone, Eye, EyeOff, MonitorDown,
 } from 'lucide-react';
 import { useRepo } from '../core/db/repo';
 import { SYNC_MODES } from '../core/db/config';
@@ -22,6 +22,7 @@ import {
   pushSupported, permission, enablePush, disablePush, sendTestNotification,
   SUB_TYPE, subToJSON,
 } from '../core/notifications/push';
+import { useInstall, installSteps } from '../core/pwa/install';
 import './settings-page.css';
 
 const TABS = [
@@ -663,6 +664,27 @@ function CloudSync() {
 
 /* -------------------------------- about -------------------------------- */
 
+function InstallCard() {
+  const { state, install } = useInstall();
+  const hint = {
+    app: 'Installed. You are using the app.',
+    installed: 'Installed on this device. Open it from your apps, or from the address bar.',
+    ready: 'Its own window and icon, like any other app.',
+    steps: installSteps(),
+  }[state];
+  return (
+    <>
+      <Card>
+        <OptionRow
+          icon={MonitorDown} title="Install Daybook" hint={hint}
+          control={state === 'ready' ? <Button size="sm" variant="primary" onClick={install}>Install</Button>
+            : state !== 'steps' && <Check size={16} aria-label="Installed" />}
+        />
+      </Card>
+      {state === 'steps' && <p className="settings-note">Already installed? Then the address bar shows a button to open it.</p>}
+    </>
+  );
+}
 
 function About() {
   const repo = useRepo();
@@ -681,6 +703,9 @@ function About() {
           </p>
         </div>
       </Card>
+
+      <SectionLabel>App</SectionLabel>
+      <InstallCard />
 
       <SectionLabel>This build</SectionLabel>
       <Card>
@@ -716,10 +741,12 @@ function About() {
 export default function Settings() {
   const nav = useNavigate();
   // ?tab=cloud opens straight on sign-in (the shell's signed-out banner links there).
-  const [tab, setTab] = useState(() => {
-    const want = new URLSearchParams(window.location.search).get('tab');
-    return TABS.some((t) => t.id === want) ? want : 'appearance';
-  });
+  const [params] = useSearchParams();
+  const want = params.get('tab');
+  const known = TABS.some((t) => t.id === want);
+  const [tab, setTab] = useState(known ? want : 'appearance');
+  // A link to a tab also works when Settings is already open.
+  useEffect(() => { if (known) setTab(want); }, [want, known]);
   return (
     <div className="page settings-page">
       <button className="back" onClick={() => nav(-1)}><ArrowLeft size={15} /> Back</button>

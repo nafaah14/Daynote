@@ -120,6 +120,10 @@
   color: var(--side-bg);
   background: color-mix(in srgb, var(--item-accent) 75%, var(--side-ink));
 }
+.side-install {
+  --item-accent: var(--side-muted);
+  width: 100%; border: 0; background: none; font-family: inherit; text-align: left; cursor: pointer;
+}
 .side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .side-foot {
