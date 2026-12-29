@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import {
-  Plus, X, BellRing, ListChecks, Package, Link2, HandCoins, Lightbulb,
+  Plus, X, CheckSquare, ListChecks, Package, Link2, HandCoins, Lightbulb,
 } from 'lucide-react';
 import { useEditors } from '../../core/ui/editors';
 import { providerFor } from '../../core/dashboardRegistry';
 
 /**
- * Keep-style expanding quick-add. Reminder/List/Stock/Link all go
+ * Keep-style expanding quick-add. To do/List/Stock/Link all go
  * through the shared editor host's openNew (registry-editors.jsx) — the
  * same blank-form path every module already uses elsewhere in the app.
  * Payment is the odd one out: there's no single blank form for "log a
@@ -17,7 +17,7 @@ import { providerFor } from '../../core/dashboardRegistry';
  * Dashboard never needs to import from another module directly.
  */
 const ACTIONS = [
-  { id: 'reminders', label: 'Reminder', icon: BellRing, accent: 'var(--accent-reminders)' },
+  { id: 'todo', label: 'To do', icon: CheckSquare, accent: 'var(--accent-reminders)' },
   { id: 'ideas', label: 'Idea', icon: Lightbulb, accent: 'var(--accent-ideas)' },
   { id: 'lists', label: 'List', icon: ListChecks, accent: 'var(--accent-lists)' },
   { id: 'stock', label: 'Stock', icon: Package, accent: 'var(--accent-stock)' },

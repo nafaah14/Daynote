@@ -1,6 +1,5 @@
 import dashboard from './modules/dashboard';
-import reminders from './modules/reminders';
-import tasks from './modules/tasks';
+import todo from './modules/todo';
 import lists from './modules/lists';
 import roster from './modules/roster/roster';
 import notes from './modules/notes/notes';
@@ -35,7 +34,7 @@ import hosted from './hosted';
  * isn't. Person identity lives in core/people.js, and both modules talk to
  * that. Neither imports the other, so either could be deleted tomorrow.
  */
-export const modules = [dashboard, reminders, tasks, lists, notes, links, payments, expenses, finance, stock, roster, orgstructure, workdist, overtime, sizes, personalInfo, ideas, fileOrganizer, converter, timecalc, unitreport, roomscan, canvas, trash, ...hosted];
+export const modules = [dashboard, todo, lists, notes, links, payments, expenses, finance, stock, roster, orgstructure, workdist, overtime, sizes, personalInfo, ideas, fileOrganizer, converter, timecalc, unitreport, roomscan, canvas, trash, ...hosted];
 
 export const integrated = modules.filter((m) => m.tier === 'integrated');
 export const hostedApps = modules.filter((m) => m.tier === 'hosted');
@@ -59,7 +58,7 @@ export const defaultNav = integrated.slice(0, NAV_CAP).map((m) => m.id);
  * sidebar's footer instead.
  */
 export const NAV_GROUPS = [
-  { id: 'today', label: 'Today', ids: ['dashboard', 'reminders', 'tasks'] },
+  { id: 'today', label: 'Today', ids: ['dashboard', 'todo'] },
   { id: 'capture', label: 'Notes & lists', ids: ['notes', 'lists', 'ideas', 'links', 'canvas'] },
   { id: 'money', label: 'Money', ids: ['finance', 'payments', 'expenses', 'stock'] },
   { id: 'work', label: 'Work', ids: ['roster', 'workdist', 'overtime', 'orgstructure', 'unitreport'] },

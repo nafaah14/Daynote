@@ -1,6 +1,6 @@
 # Daybook — Agent Instructions
 
-Daybook is a personal PWA: one shell, many modules (reminders, tasks, lists,
+Daybook is a personal PWA: one shell, many modules (to do, lists,
 notes, payments, expenses, stock, roster, overtime, org structure, tools, …). Vite + React 19 on Cloudflare Pages, with its own
 API (Pages Functions, Hono) and data in Cloudflare D1 — moved off Firebase in
 v1.0.0, see README → Cloud. `README.md` is the architecture reference — read
@@ -37,7 +37,7 @@ Run `npm test` and `npm run build` before committing anything non-trivial.
   floats above the bottom bar (type + Enter = quick add, its button = the full form with the text
   passed as `initialTitle`). Its field, and a sheet's title, is `OneLine` (a one-row textarea): above a
   one-line `<input>` Chrome on Android shows its passwords / cards / addresses bar, whatever autocomplete says.
-  Reminders and Tasks give it a `WhenTray` (core/ui/when.jsx, "Remind me"). Reminders, Tasks, Lists, Links, and Notes use it; new list
+  To do gives it a `WhenTray` (core/ui/when.jsx, "Remind me"). To do, Lists, Links, and Notes use it; new list
   screens should too, rather than SectionLabel + Row + Fab.
 - A module is a default-exported manifest from `src/modules/<id>/index.jsx`
   (`id, title, icon, accent, tier, routes, today, renderRef, search,
@@ -60,9 +60,14 @@ Run `npm test` and `npm run build` before committing anything non-trivial.
   One notification per thing: an event the worker also pushes carries the worker's `tag` and, when it
   always pushes it, `sent` (`pushEvent`, core/notify), so the open app stays quiet on a device the push reaches.
   A task with an open reminder that came due isn't also told as overdue (`lateToTell`).
+- **To do** (`src/modules/todo`, v1.54) joined Reminders and Tasks into one page; the records stayed as they were. `items.js` `compose` reads
+  `reminders.task` and `tasks.task` as items: a task and the reminders linked to it (`links` rel `task`) are one. A new item is one `reminders.task`
+  record (the launcher's widget shows those), with steps, tag, Important (`data.priority`) and details on it; `saveItem` makes it a task only for a
+  due day of its own or a second reminder. Finishing goes through `finish` (act.js) everywhere, never a bare `doneAt`: all of the item, or on to its
+  next date when it repeats. `/reminders` and `/tasks` redirect (`Moved`): sent notifications, the worker and the launcher still use them.
 - A reminder's notification has Done and Snooze (30 min / 1 hour): `public/sw.js` → `POST /api/reminders/act`
-  (`functions/_lib/reminderAct.js`). Tapping it opens `/reminders?due=<id>` (`DueSheet`, more times). The rules are
-  `src/modules/reminders/act.js`, shared by app, API and worker; a snooze is `data.alarmSnoozeUntil` for every reminder.
+  (`functions/_lib/reminderAct.js`). Tapping it opens `/todo?due=<id>` (`DueSheet`, more times). The rules are
+  `src/modules/todo/act.js`, shared by app, API and worker; a snooze is `data.alarmSnoozeUntil` for every reminder.
   A change there needs the worker deployed too (`cd workers/send-reminders && npx wrangler deploy`).
 
 ## Layout

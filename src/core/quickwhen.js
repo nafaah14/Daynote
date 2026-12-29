@@ -27,7 +27,7 @@ export function inMinutes(min, now = new Date()) {
 
 export const whenIso = ({ day, time }) => (day ? new Date(`${day}T${time || '00:00'}`).toISOString() : null);
 
-/** A task's reminder always has a time: 8am, or the next usual one still ahead today. */
+/** What repeats needs a time: 8am, or the next usual one still ahead today. */
 export function withTime(when, now = new Date()) {
   if (!when.day || when.time) return when;
   const time = ['08:00', '12:00', '15:00', '20:00'].find((t) => !passed(when.day, t, now));

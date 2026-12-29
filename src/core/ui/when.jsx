@@ -2,7 +2,7 @@ import { dueLabel } from '../dates';
 import { NO_WHEN, inMinutes, passed, pickDay, pickTime, whenIso, ymd } from '../quickwhen';
 import './kit.css';
 
-/** "Remind me" in the add bar (Reminders, Tasks): the usual days and times, and the phone's own pickers. */
+/** "Remind me" (To do: its add bar and its form): the usual days and times, and the phone's own pickers. */
 
 /** The next occurrence of a weekday strictly after today — so "Friday" on a
  *  Friday means next week's, not today's (which "Today" already covers). */
@@ -42,8 +42,8 @@ function OtherPick({ type, value, shown, label, onPick }) {
   );
 }
 
-/** Day and time for what is being typed in the add bar. */
-export function WhenTray({ when, setWhen, onMore }) {
+/** The two rows: a day, and a time. */
+export function WhenRows({ when, setWhen }) {
   const days = DATE_PICKS.map((p) => ({ label: p.label, value: p.value() }));
   const otherDay = when.day && !days.some((p) => p.value === when.day);
   const otherTime = when.time && !TIME_PICKS.some((p) => p.value === when.time);
@@ -54,10 +54,6 @@ export function WhenTray({ when, setWhen, onMore }) {
   );
   return (
     <>
-      <div className="when-head">
-        <span>Remind me{when.day && <strong> {dueLabel(whenIso(when))}</strong>}</span>
-        <button type="button" onClick={onMore}>More options</button>
-      </div>
       <div className="when-row">
         {days.map((p) => pick(p, when.day === p.value, () => setWhen(pickDay(when, p.value))))}
         <OtherPick type="date" value={when.day} shown={otherDay && shortDate(when.day)} label="Date…"
@@ -69,6 +65,20 @@ export function WhenTray({ when, setWhen, onMore }) {
         <OtherPick type="time" value={when.time} shown={otherTime && clock(when.time)} label="Time…"
           onPick={(v) => setWhen(pickTime({ ...when, time: '' }, v))} />
       </div>
+    </>
+  );
+}
+
+/** The same for what is being typed in the add bar; `children` is a row of its own below. */
+export function WhenTray({ when, setWhen, onMore, children }) {
+  return (
+    <>
+      <div className="when-head">
+        <span>Remind me{when.day && <strong> {dueLabel(whenIso(when))}</strong>}</span>
+        <button type="button" onClick={onMore}>More options</button>
+      </div>
+      <WhenRows when={when} setWhen={setWhen} />
+      {children && <div className="when-row">{children}</div>}
     </>
   );
 }

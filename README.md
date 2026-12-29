@@ -140,7 +140,9 @@ their Firebase uid, so each device's local mirror carries over.
 
 ---
 
-## Reminders vs Lists
+## To do vs Lists
+
+Reminders and Tasks are one page, To do, since v1.54 (`src/modules/todo`).
 
 Not the same thing, and the dividing line is not what they contain:
 

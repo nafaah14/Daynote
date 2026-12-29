@@ -1,4 +1,3 @@
-import { useNavigate } from 'react-router-dom';
 import { useRepo } from '../../core/db/repo';
 import { Button, Field, Sheet } from '../../core/ui/components';
 import { dueLabel } from '../../core/dates';
@@ -14,9 +13,8 @@ const SNOOZES = [
 const minutesTo = (hour) => { const d = new Date(); d.setHours(hour, 0, 0, 0); return Math.ceil((d - Date.now()) / 60_000); };
 
 /** Tapping a reminder's notification: finish it, be reminded later, or change it. */
-export function DueSheet({ rec, task, onDone, onClose, onEdit }) {
+export function DueSheet({ rec, item, onDone, onClose, onEdit }) {
   const repo = useRepo();
-  const nav = useNavigate();
   const rule = describeRule(rec.data?.rule);
   const snooze = (min) => { repo.update(rec.id, { data: snoozedData(rec, min) }); onClose(); };
   return (
@@ -28,7 +26,7 @@ export function DueSheet({ rec, task, onDone, onClose, onEdit }) {
         </>
       }>
       <p className="rem-due-when">Due {dueLabel(rec.dueAt)}{rule ? ` · ${rule}` : ''}</p>
-      {rec.notes && <p className="rem-details">{rec.notes}</p>}
+      {item.notes && <p className="rem-details">{item.notes}</p>}
       <Field label="Remind me again">
         <div className="rem-due-grid">
           {SNOOZES.map((s) => {
@@ -38,8 +36,7 @@ export function DueSheet({ rec, task, onDone, onClose, onEdit }) {
         </div>
       </Field>
       <div className="rem-due-more">
-        <Button size="sm" onClick={onEdit}>Edit reminder</Button>
-        {task && <Button size="sm" onClick={() => { onClose(); nav(`/tasks?task=${task.id}`); }}>Open task</Button>}
+        <Button size="sm" onClick={onEdit}>Open it</Button>
       </div>
     </Sheet>
   );

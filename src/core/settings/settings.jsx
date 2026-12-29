@@ -42,7 +42,9 @@ const isValidBrief = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
  * whole class rather than defending it at every call site.
  */
 const isValidNav = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
-const dedupeNav = (v) => [...new Set(v)];
+/** Reminders and Tasks became one page, To do (v1.54). */
+const JOINED = { reminders: 'todo', tasks: 'todo' };
+const dedupeNav = (v) => [...new Set(v.map((id) => JOINED[id] || id))];
 const isValidNavSize = (v) => v === 4 || v === 5 || v === 6;
 const isValidDash = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
   && (v.leagues === undefined || (Array.isArray(v.leagues) && v.leagues.every((x) => typeof x === 'string')))

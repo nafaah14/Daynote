@@ -29,7 +29,7 @@ import {
 } from './store.js';
 import { limitAlerts, SENT_ID, SENT_TYPE } from '../../../src/modules/finance/limitalert.js';
 import { financeFrom } from '../../../src/modules/finance/load.js';
-import { snoozedTo, snoozeDue } from '../../../src/modules/reminders/act.js';
+import { snoozedTo, snoozeDue } from '../../../src/modules/todo/act.js';
 import { unsettled, moveText } from '../../../src/modules/finance/settle.js';
 
 /* Comfortably wider than the schedule, so a slow or skipped run doesn't drop a

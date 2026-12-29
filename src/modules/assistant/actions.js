@@ -8,7 +8,7 @@
  * Callers pass the repo returned by useRepo(); this file never calls the hook
  * itself so it works the same inside a component or a plain event handler.
  */
-import { TYPE as REMINDER_TYPE } from '../reminders';
+import { REMINDER as REMINDER_TYPE } from '../todo/items';
 import { TYPE as NOTE_TYPE, sanitize, plainText } from '../notes/notes';
 import { LIST_TYPE, ITEM_TYPE } from '../lists';
 import {

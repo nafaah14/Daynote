@@ -11,7 +11,7 @@
  * without dashboardRegistry.js ever needing to know a single module name.
  *
  * Item shape: { id, title, type, dueDate, pinned, completed, completedAt, record, to? }
- *   `type` is the provider id ('reminders'|'lists'|'payments'|'notes'|'links'),
+ *   `type` is the provider id ('todo'|'lists'|'payments'|'notes'|'links'),
  *   used for sort order and for looking the provider back up. `record` is the
  *   raw repo record, carried along so the Dashboard can open it with the
  *   existing generic editor host (useEditors().openForRecord) rather than
@@ -20,7 +20,7 @@
  *   sheet is just name/mode/category, not its items), the provider can set
  *   a route instead and a tap navigates there rather than opening the editor.
  *
- * `toggleComplete` is optional — only Reminders has a real "done" concept
+ * `toggleComplete` is optional — only To do has a real "done" concept
  * that a swipe gesture should drive (see the Dashboard build's per-module
  * scope decision: Payments' "paid" is a computed ledger balance, not a
  * flag, and Lists/Notes/Links have no due date or completion state at all).
@@ -41,7 +41,7 @@ import { startOfDay, endOfDay } from './dates';
 
 const providers = [];
 
-export const MODULE_ORDER = ['reminders', 'tasks', 'lists', 'payments', 'notes', 'links'];
+export const MODULE_ORDER = ['todo', 'lists', 'payments', 'notes', 'links'];
 
 /**
  * Whether a `dueAt` timestamp belongs on `date`'s agenda.

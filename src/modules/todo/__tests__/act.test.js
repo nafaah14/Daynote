@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { actPatch, snoozeDue, snoozedTo } from '../act';
 import { NO_WHEN, inMinutes, pickDay, pickTime, withTime } from '../../../core/quickwhen';
-import { lateToTell } from '../../tasks/lib/tasks';
+import { lateToTell } from '../items';
 
 const DUE = '2026-12-25T06:00:00.000Z';
 const NOW = new Date('2026-12-25T06:05:00.000Z');
@@ -59,7 +59,7 @@ describe('a task with a reminder', () => {
   });
 });
 
-describe("a task's reminder from its add bar", () => {
+describe('a time for what repeats', () => {
   const at = (h) => new Date(`2026-12-29T${h}`);
   it('gets a time when only a day was picked', () => {
     expect(withTime({ day: '2026-12-30', time: '' }, at('21:00'))).toEqual({ day: '2026-12-30', time: '08:00' });

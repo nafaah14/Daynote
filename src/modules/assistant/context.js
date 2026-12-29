@@ -1,4 +1,4 @@
-import { TYPE as REMINDER_TYPE } from '../reminders';
+import { REMINDER as REMINDER_TYPE } from '../todo/items';
 import { TYPE as NOTE_TYPE } from '../notes/notes';
 import { LIST_TYPE, ITEM_TYPE } from '../lists';
 import { ITEM_TYPE as PAYMENT_ITEM_TYPE } from '../payments/payments';
