@@ -190,7 +190,16 @@ If BML changes its wording, change `readNotice` here and `BankWords` in the laun
 A screen of its own, not a pop-up: sections down the side on a computer, a list then the section
 on a phone. New Finance options go in one of its sections. Places are combined / taken apart in
 `SettingsPlaces.jsx` (`combinePlaces`, `splitPlace`): only the shown name changes, `party` keeps
-the bank's words.
+the bank's words. Categories are `SettingsCats.jsx`: spending and money in apart, under their groups, combined ones in
+their own list to take apart; each sheet saves its own change. A sheet keeps the category it opened with (combining takes
+it off the live list before the sheet closes).
+
+## Finance on a phone
+
+Filters (Transactions, Reports) are folded under a **Filters** button below 900 px (`.fin-finder`, `.fin-filter-btn`), with
+what's on shown as chips / one line. By account is a two-line list there (`.fin-by-phone`), a table on a computer. In From
+your phone a message can be Between my accounts with the account at its other end: picks go to `planImport` as `decided`,
+before moves are matched, so the other side follows.
 
 ## Finance: split bills and paying for someone (`split.js`, `SplitSheet.jsx`)
 

@@ -6,11 +6,11 @@ import {
   clearPhoneSmsLog,
 } from '../../core/phoneSms';
 import { readSms } from './parse';
-import { planImport } from './match';
-import { plan as planFor, applyPlan, setRule } from './store';
-import { pickableFor, merchantKey } from './categories';
+import { plan as planFor, applyPlan, setRule, ensureCash } from './store';
+import { CAT, pickableFor, merchantKey } from './categories';
+import { movesOf, keyOf, CASH, OUTSIDE } from './balance';
 import { CatBadge } from './ui';
-import { dayLabel, fmt, shortDay } from './money';
+import { dayLabel, fmt, shortDay, isOwn } from './money';
 
 /** "2 h ago" / "3 days ago" / a day. */
 function ago(iso) {
@@ -182,14 +182,42 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
   }));
   const newMsgIds = new Set(newItems.flatMap((c) => c.msgIds));
   const otherIds = messages.map((m) => m.id).filter((id) => !newMsgIds.has(id));
-  // Left out (they stay waiting for later), and categories picked here: { cat, always }.
+  // Left out (they stay waiting for later), and what was picked here: { cat, other, always }. cat
+  // 'own' is money between your accounts, `other` the account at its other end.
   const [left, setLeft] = useState(() => new Set());
   const [cats, setCats] = useState({});
   const picked = newItems.filter((c) => !left.has(c.id));
-  const autoOf = (c) => (c.data.ownAuto ? 'own' : c.data.cat);
-  const catOf = (c) => cats[c.id]?.cat ?? autoOf(c);
-  // A category picked here that differs from what Finance chose (else nothing to do).
-  const pick = (c) => (cats[c.id] && cats[c.id].cat !== autoOf(c) ? cats[c.id] : null);
+  const autoOf = (d) => (isOwn(d) ? 'own' : d.cat);
+  // A pick that differs from what Finance chose (else nothing to do).
+  const pick = (c) => {
+    const o = cats[c.id];
+    return o && (o.cat !== autoOf(c.data) || (o.cat === 'own' && (o.other || null) !== (c.data.other || null))) ? o : null;
+  };
+  /** The picks as planImport takes them; a category that becomes the place's rule is left to the rule. */
+  const decide = (list, ruled) => new Map(list.map((c) => {
+    const o = pick(c);
+    // Said to be a category while another here is your own move: never taken for its other side.
+    const apart = list.some((x) => cats[x.id]?.cat === 'own');
+    if (!o) return apart && cats[c.id] && cats[c.id].cat !== 'own' ? [c.id, { own: false, other: null }] : null;
+    if (o.cat === 'own') return [c.id, { own: true, other: o.other || null }];
+    return [c.id, { ...(apart || autoOf(c.data) === 'own' ? { own: false, other: null } : {}), ...(ruled && o.always ? {} : { cat: o.cat, catSet: true }) }];
+  }).filter(Boolean));
+  // Worked out again with the picks: the other side of a move you point out is then a move as well.
+  const decided = decide(picked);
+  const planned = decided.size ? planFor(fin, rows, decided) : p;
+  const after = new Map((planned?.create || []).map((c) => [c.data.keys[0], c.data]));
+  const dataOf = (c) => after.get(c.id) || c.data;
+  const catOf = (c) => cats[c.id]?.cat ?? autoOf(dataOf(c));
+  const ctx = fin.settings.accounts;
+  const moves = newItems.some((c) => catOf(c) === 'own')
+    ? movesOf(ctx, [...fin.txns, ...[...after].map(([id, data]) => ({ id, data }))]) : [];
+  /** The account at the other end: yours, the message's, or the one its other side is on. */
+  const otherOf = (c) => {
+    const known = cats[c.id]?.other ?? dataOf(c).other;
+    if (known != null) return known;
+    const m = moves.find((x) => x.t.id === c.id || x.tin?.id === c.id);
+    return (c.data.dir === 'out' ? m?.to : m?.from) || '';
+  };
 
   const finish = async (add) => {
     setBusy(true); setError(null);
@@ -202,18 +230,15 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
         const ruled = new Set();
         picked.forEach((c) => {
           const o = pick(c);
-          if (!o?.always || ruled.has(merchantKey(c.title))) return;
+          if (!o?.always || o.cat === 'own' || ruled.has(merchantKey(c.title))) return;
           ruled.add(merchantKey(c.title));
           rules = setRule({ ...fin, rules }, c.title, o.cat);
         });
         const leftKeys = new Set(newItems.filter((c) => left.has(c.id)).flatMap((c) => c.data.keys));
         const use = rows.filter((r) => !leftKeys.has(r.key));
-        const p2 = planImport(fin.txns, use, { settings: fin.settings, rules, deleted: fin.deletedByKey });
-        const once = new Map(picked.map((c) => [c.id, pick(c)]).filter(([, o]) => o && !o.always));
-        p2.create = p2.create.map((c) => {
-          const o = once.get(c.data.keys[0]);
-          return o ? { ...c, data: { ...c.data, cat: o.cat, catSet: true } } : c;
-        });
+        const p2 = planFor({ ...fin, rules }, use, decide(picked, true));
+        const cash = p2.create.filter((c) => c.data.other === CASH).map((c) => c.data.date).sort()[0];
+        if (cash) await ensureCash(fin, cash);
         if (p2.create.length || p2.update.length || (revive && p2.revive.length)) {
           await applyPlan(fin, p2, { files: [], sms: use.length, revive });
         }
@@ -303,7 +328,9 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
               {newItems.map((c) => {
                 const on = !left.has(c.id);
                 const cat = catOf(c);
-                const changed = !!pick(c);
+                const own = cat === 'own';
+                const changed = !own && !!pick(c);
+                const choose = (patch) => setCats((x) => ({ ...x, [c.id]: { cat, always: !c.data.unknown, ...x[c.id], ...patch } }));
                 return (
                   <li key={c.id} className={on ? '' : 'is-left'}>
                     <label className="fin-phone-item-main">
@@ -318,13 +345,24 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
                     {on && (
                       <div className="fin-phone-item-cat">
                         <Select value={cat} aria-label={`Category for ${c.title}`}
-                          onChange={(e) => setCats((x) => ({ ...x, [c.id]: { cat: e.target.value, always: x[c.id]?.always ?? !c.data.unknown } }))}>
+                          onChange={(e) => choose({ cat: e.target.value })}>
+                          <option value="own">{CAT.own.label}</option>
                           {pickableFor(c.data.dir).map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
                         </Select>
+                        {own && (
+                          <Select value={otherOf(c)} placeholder={c.data.dir === 'out' ? 'To which account?' : 'From which account?'}
+                            aria-label={`${c.data.dir === 'out' ? 'To' : 'From'} which account: ${c.title}`}
+                            onChange={(e) => choose({ cat: 'own', other: e.target.value })}>
+                            {ctx.list.filter((a) => !a.closed && a.key !== keyOf(c.data, ctx)).map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
+                            {!ctx.byKey.has(CASH) && c.data.dir === 'out' && <option value={CASH}>{CASH}</option>}
+                            <option value={OUTSIDE}>My account that isn’t here</option>
+                          </Select>
+                        )}
+                        {own && !otherOf(c) && <p className="fin-help">Pick the account, or it stays pinned on Finance until you do.</p>}
                         {changed && !c.data.unknown && (
                           <label className="fin-phone-always">
                             <input type="checkbox" checked={cats[c.id].always}
-                              onChange={(e) => setCats((x) => ({ ...x, [c.id]: { ...x[c.id], always: e.target.checked } }))} />
+                              onChange={(e) => choose({ always: e.target.checked })} />
                             Always for {c.title}
                           </label>
                         )}

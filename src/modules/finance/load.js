@@ -116,4 +116,4 @@ export function planRecords(fin, p, log, draft) {
 }
 
 /** Plan an import against what's stored (nothing written). */
-export const plan = (fin, rows) => planImport(fin.txns, rows, { settings: fin.settings, rules: fin.rules, deleted: fin.deletedByKey });
+export const plan = (fin, rows, decided) => planImport(fin.txns, rows, { settings: fin.settings, rules: fin.rules, deleted: fin.deletedByKey, decided });

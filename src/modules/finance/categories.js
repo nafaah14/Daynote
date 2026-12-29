@@ -31,7 +31,7 @@ export const CATEGORIES = [
 
 /**
  * Yours on top of the built-in ones (Finance settings: `catNames` renames, `catCustom` adds
- * [{id, label}], `catMerge` combines one into another — from → to). Applied by
+ * [{id, label, side}] (side = 'in' when it's for money in), `catMerge` combines one into another — from → to). Applied by
  * applyCategories (store.js) on every load: CAT and PICKABLE are live exports, so every screen
  * shows the names you gave, and catOf counts a combined category under the one it went into.
  */
@@ -53,7 +53,7 @@ export function applyCategories(s = {}) {
   const merge = { ...(s.catMerge || {}) };
   const all = [
     ...CATEGORIES.filter((c) => c.id !== 'other'),
-    ...(s.catCustom || []).map((c) => ({ id: c.id, label: c.label, custom: true })),
+    ...(s.catCustom || []).map((c) => ({ id: c.id, label: c.label, side: c.side, custom: true })),
     CATEGORIES.find((c) => c.id === 'other'),
   ].map((c) => (names[c.id] && !FIXED.has(c.id) ? { ...c, label: names[c.id] } : c));
   CAT = Object.fromEntries(all.map((c) => [c.id, c]));

@@ -16,7 +16,6 @@ import { Meter, tripDates } from './Trips';
 import { tripSummary, mainTrip } from './tripmath';
 import { LimitList } from './Savings';
 import { limitsOf } from './savemath';
-import { CategoriesSheet } from './Edit';
 
 /**
  * Where it went, with your groups: a group is one row (its categories' total) that opens to show
@@ -85,7 +84,6 @@ export default function Overview({ fin, month, go }) {
   const check = useMemo(() => toCheck(fin), [fin]);
   const toGet = totalOwed(fin.debts, 'get');
   const toGive = totalOwed(fin.debts, 'give');
-  const [editCats, setEditCats] = useState(false);
   const [openGroups, setOpenGroups] = useState(() => new Set());
   const toggleGroup = (id) => setOpenGroups((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
@@ -191,7 +189,7 @@ export default function Overview({ fin, month, go }) {
 
           <Card className="fin-card">
             <h2 className="fin-card-title">Where it went
-              <button type="button" className="fin-link" onClick={() => setEditCats(true)}>Edit</button>
+              <button type="button" className="fin-link" onClick={() => nav('/finance/settings?s=categories', { state: { fromFinance: true } })}>Edit</button>
             </h2>
             {s.cats.length === 0 ? <p className="fin-empty">Nothing spent {s.year ? 'this year' : 'this month'}.</p> : (
               <ul className="fin-bars">
@@ -262,7 +260,6 @@ export default function Overview({ fin, month, go }) {
           <SubsBrief fin={fin} onOpen={() => go('subscriptions')} />
         </div>
       </div>
-      {editCats && <CategoriesSheet fin={fin} onClose={() => setEditCats(false)} />}
     </div>
   );
 }
@@ -277,7 +274,7 @@ function Flow({ label, value, sub, tone }) {
   );
 }
 
-/** Start, in, out, moved and end of each account: a table on a computer, a block each on a phone. */
+/** Start, in, out, moved and end of each account: a table on a computer; on a phone name and balance on one line, the rest under it. */
 function ByAccount({ acc, startDay, endLabel, open }) {
   const heads = [`On ${startDay}`, 'Came in', 'Spent', 'Moved', endLabel];
   const num = (v) => (v == null ? '—' : signed(v));
@@ -293,8 +290,28 @@ function ByAccount({ acc, startDay, endLabel, open }) {
       {values.map((v, i) => <td key={heads[i]} data-label={heads[i]} className={tone(i, v)}>{v}</td>)}
     </tr>
   );
+  const small = (v) => `${v < 0 ? '−' : ''}${fmtShort(Math.abs(v))}`;
+  const line = (r) => [r.start == null ? '—' : small(r.start), r.came ? small(r.came) : '—', r.spent ? small(r.spent) : '—', r.moved ? `${r.moved > 0 ? '+' : ''}${small(r.moved)}` : '—'];
+  const block = (key, name, r, cls = '') => {
+    const inside = (
+      <>
+        <span className="fin-by-top"><strong>{name}</strong><strong className={r.end < 0 ? 'is-spent' : ''}>{num(r.end)}</strong></span>
+        <span className="fin-by-line">{line(r).map((v, i) => <span key={heads[i]} title={heads[i]} className={tone(i, v)}>{v}</span>)}</span>
+      </>
+    );
+    return <li key={key} className={cls}>{cls ? <div>{inside}</div> : <button type="button" onClick={() => open(key)}>{inside}</button>}</li>;
+  };
   return (
     <div className="fin-by">
+      <div className="fin-by-phone">
+        <p className="fin-by-top"><span>Account</span><span>{endLabel}</span></p>
+        <p className="fin-by-line fin-by-heads" aria-hidden>{heads.slice(0, 4).map((h) => <span key={h}>{h}</span>)}</p>
+        <ul>
+          {acc.rows.map((r) => block(r.key, r.name, r))}
+          {loose && block('loose', 'Not on an account', { start: null, came: acc.loose.came, spent: acc.loose.spent, moved: 0, end: null }, 'is-loose')}
+          {block('total', 'All together', acc.total, 'is-total')}
+        </ul>
+      </div>
       <table>
         <thead><tr><th scope="col">Account</th>{heads.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
         <tbody>

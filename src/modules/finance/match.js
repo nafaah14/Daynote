@@ -365,8 +365,10 @@ const seenAs = (index, key, d) => (index.get(key) || []).find((s) => !key.starts
  * `existing` are finance.txn records; `rows` come from parse.js; `deleted` is the keyIndex
  * of the deleted transactions, giving their ids. Returns { create: [{ title, data }], update: [{ id, title, data }],
  * dup, merged, fresh, notes, revive: ids of deleted ones this import has again }.
+ * `decided`: what you said about new ones before adding them (a row's key → a patch: a category, or
+ * own / other), put in before own transfers are matched, so the other side of a move follows.
  */
-export function planImport(existing, rows, { settings = {}, rules = {}, deleted = new Map() } = {}) {
+export function planImport(existing, rows, { settings = {}, rules = {}, deleted = new Map(), decided = new Map() } = {}) {
   const keys = keyIndex(existing);
   // Rows you deleted before: not added again, but offered back (deleted id by key).
   const revive = new Set();
@@ -440,6 +442,10 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
 
   // Own transfers and categories, across everything (a new row can pair with an old one), with
   // the accounts this import brings (a card's first statement makes its past payments moves).
+  pool.forEach((p) => {
+    const key = !p.stored && (p.data.keys || []).find((k) => decided.has(k));
+    if (key) p.data = { ...p.data, ...decided.get(key) };
+  });
   pool.forEach((p) => {
     // The notification names the other account too, and it's one of yours: both sides at once.
     if (!p.data.far || p.data.other || p.data.own === false || p.data.far === p.data.account || !settings.accounts?.byKey.has(p.data.far)) return;

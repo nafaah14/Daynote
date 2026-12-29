@@ -6,7 +6,7 @@ import { PICKABLE, merchantKey } from './categories';
 import { ruleKeyOf } from './match';
 import { DEFAULT_RATES, scopeOf, cardName } from './money';
 import { useFinance, saveSettings, refresh, setRule } from './store';
-import { CategoriesSheet } from './Edit';
+import CategoriesSettings from './SettingsCats';
 import PlacesSettings from './SettingsPlaces';
 import './finance.css';
 
@@ -14,7 +14,7 @@ const RATE_CURRENCIES = ['USD', 'GBP', 'EUR', 'INR'];
 
 const SECTIONS = [
   { id: 'places', label: 'Places and people', hint: 'Combine, rename, take apart', icon: Store, Body: PlacesSettings },
-  { id: 'categories', label: 'Categories', hint: 'Names, your own, groups', icon: Tags, Body: ({ fin }) => <CategoriesSheet fin={fin} page /> },
+  { id: 'categories', label: 'Categories', hint: 'Rename, add, group, combine', icon: Tags, Body: CategoriesSettings },
   { id: 'rules', label: 'Merchant rules', hint: 'A place that always goes in one category', icon: ListChecks, Body: Rules },
   { id: 'names', label: 'Your names', hint: 'Which transfers are your own', icon: UserRound, Body: Names },
   { id: 'rates', label: 'Exchange rates', hint: 'In general, and per card or bank', icon: ArrowLeftRight, Body: Rates },
@@ -40,7 +40,7 @@ export default function FinanceSettingsPage() {
   };
   const back = () => {
     const wide = window.matchMedia('(min-width: 900px)').matches;
-    if (!wide && open) return loc.state?.fromList ? nav(-1) : nav('/finance/settings', { replace: true });
+    if (!wide && open) return loc.state?.fromList || loc.state?.fromFinance ? nav(-1) : nav('/finance/settings', { replace: true });
     return loc.state?.fromFinance ? nav(-1) : nav('/finance');
   };
 

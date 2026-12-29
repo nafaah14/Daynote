@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Download, X, Search, BookmarkPlus } from 'lucide-react';
+import { ChevronDown, Download, X, Search, BookmarkPlus, SlidersHorizontal } from 'lucide-react';
 import { Card, Sheet, Button, Field, Input, Select, EmptyState } from '../../core/ui/components';
 import { pickableFor, merchantKey, CAT } from './categories';
 import { countedOf, fmt, fmtShort, shortDay, dayLabel, monthLabel, catOf } from './money';
@@ -30,6 +30,8 @@ export default function Reports({ fin }) {
   const [pick, setPick] = useState(null); // which filter sheet is open
   const [open, setOpen] = useState(null);
   const [shown, setShown] = useState(PAGE);
+  // Folded on a phone, with what's on in one line.
+  const [showFilters, setShowFilters] = useState(false);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,6 +68,7 @@ export default function Reports({ fin }) {
     ...(fin.trips.length ? [{ id: 'trip', label: 'Trip', value: trip?.title || 'Any', on: !!trip }] : []),
     { id: 'more', label: 'How and amount', value: [f.method && METHODS.find((m) => m.id === f.method)?.label, f.min && `over ${f.min}`, f.max && `under ${f.max}`].filter(Boolean).join(', ') || 'Any', on: f.method || f.min || f.max },
   ];
+  const on = filters.filter((x) => x.on);
   const dirty = JSON.stringify(f) !== JSON.stringify({ ...EMPTY, dir: f.dir });
 
   const saveReport = () => {
@@ -130,7 +133,7 @@ export default function Reports({ fin }) {
             <button key={id} type="button" role="radio" aria-checked={f.dir === id} className={`segment ${f.dir === id ? 'is-on' : ''}`} onClick={() => set({ dir: id, cats: [] })}>{label}</button>
           ))}
         </div>
-        <div className="fin-filter-grid">
+        <div className={`fin-filter-grid ${showFilters ? 'is-open' : ''}`}>
           {filters.map((x) => (
             <button key={x.id} type="button" className={`fin-filter ${x.on ? 'is-on' : ''}`} onClick={() => setPick(x.id)}>
               <span>{x.label}</span>
@@ -138,12 +141,18 @@ export default function Reports({ fin }) {
             </button>
           ))}
         </div>
+        <div className="fin-find">
         <label className="fin-search">
           <Search size={16} />
           <input value={f.q} onChange={(e) => set({ q: e.target.value })} placeholder="Search place or note" aria-label="Search" />
           {f.q && <button type="button" aria-label="Clear search" onClick={() => set({ q: '' })}><X size={15} /></button>}
         </label>
+        <button type="button" className={`fin-filter-btn ${on.length ? 'is-on' : ''}`} aria-expanded={showFilters} onClick={() => setShowFilters((x) => !x)}>
+          <SlidersHorizontal size={15} /> {showFilters ? 'Hide' : 'Filters'}{on.length > 0 && <span className="fin-filter-n">{on.length}</span>}
+        </button>
+        </div>
         <div className="fin-report-tools">
+          <span className="fin-report-now">{[whenText, ...on.filter((x) => x.id !== 'when').map((x) => x.value)].join(' · ')}</span>
           {dirty && <button type="button" className="fin-link" onClick={() => set({ ...EMPTY, dir: f.dir })}>Clear filters</button>}
           <Button size="sm" variant="outline" disabled={!list.length || busy} onClick={download}><Download size={14} /> Export Excel</Button>
         </div>

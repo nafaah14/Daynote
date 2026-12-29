@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Search, ReceiptText, X, RotateCcw, Pencil, Users, Eye, EyeOff, Link2 } from 'lucide-react';
+import { Search, ReceiptText, X, RotateCcw, Pencil, Users, Eye, EyeOff, Link2, SlidersHorizontal } from 'lucide-react';
 import { Card, EmptyState, Button, Input, Select } from '../../core/ui/components';
 import { Section, Cards, ItemCard } from '../../core/ui/kit';
 import { CAT, PICKABLE, GROUPS, groupOf, words, merchantKey } from './categories';
@@ -41,6 +41,8 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     try { localStorage.setItem(VIEW_KEY, id); } catch { /* ignore */ }
     setFilters({ view: id });
   };
+  // On a phone the filters are folded under the search; a computer has room for them.
+  const [showFilters, setShowFilters] = useState(false);
   const deleted = useMemo(() => fin.deleted.filter((t) => inPeriod(t.data?.date, month)), [fin, month]);
 
   // Ones waiting for you to settle something (settle.js), marked in the list.
@@ -109,6 +111,14 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     return list;
   }, [rows, fin.settings, view]);
 
+  // What's on while the filters are folded, each with a way off.
+  const active = [
+    flow && { id: 'flow', label: FLOWS.find((f) => f.id === flow).label },
+    cat && { id: 'cat', label: cat === 'owed' ? 'To get back or return' : cat === 'skip' ? 'Not counted' : GROUPS.find((g) => g.id === cat)?.label || CAT[cat]?.label || 'Category' },
+    account && { id: 'account', label: account },
+    place && { id: 'place', label: places.find(([k]) => k === place)?.[1] || place },
+    day && { id: 'day', label: dayLabel(day) },
+  ].filter(Boolean);
   const filterOn = cat || account || day || q || place || flow;
 
   // Totals of what is listed (so they follow the filters). Only counted money, as on Summary —
@@ -125,12 +135,18 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
 
   return (
     <>
+      <div className={`fin-finder ${showFilters ? 'is-open' : ''}`}>
       <div className="fin-filters">
+        <div className="fin-find">
         <label className="fin-search">
           <Search size={16} />
           <input autoComplete="off" enterKeyHint="search" value={q} onChange={(e) => setFilters({ q: e.target.value })} placeholder="Name, note, #number" aria-label="Search transactions" />
           {q && <button type="button" aria-label="Clear search" onClick={() => setFilters({ q: '' })}><X size={15} /></button>}
         </label>
+        <button type="button" className={`fin-filter-btn ${active.length ? 'is-on' : ''}`} aria-expanded={showFilters} onClick={() => setShowFilters((x) => !x)}>
+          <SlidersHorizontal size={15} /> {showFilters ? 'Hide' : 'Filters'}{active.length > 0 && <span className="fin-filter-n">{active.length}</span>}
+        </button>
+        </div>
         <Select value={cat} onChange={(e) => setFilters({ cat: e.target.value })} aria-label="Category">
           <option value="">All categories</option>
           {GROUPS.filter((g) => g.cats.length).map((g) => <option key={g.id} value={g.id}>{`${g.label} (group)`}</option>)}
@@ -185,6 +201,16 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
         </Button>
         <Button variant="outline" size="sm" onClick={() => setSplitting(true)}><Users size={14} /> Split or paid back</Button>
       </div>
+      {active.length > 0 && (
+        <div className="fin-active">
+          {active.map((a) => (
+            <span key={a.id} className="fin-chip">{a.label}
+              <button type="button" aria-label={`Take off the filter ${a.label}`} onClick={() => setFilters({ [a.id]: '' })}><X size={13} /></button>
+            </span>
+          ))}
+        </div>
+      )}
+      </div>
  
       {/* Tall while searching, so fewer results don't pull the search box down the screen. */}
       <div className={q ? 'fin-results is-searching' : 'fin-results'}>
@@ -192,7 +218,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
         <div className="fin-totals" aria-label="Totals of the transactions listed">
           <div><span>{cat === 'skip' ? 'Out, not counted' : cat === 'owed' ? 'Went out' : 'Spent'}</span><strong>MVR {fmt(totals.out)}</strong></div>
           <div className="is-in"><span>{cat === 'skip' ? 'In, not counted' : cat === 'owed' ? 'Came in' : 'Received'}</span><strong>MVR {fmt(totals.in)}</strong></div>
-          <div className="is-n"><span>Transactions</span><strong>{rows.length}</strong></div>
+          <div className="is-n"><span>{hiding ? 'Counted only' : 'Transactions'}</span><strong>{rows.length}</strong></div>
         </div>
       )}
 

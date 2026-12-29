@@ -24,7 +24,7 @@ export function useFinance() {
 }
 
 /** Plan an import against what's stored (nothing written). */
-export const plan = (fin, rows) => planImport(fin.txns, rows, { settings: fin.settings, rules: fin.rules, deleted: fin.deletedByKey });
+export const plan = (fin, rows, decided) => planImport(fin.txns, rows, { settings: fin.settings, rules: fin.rules, deleted: fin.deletedByKey, decided });
 
 /**
  * Write a plan: new records and changed ones in one bulk write. With `log` (an import), the
