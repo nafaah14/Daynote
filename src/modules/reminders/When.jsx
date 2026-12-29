@@ -4,7 +4,6 @@ import { Button, Field, Sheet } from '../../core/ui/components';
 import { dueLabel } from '../../core/dates';
 import { describeRule } from './recurrence';
 import { snoozedData } from './alarm';
-import { NO_WHEN, inMinutes, passed, pickDay, pickTime, whenIso } from './quickwhen';
 
 /* ------------------------- from a notification -------------------------- */
 
@@ -29,6 +28,7 @@ export function DueSheet({ rec, task, onDone, onClose, onEdit }) {
         </>
       }>
       <p className="rem-due-when">Due {dueLabel(rec.dueAt)}{rule ? ` · ${rule}` : ''}</p>
+      {rec.notes && <p className="rem-details">{rec.notes}</p>}
       <Field label="Remind me again">
         <div className="rem-due-grid">
           {SNOOZES.map((s) => {
@@ -42,53 +42,5 @@ export function DueSheet({ rec, task, onDone, onClose, onEdit }) {
         {task && <Button size="sm" onClick={() => { onClose(); nav(`/tasks?task=${task.id}`); }}>Open task</Button>}
       </div>
     </Sheet>
-  );
-}
-
-/* ----------------------------- the add bar ------------------------------ */
-
-const clock = (t) => new Date(`2000-01-01T${t}`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-const shortDate = (d) => new Date(`${d}T12:00`).toLocaleDateString([], { day: 'numeric', month: 'short' });
-
-/** The last choice of a row: the phone's own date or time picker, behind a button like the others. */
-function OtherPick({ type, value, shown, label, onPick }) {
-  return (
-    <label className={`rem-pick is-other ${shown ? 'is-on' : ''}`}>
-      {shown || label}
-      <input type={type} value={value} aria-label={type === 'date' ? 'Another date' : 'Another time'}
-        onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* it opens by itself */ } }}
-        onChange={(e) => onPick(e.target.value)} />
-    </label>
-  );
-}
-
-/** Day and time for what is being typed in the add bar. */
-export function WhenTray({ when, setWhen, dates, times, onMore }) {
-  const days = dates.map((p) => ({ label: p.label, value: p.value() }));
-  const otherDay = when.day && !days.some((p) => p.value === when.day);
-  const otherTime = when.time && !times.some((p) => p.value === when.time);
-  const pick = (p, on, onClick, disabled) => (
-    <button key={p.label} type="button" className={`rem-pick ${on ? 'is-on' : ''}`} aria-pressed={on} disabled={disabled} onClick={onClick}>
-      {p.label}
-    </button>
-  );
-  return (
-    <>
-      <div className="rem-when-head">
-        <span>{when.day ? <strong>{dueLabel(whenIso(when))}</strong> : 'No date'}</span>
-        <button type="button" onClick={onMore}>More options</button>
-      </div>
-      <div className="rem-when-row">
-        {days.map((p) => pick(p, when.day === p.value, () => setWhen(pickDay(when, p.value))))}
-        <OtherPick type="date" value={when.day} shown={otherDay && shortDate(when.day)} label="Date…"
-          onPick={(v) => setWhen(v ? { ...when, day: v } : NO_WHEN)} />
-      </div>
-      <div className="rem-when-row">
-        {pick({ label: 'In 1 hr' }, false, () => setWhen(inMinutes(60)))}
-        {times.map((p) => pick(p, when.time === p.value, () => setWhen(pickTime(when, p.value)), passed(when.day, p.value)))}
-        <OtherPick type="time" value={when.time} shown={otherTime && clock(when.time)} label="Time…"
-          onPick={(v) => setWhen(pickTime({ ...when, time: '' }, v))} />
-      </div>
-    </>
   );
 }

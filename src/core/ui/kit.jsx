@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowUp, Check, ChevronDown, Plus } from 'lucide-react';
+import { OneLine } from './components';
 import './kit.css';
 
 /**
@@ -160,7 +161,7 @@ export function AddBar({ value, onChange, onSubmit, placeholder, onMore, moreIco
         <div className="kit-add-tray" onMouseDown={(e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); }}>{tray}</div>
       )}
       <Plus size={18} className="kit-add-plus" />
-      <input className="kit-add-input" value={value} onChange={(e) => onChange(e.target.value)}
+      <OneLine className="kit-add-input" value={value} onChange={(e) => onChange(e.target.value)}
         onFocus={() => typingInAddBar(true)} onBlur={() => typingInAddBar(false)}
         placeholder={placeholder} aria-label={placeholder} enterKeyHint="done" />
       {adds ? (

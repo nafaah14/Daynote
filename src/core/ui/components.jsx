@@ -281,6 +281,30 @@ export function Select({ children, ...props }) {
   const options = readOptions(children);
   return <Picker options={options} {...props} />;
 }
+/**
+ * One line of ordinary words (a title, a to-do). It is a textarea on purpose: above every one-line
+ * <input> Chrome on Android puts its own bar offering saved passwords, bank cards and addresses,
+ * whatever autocomplete says, but never above a textarea. Enter submits the form, as in an input
+ * (or `onEnter`), and a pasted line break becomes a space.
+ */
+export function OneLine({ className = 'input', onChange, onEnter, ...props }) {
+  const enter = (el) => { if (onEnter) onEnter(); else el.form?.requestSubmit(); };
+  return (
+    <textarea rows={1} enterKeyHint="done" {...props} className={`one-line ${className}`}
+      onKeyDown={(e) => {
+        // While a word is still being composed the key belongs to the keyboard (Chinese, Dhivehi).
+        if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        enter(e.currentTarget);
+      }}
+      onChange={(e) => {
+        // A phone keyboard can put the line break in without a key press.
+        if (e.nativeEvent.inputType === 'insertLineBreak') { enter(e.currentTarget); return; }
+        if (/[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, ' ');
+        onChange(e);
+      }} />
+  );
+}
 export function Textarea(props) { return <textarea className="input textarea" {...props} />; }
 
 /** `tall` (lists you search): a fixed size from the top, so the search box stays put when the

@@ -141,6 +141,8 @@ button.chip { cursor: pointer; }
   background: var(--card); color: var(--ink); font-size: 15px;
 }
 .input:focus { outline: none; border-color: var(--ink); }
+.one-line { display: block; resize: none; white-space: pre; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.one-line::-webkit-scrollbar { display: none; }
 .textarea { resize: vertical; min-height: 80px; line-height: 1.55; }
 
 /* ---- sheet ---- */

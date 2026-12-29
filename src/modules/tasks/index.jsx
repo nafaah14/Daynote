@@ -6,10 +6,12 @@ import {
 } from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
 import {
-  Card, EmptyState, Button, Sheet, Field, Input, Select, Textarea, Chip, Checkbox,
+  Card, EmptyState, Button, Sheet, Field, Input, OneLine, Select, Textarea, Chip, Checkbox,
 } from '../../core/ui/components';
 import { dueLabel } from '../../core/dates';
 import { Tiles, Showing, ChipFilter, Section, Cards, ItemCard, AddBar } from '../../core/ui/kit';
+import { WhenTray } from '../../core/ui/when';
+import { NO_WHEN, whenIso, withTime } from '../../core/quickwhen';
 import { registerProvider, isOnAgendaDay } from '../../core/dashboardRegistry';
 import {
   TYPE, PRIORITIES, dayIso, ymdOf, addDays, isLate, parseQuick, priorityOf, stepsOf, groupTasks, tagsOf,
@@ -81,7 +83,7 @@ const DATE_PICKS = [
 
 /* --------------------------------- edit -------------------------------- */
 
-function TaskSheet({ existing, tags, onClose, initialTitle }) {
+function TaskSheet({ existing, tags, onClose, initialTitle, initialAlarm }) {
   const repo = useRepo();
   const [title, setTitle] = useState(existing?.title || initialTitle || '');
   const [due, setDue] = useState(ymdOf(existing?.dueAt));
@@ -90,7 +92,7 @@ function TaskSheet({ existing, tags, onClose, initialTitle }) {
   const [notes, setNotes] = useState(existing?.notes || '');
   const [steps, setSteps] = useState(existing ? stepsOf(existing) : []);
   const [step, setStep] = useState('');
-  const [alarms, setAlarms] = useState(() => (existing ? remindersOf(repo, existing.id) : [])
+  const [alarms, setAlarms] = useState(() => (existing ? remindersOf(repo, existing.id) : initialAlarm ? [{ dueAt: initialAlarm }] : [])
     .map((r) => ({ id: r.id, at: r.dueAt, done: !!r.doneAt })).filter((a) => a.at)
     .sort((a, b) => a.at.localeCompare(b.at)));
 
@@ -133,8 +135,8 @@ function TaskSheet({ existing, tags, onClose, initialTitle }) {
       }
     >
       <Field label="Task">
-        <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Renew passport" autoFocus={!existing}
-          onKeyDown={(e) => e.key === 'Enter' && save()} />
+        <OneLine value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Renew passport" autoFocus={!existing}
+          onEnter={save} />
       </Field>
       <Field label="Due">
         <div className="quick-picks">
@@ -240,6 +242,7 @@ const TILES = [
 export function TasksScreen() {
   const repo = useRepo();
   const [text, setText] = useState('');
+  const [when, setWhen] = useState(NO_WHEN); // Remind me, in the add bar
   const [editing, setEditing] = useState(undefined); // undefined closed, null new, record
   const [tag, setTag] = useState(null);
   const [showDone, setShowDone] = useState(false);
@@ -271,10 +274,12 @@ export function TasksScreen() {
   const quickAdd = () => {
     const q = parseQuick(text);
     if (!q.title) { setEditing(null); return; }
-    repo.create(TYPE, {
+    const task = repo.create(TYPE, {
       title: q.title, dueAt: dayIso(q.due), tags: q.tag ? [q.tag] : tag ? [tag] : [], data: { priority: q.priority, steps: [] },
     });
+    if (when.day) syncReminders(repo, task.id, q.title, [{ at: whenIso(when) }]);
     setText('');
+    setWhen(NO_WHEN);
   };
 
   const clearDone = () => g.done.forEach((t) => deleteTask(repo, t));
@@ -339,11 +344,13 @@ export function TasksScreen() {
 
       <AddBar value={text} onChange={setText} onSubmit={quickAdd} placeholder="Add a task — #tag  !  tomorrow"
         onMore={() => setEditing(null)} moreIcon={SlidersHorizontal} moreLabel="Add with details"
-        accent="var(--accent-tasks)" />
+        accent="var(--accent-tasks)" trayOpen={!!when.day}
+        tray={<WhenTray when={when} setWhen={(w) => setWhen(withTime(w))} onMore={() => setEditing(null)} />} />
 
       {editing !== undefined && (
         <TaskSheet existing={editing || undefined} tags={tags} initialTitle={editing ? undefined : parseQuick(text).title}
-          onClose={() => { setEditing(undefined); if (editing === null) setText(''); }} />
+          initialAlarm={editing ? undefined : whenIso(when)}
+          onClose={() => { setEditing(undefined); if (editing === null) { setText(''); setWhen(NO_WHEN); } }} />
       )}
     </div>
   );

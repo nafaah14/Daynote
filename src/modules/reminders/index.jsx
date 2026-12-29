@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   BellRing, Repeat, Eraser, CheckSquare, AlarmClock, X, Star, CalendarDays, Clock3, AlertCircle, Inbox,
-  CheckCircle2, CalendarClock,
+  CheckCircle2, CalendarClock, AlignLeft,
 } from 'lucide-react';
 import { useRepo } from '../../core/db/repo';
 import {
-  Card, EmptyState, Button, Sheet, Field, Input, Select, Chip, OptionRow, Toggle,
+  Card, EmptyState, Button, Sheet, Field, Input, OneLine, Textarea, Select, Chip, OptionRow, Toggle,
 } from '../../core/ui/components';
 import { dueLabel, isOverdue } from '../../core/dates';
 import { PinMenu } from '../../core/ui/extras';
@@ -15,8 +15,9 @@ import { registerProvider, isOnAgendaDay } from '../../core/dashboardRegistry';
 import './reminders.css';
 import { FREQ_OPTIONS, describeRule } from './recurrence';
 import { donePatch, snoozedTo } from './act';
-import { NO_WHEN, whenIso, ymd } from './quickwhen';
-import { DueSheet, WhenTray } from './When';
+import { NO_WHEN, whenIso } from '../../core/quickwhen';
+import { DATE_PICKS, TIME_PICKS, WhenTray } from '../../core/ui/when';
+import { DueSheet } from './When';
 import { alarmRinging, clockIntent, snoozedData, stoppedData } from './alarm';
 
 const isAndroid = () => typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
@@ -33,31 +34,6 @@ const taskOf = (repo, rec) => {
 };
 
 /* ------------------------------ quick picks ----------------------------- */
-
-const toDateInput = ymd; // matches the <input type="date"> value format
-
-/** The next occurrence of a weekday strictly after today — so "Friday" on a
- *  Friday means next week's, not today's (which "Today" already covers). */
-function nextWeekday(targetDow) {
-  const d = new Date();
-  const diff = (targetDow - d.getDay() + 7) % 7 || 7;
-  d.setDate(d.getDate() + diff);
-  return d;
-}
-
-const DATE_PICKS = [
-  { label: 'Today', value: () => toDateInput(new Date()) },
-  { label: 'Tomorrow', value: () => { const d = new Date(); d.setDate(d.getDate() + 1); return toDateInput(d); } },
-  { label: 'Friday', value: () => toDateInput(nextWeekday(5)) },
-  { label: 'Sunday', value: () => toDateInput(nextWeekday(0)) },
-];
-
-const TIME_PICKS = [
-  { label: '8am', value: '08:00' },
-  { label: '12pm', value: '12:00' },
-  { label: '3pm', value: '15:00' },
-  { label: '8pm', value: '20:00' },
-];
 
 /** A row of Chip buttons that set a field to a preset value — the field
  *  itself (the <Input> passed as children) stays right below for anyone who
@@ -82,6 +58,7 @@ function QuickPicks({ picks, value, onPick }) {
 export function ReminderSheet({ open, onClose, existing, initialTitle, initialWhen }) {
   const repo = useRepo();
   const [title, setTitle] = useState(existing?.title || initialTitle || '');
+  const [notes, setNotes] = useState(existing?.notes || '');
   const [dueDate, setDueDate] = useState(() => {
     if (!existing?.dueAt) return initialWhen?.day || '';
     return new Date(existing.dueAt).toLocaleDateString('en-CA'); // YYYY-MM-DD
@@ -126,7 +103,7 @@ export function ReminderSheet({ open, onClose, existing, initialTitle, initialWh
         if (existing.data?.[k] != null) data[k] = existing.data[k];
       }
     }
-    const patch = { title: title.trim(), dueAt, home, data };
+    const patch = { title: title.trim(), dueAt, home, data, notes: notes.trim() };
     if (asTask && !task) {
       const t = repo.create(TASK_TYPE, {
         title: title.trim(), dueAt: dueDate ? new Date(`${dueDate}T00:00`).toISOString() : null,
@@ -155,7 +132,10 @@ export function ReminderSheet({ open, onClose, existing, initialTitle, initialWh
       }
     >
       <Field label="What">
-        <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Renew vehicle registration" autoFocus />
+        <OneLine value={title} onChange={(e) => setTitle(e.target.value)} onEnter={save} placeholder="Renew vehicle registration" autoFocus />
+      </Field>
+      <Field label="Details">
+        <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything to remember with it" />
       </Field>
       <Field label="Date" hint={dayName ? `That's a ${dayName}.` : 'Leave empty to keep it undated.'}>
         <QuickPicks picks={DATE_PICKS} value={dueDate} onPick={setDueDate} />
@@ -277,13 +257,14 @@ export function ReminderCard({ rec, onEdit, showDay = true }) {
       late={overdue}
       title={rec.title}
       onOpen={onEdit}
-      meta={(when || rule || snoozed || rec.data?.alarm || task) && (
+      meta={(when || rule || snoozed || rec.data?.alarm || task || rec.notes) && (
         <>
           {when && <span className={overdue ? 'kit-when is-late' : 'kit-when'}>{when}</span>}
           {snoozed && <span className="kit-tag"><Clock3 size={12} /> Again {dueLabel(snoozed)}</span>}
           {rec.data?.alarm && <span className="kit-tag"><AlarmClock size={12} /> Alarm</span>}
           {rule && <span className="kit-tag"><Repeat size={12} /> {rule}</span>}
           {task && <span className="kit-tag"><CheckSquare size={12} /> {task.title === rec.title ? 'Task' : task.title}</span>}
+          {rec.notes && <span className="kit-tag rem-has-details"><AlignLeft size={12} /> <span>{rec.notes}</span></span>}
         </>
       )}
       actions={
@@ -431,7 +412,7 @@ export function RemindersScreen() {
       <AddBar value={draft} onChange={setDraft} onSubmit={quickAdd} placeholder="Add reminder"
         onMore={() => setEditing(null)} moreIcon={CalendarClock} moreLabel="Add with date and time"
         accent="var(--accent-reminders)" trayOpen={!!when.day}
-        tray={<WhenTray when={when} setWhen={setWhen} dates={DATE_PICKS} times={TIME_PICKS} onMore={() => setEditing(null)} />} />
+        tray={<WhenTray when={when} setWhen={setWhen} onMore={() => setEditing(null)} />} />
 
       {due && editing === undefined && (
         <DueSheet rec={due} task={taskOf(repo, due)} onDone={() => completeReminder(repo, due)}

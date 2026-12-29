@@ -144,7 +144,7 @@ button.kit-section-head { cursor: pointer; }
 .kit-add-plus { flex: none; color: var(--add, var(--ink-2)); }
 .kit-add-input {
   flex: 1; min-width: 0; border: none; background: none; outline: none;
-  padding: 10px 0; font-size: 15.5px; color: var(--ink);
+  padding: 10px 0; font: inherit; font-size: 15.5px; line-height: 20px; color: var(--ink);
 }
 .kit-add-input::placeholder { color: var(--muted); }
 .kit-add-more {
@@ -177,3 +177,21 @@ button.kit-section-head { cursor: pointer; }
   font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer;
 }
 .kit-inline-btn:hover { color: var(--ink); }
+
+/* the add bar's day and time */
+.when-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 26px; font-size: 13px; color: var(--muted); }
+.when-head strong { color: var(--ink); font-weight: 600; }
+.when-head button { border: none; background: none; padding: 4px 0; font-size: 13px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
+.when-row { display: flex; gap: 6px; margin-top: 6px; overflow-x: auto; scrollbar-width: none; }
+.when-row::-webkit-scrollbar { display: none; }
+.when-pick {
+  position: relative; flex: 1 0 auto; height: 34px; padding: 0 8px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--rule); background: var(--paper); color: var(--ink-2);
+  font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.when-pick.is-on { border-color: var(--add); color: var(--ink); background: color-mix(in srgb, var(--add) 20%, var(--paper)); }
+.when-pick:disabled { opacity: .4; cursor: default; }
+.when-pick:focus-within { outline: 2px solid var(--add); outline-offset: -1px; }
+.when-pick.is-other { min-width: 70px; }
+.when-pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
