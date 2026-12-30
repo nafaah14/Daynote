@@ -220,17 +220,21 @@ function EditableTitle({ value, onSave, textClassName, inputClassName }) {
 
   const commit = () => {
     setEditing(false);
-    const t = text.trim();
+    const t = text.replace(/\s*\n\s*/g, ' ').trim(); // a pasted line break stays one item
     if (t && t !== value) onSave(t);
     else setText(value);
   };
 
   if (editing) {
     return (
-      <input
+      <textarea
         className={inputClassName}
         value={text}
+        rows={1}
+        enterKeyHint="done"
+        aria-label="Item name"
         autoFocus
+        onFocus={(e) => e.target.setSelectionRange(text.length, text.length)}
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}

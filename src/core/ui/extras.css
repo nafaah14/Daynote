@@ -267,16 +267,18 @@
 
 /* ---- expanded list items: real checkboxes, not bullets ---- */
 .list-sub-item {
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: flex-start; gap: 10px;
   padding: 6px 16px 6px 40px;
-  font-size: 13.5px; color: var(--ink-2);
+  font-size: 13.5px; line-height: 20px; color: var(--ink-2);
 }
-.list-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
+/* long items wrap: on one line they stretched the page sideways on a phone */
+.list-sub-text { min-width: 0; overflow-wrap: anywhere; cursor: text; }
 .list-sub-text:hover { text-decoration: underline; text-decoration-color: var(--rule); }
 .list-sub-text-input {
   min-width: 0; flex: 1; font: inherit; color: inherit;
   background: var(--hover); border: 1px solid var(--rule); border-radius: 5px;
-  padding: 1px 6px; margin: -1px 0;
+  padding: 0 6px; margin: -1px 0 -1px -7px; line-height: inherit;
+  resize: none; overflow: hidden; field-sizing: content;
 }
 .list-sub-text-input:focus { outline: none; border-color: var(--accent-lists); }
 .list-sub-item .checkbox { flex: none; }
@@ -403,9 +405,10 @@
 .list-item-name { cursor: text; border-radius: 4px; pointer-events: auto; }
 .list-item-name:hover { text-decoration: underline; text-decoration-color: var(--rule); }
 .list-item-name-input {
-  font: inherit; color: inherit; min-width: 80px; pointer-events: auto;
+  display: block; width: calc(100% + 16px); font: inherit; color: inherit; pointer-events: auto;
+  resize: none; overflow: hidden; field-sizing: content;
   background: var(--hover); border: 1px solid var(--rule); border-radius: 5px;
-  padding: 2px 7px; margin: -2px 0;
+  padding: 2px 7px; margin: -3px -8px;
 }
 .list-item-name-input:focus { outline: none; border-color: var(--accent-lists); }
 
@@ -496,7 +499,7 @@
 .list-peek { transition: transform .15s ease; }
 .list-peek.is-open { transform: rotate(180deg); }
 .kit-card .list-card-preview {
-  position: static; flex-basis: 100%;
+  position: static; flex-basis: 100%; min-width: 0;
   margin: 0 0 6px; padding: 4px 0 2px; border-top: 1px solid var(--rule);
 }
 .kit-card:has(.list-card-preview) { flex-wrap: wrap; }
