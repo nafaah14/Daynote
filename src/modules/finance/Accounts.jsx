@@ -12,6 +12,8 @@ import {
 } from './store';
 import { AskClaude } from './Pinned';
 import { TxnSheet } from './Txn';
+import { cardStatus, statementDay } from './cards';
+import { billText } from './CardOwed';
 
 const KIND_ICON = { bank: Landmark, savings: PiggyBank, card: CreditCard, cash: Wallet };
 const BANKS = ['MIB', 'BML'];
@@ -64,7 +66,7 @@ export default function Accounts({ fin, picked, onPick }) {
       {pos.accounts.length > 0 && (
         <ul className="fin-acc-list">
           {pos.accounts.map((a) => (
-            <AccountCard key={a.key} a={a} on={a.key === acc?.key} onCheck={() => check(a.key)} onEdit={() => setEdit(a)}
+            <AccountCard key={a.key} a={a} card={a.kind === 'card' ? cardStatus(fin, a.key) : null} onPending={() => nav(`/finance?tab=transactions&account=${encodeURIComponent(a.key)}`)} on={a.key === acc?.key} onCheck={() => check(a.key)} onEdit={() => setEdit(a)}
               onUpload={() => nav(`/finance/import?account=${encodeURIComponent(a.key)}`)} />
           ))}
         </ul>
@@ -94,7 +96,7 @@ export default function Accounts({ fin, picked, onPick }) {
 
 const sinceText = (a) => (a.since.length ? `${a.since.length} not on it yet` : 'Nothing since');
 
-function AccountCard({ a, on, onCheck, onEdit, onUpload }) {
+function AccountCard({ a, card, onPending, on, onCheck, onEdit, onUpload }) {
   const Icon = KIND_ICON[a.kind] || Landmark;
   return (
     <li className={`card fin-acc ${on ? 'is-on' : ''}`}>
@@ -106,6 +108,12 @@ function AccountCard({ a, on, onCheck, onEdit, onUpload }) {
       {a.balance != null
         ? <span className="fin-acc-n">{usd(a) && <small>USD </small>}<Money n={a.balance} />{usd(a) && <small className="fin-in-mvr">MVR {signed(a.mvr)}</small>}</span>
         : <span className="fin-acc-n is-none">No balance yet</span>}
+      {card?.owed > 0 && (
+        <span className="fin-acc-due">
+          {card.bills.filter((b) => b.left > 0).reverse().map((b) => <span key={b.close} className={b.late ? 'is-late' : ''}>{billText(b, a.currency)}</span>)}
+          <button type="button" className="fin-link" onClick={onPending}>{card.pending.length === 1 ? 'See what it’s for' : `See the ${card.pending.length} to pay`}</button>
+        </span>
+      )}
       <span className="fin-acc-when">
         {a.statementTo ? (
           <>
@@ -378,6 +386,8 @@ function AccountSheet({ fin, acc, start, onClose }) {
   const [last4, setLast4] = useState(acc?.last4 || start.last4 || '');
   const [name, setName] = useState(acc && acc.name !== acc.key ? acc.name : '');
   const [balance, setBalance] = useState('');
+  const dayNow = acc?.kind === 'card' ? String(statementDay(at.byKey.get(acc.key), fin.txns)) : '10';
+  const [stDay, setStDay] = useState(dayNow);
   const [cards, setCards] = useState(() => [...at.cardOwner].filter(([, k]) => k === acc?.key).map(([no]) => no));
   const [busy, setBusy] = useState(false);
   const had = useMemo(() => [...at.cardOwner].filter(([, k]) => k === acc?.key).map(([no]) => no), [at, acc]);
@@ -394,7 +404,7 @@ function AccountSheet({ fin, acc, start, onClose }) {
     try {
       if (acc) {
         const changed = cards.join() !== had.join();
-        await saveAccount(fin, acc.key, { name: name.trim() || acc.key, kind, ...(changed ? { cards } : {}), ...patch });
+        await saveAccount(fin, acc.key, { name: name.trim() || acc.key, kind, ...(changed ? { cards } : {}), ...(stDay !== dayNow ? { stDay: Number(stDay) } : {}), ...patch });
       } else await addAccount(fin, { kind, bank, last4, currency: kind === 'card' ? currency : 'MVR', name: name.trim(), balance: n == null ? null : kind === 'card' ? -n : n });
       onClose();
     } finally { setBusy(false); }
@@ -433,6 +443,11 @@ function AccountSheet({ fin, acc, start, onClose }) {
       {!acc && kind === 'card' && (
         <Field label="Billed in">
           <Select value={currency} onChange={(e) => setCurrency(e.target.value)}><option value="USD">USD</option><option value="MVR">MVR</option></Select>
+        </Field>
+      )}
+      {acc?.kind === 'card' && (
+        <Field label="Statement day" hint="The day its statement closes each month. It’s to be paid by the end of that month.">
+          <Select value={stDay} onChange={(e) => setStDay(e.target.value)}>{Array.from({ length: 31 }, (_, i) => <option key={i} value={String(i + 1)}>{i + 1}</option>)}</Select>
         </Field>
       )}
       {!acc && (

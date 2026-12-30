@@ -158,6 +158,12 @@ A transfer in USD has no MVR until a statement shows it: use `mvrOf` (never `d.m
 two sides and the statement rows also match on the USD amount. A bank message names a card by number only (`farKey`). Filtering
 Transactions by an account also lists what reached it from your others before its own statement does (`arrivals`, `virtual`).
 
+**What's still to pay** (`cards.js`, `CardOwed.jsx`): a card runs by statement (closes on its statement day, `data.stDay` on the
+account, else the last statement's, else the 10th), to be paid by the end of the month it closes in. Payments clear the oldest
+purchases first, any amount: worked out backwards, as the newest purchases that add up to what's owed (`cardStatus`), so it always
+agrees with the balance and nothing is stored. Transactions filtered by a card shows the statements (`?bill=<closing day>` lists
+one) and **Still to pay** whatever month is picked.
+
 ## Finance: numbers and ties (`ties.js`, `Txn.jsx`, `SettleActs.jsx`)
 
 Every transaction has a short number (`#7K3QF`, `fin.refs`): worked out from the record's id, never stored; searching

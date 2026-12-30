@@ -82,7 +82,7 @@ export function buildAccounts(recs, txns, settings = {}) {
     if (!key || byKey.has(key)) return;
     byKey.set(key, {
       key, id: r.id, name: r.title || key, kind: kind || 'bank', bank: bank || null, last4: last4 || null,
-      currency: r.data.currency || 'MVR', cards: r.data.cards || [], anchor: r.data.anchor || null, checkedAt: r.data.checkedAt || null, closed: !!r.data.closed,
+      currency: r.data.currency || 'MVR', cards: r.data.cards || [], stDay: r.data.stDay || null, anchor: r.data.anchor || null, checkedAt: r.data.checkedAt || null, closed: !!r.data.closed,
     });
   });
   txns.forEach((t) => {

@@ -105,6 +105,7 @@ function FinanceScreen() {
   const filters = {
     q: params.get('q') || '', cat: params.get('cat') || '', account: params.get('account') || '',
     place: params.get('place') || '', day: params.get('day') || '', view: params.get('view') || '',
+    bill: /^\d{4}-\d{2}-\d{2}$/.test(params.get('bill') || '') ? params.get('bill') : '',
     flow: ['out', 'in'].includes(params.get('flow')) ? params.get('flow') : '',
   };
 
@@ -138,7 +139,7 @@ function FinanceScreen() {
    */
   const pickTab = (id) => {
     if (id === tab) return;
-    const clear = { q: '', cat: '', account: '', place: '', day: '', view: '', flow: '', trip: '' };
+    const clear = { q: '', cat: '', account: '', place: '', day: '', view: '', flow: '', bill: '', trip: '' };
     if (id === 'overview' && loc.state?.fromSummary) return nav(-1);
     if (tab === 'overview') return set({ ...clear, tab: id }, false, { fromSummary: true });
     set({ ...clear, tab: id === 'overview' ? '' : id });
@@ -202,7 +203,7 @@ function FinanceScreen() {
       )}
       {/* Under the tabs, not beside them: the tabs stay the same size on every tab. */}
       {(tab === 'overview' || tab === 'transactions') && (
-        <div className="fin-when"><MonthBar value={month} onChange={(m) => set({ m: m === thisMonth() ? '' : m, day: '' })} /></div>
+        <div className="fin-when"><MonthBar value={month} onChange={(m) => set({ m: m === thisMonth() ? '' : m, day: '', bill: '' })} /></div>
       )}
 
       {tab === 'overview' && <Overview fin={fin} month={month} go={go} />}

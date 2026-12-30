@@ -10,12 +10,14 @@ import { restore } from './store';
 import { nowParts, keyOf, arrivals, isCardKey } from './balance';
 import { namer } from './SettleActs';
 import { CatBadge, Amount } from './ui';
-import { dayLabel, shortDay } from './money';
+import { dayLabel, shortDay, monthLabel } from './money';
 import { PlaceSheet } from './Edit';
 import SplitSheet from './SplitSheet';
 import { byRef } from './ties';
 import { unsettled } from './settle';
 import { TxnSheet, listText } from './Txn';
+import { cardStatus } from './cards';
+import CardOwed from './CardOwed';
 
 /**
  * The month's (or year's) transactions, newest first, a section per day with the day's spending.
@@ -35,7 +37,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
   };
   // Asking for what isn't counted shows it whatever the switch says.
   const hiding = countedOnly && !['skip', 'owed', ...MOVES].includes(filters.cat);
-  const { q = '', cat = '', account = '', day = '', place = '', flow = '' } = filters;
+  const { q = '', cat = '', account = '', day = '', place = '', flow = '', bill: billOn = '' } = filters;
   // The view is in the URL, and the last one picked is kept on this device as the default.
   const view = [filters.view, localStorage.getItem(VIEW_KEY)].find((v) => VIEWS.some((x) => x.id === v)) || 'date';
   const pickView = (id) => {
@@ -66,6 +68,9 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     if (place && !by.has(place)) by.set(place, fin.txns.find((t) => merchantKey(t.title) === place)?.title || place);
     return [...by.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [fin, month, day, place]);
+  // A credit card: what's still to pay on it, whatever month is picked, and its statements.
+  const owing = useMemo(() => (account ? cardStatus(fin, account) : null), [fin, account]);
+  const bill = owing ? billOn : '';
   const rows = useMemo(() => {
     // A transaction's own number finds it, whatever month or filter is on.
     const one = byRef(fin, q);
@@ -76,7 +81,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     const all = extra.length ? [...extra, ...fin.txns].sort((a, b) => `${b.data.date}${b.data.time || ''}`.localeCompare(`${a.data.date}${a.data.time || ''}`)) : fin.txns;
     return all.filter((t) => {
       const d = t.data;
-      if (day ? d.date !== day : !inPeriod(d.date, month)) return false;
+      if (day ? d.date !== day : bill ? owing.closeFor(t) !== bill : !inPeriod(d.date, month)) return false;
       // 'skip' = Not counted: between your accounts, cancelled out, or left out by you.
       if (cat === 'owed' ? !d.owed : cat === 'skip' ? counts(d) : cat.startsWith('g-') ? groupOf(catOf(d))?.id !== cat : cat && catOf(d) !== cat) return false;
       // Nothing of it counts: own transfers, left out, paid back in full. A part that counts stays.
@@ -88,7 +93,15 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       if (want && !words(`${t.title} ${d.party} ${d.note} ${d.account} ${d.cur}`).includes(` ${want}`)) return false;
       return true;
     });
-  }, [fin, ctx, month, q, cat, account, day, place, flow, hiding]);
+  }, [fin, ctx, month, q, cat, account, day, place, flow, hiding, bill, owing]);
+
+  // The ones still to pay come first, on their own; the rest follow. Not while looking for something.
+  const pending = useMemo(() => (owing && !bill && !q && !cat && !day && !place && !flow ? owing.pending : []), [owing, bill, q, cat, day, place, flow]);
+  const listed = useMemo(() => {
+    const ids = new Set(pending.map((p) => p.t.id));
+    return ids.size ? rows.filter((t) => t.virtual || !ids.has(t.id)) : rows;
+  }, [rows, pending]);
+  const leftOf = useMemo(() => new Map((owing?.pending || []).map((p) => [p.t.id, p])), [owing]);
 
   // By date (a section per day, newest first), by amount (one list, largest first), or a
   // section per category / place, the biggest spend first.
@@ -96,7 +109,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     const val = (t) => mvrOf(t.data, fin.settings).value;
     const counted = (t) => counts(t.data);
     if (view === 'amount') {
-      const items = [...rows].sort((a, b) => val(b) - val(a));
+      const items = [...listed].sort((a, b) => val(b) - val(a));
       return items.length ? [{ key: 'all', label: null, items, out: 0, in: 0 }] : [];
     }
     const groupKey = {
@@ -105,7 +118,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       place: (t) => merchantKey(t.title) || t.title,
     }[view];
     const by = new Map();
-    rows.forEach((t) => {
+    listed.forEach((t) => {
       const k = groupKey(t);
       const g = by.get(k) || { key: k, items: [], out: 0, in: 0 };
       g.items.push(t);
@@ -119,7 +132,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     });
     if (view !== 'date') list.sort((a, b) => (b.out - a.out) || (b.in - a.in) || a.label.localeCompare(b.label));
     return list;
-  }, [rows, fin.settings, view]);
+  }, [listed, fin.settings, view]);
 
   // What's on while the filters are folded, each with a way off.
   const active = [
@@ -169,7 +182,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
           <option value="skip">Not counted</option>
         </Select>
         {accounts.length > 1 && (
-          <Select value={account} onChange={(e) => setFilters({ account: e.target.value })} aria-label="Account">
+          <Select value={account} onChange={(e) => setFilters({ account: e.target.value, bill: '' })} aria-label="Account">
             <option value="">All accounts</option>
             {accounts.map(([k, name]) => <option key={k} value={k}>{name}</option>)}
           </Select>
@@ -207,7 +220,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       <div className="fin-split-row">
         {/* Kept in place when there is nothing to clear, so nothing moves. */}
         <Button variant="outline" size="sm" className={`btn btn-outline btn-sm fin-clear ${filterOn ? '' : 'is-off'}`}
-          onClick={() => setFilters({ q: '', cat: '', account: '', place: '', day: '', flow: '' })}><X size={14} /> Clear filters</Button>
+          onClick={() => setFilters({ q: '', cat: '', account: '', place: '', day: '', flow: '', bill: '' })}><X size={14} /> Clear filters</Button>
         <span className="fin-split-gap" />
         <Button variant="outline" size="sm" aria-pressed={countedOnly} onClick={toggleCounted}
           title={countedOnly ? 'Show what the Summary doesn’t count' : 'Hide what the Summary doesn’t count'}>
@@ -219,7 +232,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
         <div className="fin-active">
           {active.map((a) => (
             <span key={a.id} className="fin-chip">{a.label}
-              <button type="button" aria-label={`Take off the filter ${a.label}`} onClick={() => setFilters({ [a.id]: '' })}><X size={13} /></button>
+              <button type="button" aria-label={`Take off the filter ${a.label}`} onClick={() => setFilters({ [a.id]: '', ...(a.id === 'account' ? { bill: '' } : {}) })}><X size={13} /></button>
             </span>
           ))}
         </div>
@@ -228,6 +241,15 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
  
       {/* Tall while searching, so fewer results don't pull the search box down the screen. */}
       <div className={q ? 'fin-results is-searching' : 'fin-results'}>
+      {owing && <CardOwed s={owing} bill={bill} onBill={(b) => setFilters({ bill: b, day: '' })} />}
+      {pending.length > 0 && (
+        <Section label="Still to pay" count={pending.length}>
+          <Cards>
+            {pending.map((p) => <TxnCard key={p.t.id} t={p.t} fin={fin} left={p} cur={owing.acc.currency} waiting={waiting.has(p.t.id)} showDate onOpen={() => setOpen(p.t.id)} />)}
+          </Cards>
+        </Section>
+      )}
+      {pending.length > 0 && <h2 className="fin-card-rest">{isYear(month) ? month : monthLabel(month)}</h2>}
       {rows.length > 0 && (
         <div className="fin-totals" aria-label="Totals of the transactions listed">
           <div><span>{cat === 'skip' ? 'Out, not counted' : moved ? 'Went out' : 'Spent'}</span><strong>MVR {fmt(totals.out)}</strong></div>
@@ -236,7 +258,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
         </div>
       )}
 
-      {groups.length === 0 ? (
+      {groups.length === 0 && pending.length > 0 ? <p className="fin-help">{rows.length ? 'All of it is above, still to pay.' : `Nothing on ${accountName(account)} then.`}</p> : groups.length === 0 ? (
         <Card>
           <EmptyState icon={ReceiptText} title={filterOn || hiding ? 'Nothing matches' : `No transactions this ${isYear(month) ? 'year' : 'month'}`}
             body={filterOn ? 'Try another word or category.' : hiding ? 'Turn off Counted only to see the rest.' : 'Import a statement or paste SMS, or add one.'}
@@ -245,7 +267,8 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       ) : groups.map((g) => {
         const cards = (
           <Cards>
-            {g.items.map((t) => <TxnCard key={t.virtual ? `${t.id}v` : t.id} t={t} fin={fin} waiting={waiting.has(t.id)} showDate={view !== 'date'} onOpen={() => setOpen(t.id)} />)}
+            {g.items.map((t) => <TxnCard key={t.virtual ? `${t.id}v` : t.id} t={t} fin={fin} waiting={waiting.has(t.id)} showDate={view !== 'date'} left={leftOf.get(t.id)} cur={owing?.acc.currency}
+              missing={t.virtual && !!owing?.known && t.data.date < owing.known} onOpen={() => setOpen(t.id)} />)}
           </Cards>
         );
         if (!g.label) return <div key={g.key} className="fin-flat">{cards}</div>;
@@ -311,7 +334,7 @@ const VIEWS = [
   { id: 'place', label: 'Place' },
 ];
 
-function TxnCard({ t, fin, waiting, onOpen, showDate }) {
+function TxnCard({ t, fin, waiting, onOpen, showDate, left, cur, missing }) {
   const d = t.data;
   const { value, est } = mvrOf(d, fin.settings);
   const why = leftOutWhy(d);
@@ -330,7 +353,8 @@ function TxnCard({ t, fin, waiting, onOpen, showDate }) {
       meta={(
         <>
           <span>{meta} · <span className="fin-no">#{fin.refs.get(t.id)}</span></span>
-          {t.virtual && <span className="fin-tag">not on its statement yet</span>}
+          {t.virtual && <span className="fin-tag">{missing ? 'its statement isn’t imported' : 'not on its statement yet'}</span>}
+          {left && !t.virtual && <span className="fin-tag is-owed">{left.left < left.amount ? `${cur} ${fmt(left.left)} of ${fmt(left.amount)} left` : `${cur} ${fmt(left.left)} to pay`}</span>}
           {waiting && <span className="fin-tag is-warn">needs you</span>}
           {d.readDir && <span className="fin-tag">direction changed</span>}
           {(d.sources || []).length > 1 && <span className="fin-tag">SMS + statement</span>}

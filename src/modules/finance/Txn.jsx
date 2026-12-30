@@ -17,6 +17,7 @@ import { unsettled, moveText } from './settle';
 import { SettleActs, namer } from './SettleActs';
 import { entryOf, dirOf } from './payties';
 import { isOpen } from './debts';
+import { clearedOf } from './cards';
 import { monthLabel } from '../../core/paymentsLedger';
 import { DebtSheet, DebtView, ConnectSheet } from './Owed';
 
@@ -263,6 +264,7 @@ export function TxnSheet({ fin, id: startId, onClose }) {
 
   const why = leftOutWhy(d);
   const state = why ? `Not counted: ${why}` : d.myMvr != null ? `MVR ${fmt(d.myMvr)} of it counts` : d.dir === 'out' ? 'Counts as spending' : 'Counts as money in';
+  const onCard = clearedOf(fin, t);
   const inSplit = !!d.split || paysForOf(d).length > 0;
 
   return (
@@ -294,6 +296,11 @@ export function TxnSheet({ fin, id: startId, onClose }) {
             {d.statementDate && d.statementDate !== d.date ? ` · on the statement ${shortDay(d.statementDate)}` : ''}
           </span>
           <span className={`fin-txn-state ${why ? 'is-out' : ''}`}>{state}</span>
+          {onCard && (
+            <span className={`fin-txn-when ${onCard.p ? 'is-owed' : ''}`}>
+              {onCard.p ? `${onCard.s.acc.currency} ${fmt(onCard.p.left)}${onCard.p.left < onCard.p.amount ? ` of ${fmt(onCard.p.amount)}` : ''} still to pay on ${onCard.s.acc.name}, by ${shortDay(onCard.p.due)}` : `Paid off on ${onCard.s.acc.name}`}
+            </span>
+          )}
         </div>
 
         {issue && (
