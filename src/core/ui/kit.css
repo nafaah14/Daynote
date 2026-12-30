@@ -27,6 +27,16 @@
 }
 .kit-tile-label { font-size: 13px; color: var(--ink-2); align-self: end; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kit-tile-count { font-size: 20px; font-weight: 700; line-height: 1; align-self: end; font-variant-numeric: tabular-nums; }
+/* Four across doesn't fit a phone: two rows of two. */
+@media (max-width: 480px) {
+  .kit-tiles[style*="--cols:4"], .kit-tiles[style*="--cols: 4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Three across a narrow phone: the longest label (Upcoming) still fits beside its count. */
+@media (max-width: 400px) {
+  .kit-tiles { gap: 8px; }
+  .kit-tile { padding-left: 10px; padding-right: 10px; column-gap: 2px; }
+  .kit-tile-label { font-size: 12.5px; }
+}
 /* Big tiles carry an amount instead of a count (Payments). */
 .kit-tile.is-big { grid-template-columns: 1fr; }
 .kit-tile.is-big .kit-tile-count { font-family: var(--mono); font-size: 18px; grid-column: 1; }

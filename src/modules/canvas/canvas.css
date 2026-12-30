@@ -43,9 +43,8 @@
 
 /* -------------------------------- editor -------------------------------- */
 
-/* Phones get html { zoom: .85 } (tokens.css). Excalidraw measures its canvas and the pointer
-   in unzoomed pixels, so under that zoom the canvas came out 85 % of its box and taps landed
-   off. While a board is open the page isn't zoomed. */
+/* Excalidraw measures its canvas and the pointer in unzoomed pixels: under a page zoom taps
+   land off, so a board is never zoomed. */
 html.cv-open { zoom: 1 !important; }
 
 .cv-layer {

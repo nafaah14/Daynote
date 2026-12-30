@@ -232,16 +232,8 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 
-/* Sizing (type scale, spacing tokens, per-component padding) is hardcoded
-   px scattered across many stylesheets, not a single rem-based scale — so
-   "make everything a bit smaller" is done here, once, with zoom, rather
-   than as a sprawling multi-file pass across every font-size/padding. Phone
-   widths only: feedback was specifically that it felt zoomed-in on a phone,
-   not that the desktop/tablet layout (already capped to a comfortable
-   640px reading column) needed the same treatment. */
-@media (max-width: 640px) {
-  html { zoom: .85; }
-}
+/* Phones show the sizes as written. They were zoomed out to .9 and then .85 until v1.58,
+   which left 12–13px text at 10–11px: too small to read comfortably. */
 
 body {
   margin: 0;

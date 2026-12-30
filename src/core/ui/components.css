@@ -158,7 +158,8 @@ button.chip { cursor: pointer; }
       a pure-CSS unit. `interactive-widget=resizes-content` would fix that in
       CSS but moves every fixed element on the page, tab bar included, which
       is why it isn't used (see useKeyboardInset's doc comment).
-   2. `html { zoom: .9 }` at phone widths scales every CSS px INSIDE it —
+   2. (The phone zoom went in v1.58; this holds if one ever returns.)
+      `html { zoom: .9 }` at phone widths scales every CSS px INSIDE it —
       vh/dvh included. Measured: 100dvh under zoom .9 renders 575px on a
       639px screen, i.e. 10% short of the actual viewport. So viewport units
       cannot size this box correctly on a phone.

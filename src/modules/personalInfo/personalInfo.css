@@ -9,18 +9,13 @@
 /* The locked screen's choice state: no card, message at the top, buttons at
    the bottom, empty space between. Height is what's left of the viewport
    after the app header and the tab bar.
-
-   The x/0.9 on phones is not a fudge: html{zoom:.9} applies below 640px
-   (see core/ui/tokens.css) and scales every CSS px inside it, dvh included
-   — measured, 100dvh paints at 90% of the screen. Dividing by the same
-   factor gets back the height actually available, so the buttons land just
-   above the tab bar instead of floating short of it. */
+ */
 .pi-locked {
   display: flex; flex-direction: column;
   min-height: calc(100dvh - 210px);
 }
 @media (max-width: 640px) {
-  .pi-locked { min-height: calc((100dvh - 200px) / 0.9); }
+  .pi-locked { min-height: calc(100dvh - 200px); }
 }
 .pi-locked-head { padding-top: var(--sp-5); }
 .pi-locked-icon { color: var(--muted); margin-bottom: var(--sp-3); display: block; }

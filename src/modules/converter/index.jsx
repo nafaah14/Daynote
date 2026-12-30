@@ -49,7 +49,7 @@ function CopyButton({ text }) {
     try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1200); } catch { /* clipboard blocked */ }
   };
   return (
-    <button type="button" className="icon-btn cv-copy" aria-label="Copy result" onClick={copy}>
+    <button type="button" className="icon-btn cvt-copy" aria-label="Copy result" onClick={copy}>
       {done ? <Check size={14} /> : <Copy size={14} />}
     </button>
   );
@@ -59,9 +59,9 @@ function CopyButton({ text }) {
 function ResultList({ rows, value, setValue, from, setFrom, onRemove }) {
   return (
     <>
-      <div className="cv-input">
+      <div className="cvt-input">
         <input
-          className="input cv-big" inputMode="decimal" autoComplete="off" spellCheck={false}
+          className="input cvt-big" inputMode="decimal" autoComplete="off" spellCheck={false}
           value={value} onChange={(e) => setValue(e.target.value)} placeholder="Type a number" aria-label="Value"
         />
         {value !== '' && (
@@ -69,7 +69,7 @@ function ResultList({ rows, value, setValue, from, setFrom, onRemove }) {
             <X size={16} />
           </button>
         )}
-        <span className="cv-from">{rows.find((r) => r.id === from)?.symbol || ''}</span>
+        <span className="cvt-from">{rows.find((r) => r.id === from)?.symbol || ''}</span>
         <button
           type="button" className="icon-btn" aria-label="Swap with the next unit" title="Swap with the next unit"
           onClick={() => {
@@ -81,21 +81,21 @@ function ResultList({ rows, value, setValue, from, setFrom, onRemove }) {
           <ArrowLeftRight size={16} />
         </button>
       </div>
-      <Card className="cv-results">
+      <Card className="cvt-results">
         {rows.map((r) => (
           <div
             key={r.id} role="button" tabIndex={0}
-            className={`cv-row${r.id === from ? ' is-from' : ''}`}
+            className={`cvt-row${r.id === from ? ' is-from' : ''}`}
             onClick={() => { if (r.id !== from) setFrom(r.id); }}
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.click(); }}
           >
-            <div className="cv-row-main">
-              <span className="cv-val">{r.text}</span>
-              <span className="cv-sym">{r.symbol}</span>
+            <div className="cvt-row-main">
+              <span className="cvt-val">{r.text}</span>
+              <span className="cvt-sym">{r.symbol}</span>
             </div>
-            <span className="cv-name">
+            <span className="cvt-name">
               {r.name}
-              {r.sub && <span className="cv-rate"> · {r.sub}</span>}
+              {r.sub && <span className="cvt-rate"> · {r.sub}</span>}
             </span>
             {r.text !== '—' && <CopyButton text={r.raw} />}
             {onRemove && r.id !== from && (
@@ -174,7 +174,7 @@ function CurrencyPanel({ prefs, setPrefs }) {
         setFrom={(f) => { const nv = rawValue(rows, f, value); setValueRaw(nv); patch({ from: f, value: nv }); }}
         onRemove={pinned.length > 2 ? (code) => patch({ pinned: pinned.filter((c) => c !== code) }) : null}
       />
-      <div className="cv-meta">
+      <div className="cvt-meta">
         <span>
           {cache ? `Rates fetched ${age}` : status === 'loading' ? 'Fetching rates…' : 'No rates yet — connect to the internet'}
           {status === 'error' && cache ? ' · couldn’t refresh, showing the last saved rates' : ''}
@@ -210,9 +210,9 @@ function Num({ label, value, onChange, unit, hint }) {
 
 function Out({ label, value, unit, digits }) {
   return (
-    <div className="cv-out">
-      <span className="cv-out-label">{label}</span>
-      <span className="cv-out-val">
+    <div className="cvt-out">
+      <span className="cvt-out-label">{label}</span>
+      <span className="cvt-out-val">
         {Number.isFinite(value) ? (digits != null ? value.toFixed(digits) : formatNumber(value)) : '—'}
         <small>{Number.isFinite(value) && unit ? ` ${unit}` : ''}</small>
       </span>
@@ -223,7 +223,7 @@ function Out({ label, value, unit, digits }) {
 function PhasePick({ phase, setPhase, volts, setVolts }) {
   return (
     <>
-      <div className="cv-seg" role="group" aria-label="Phase">
+      <div className="cvt-seg" role="group" aria-label="Phase">
         {[1, 3].map((p) => (
           <button
             key={p} type="button" className={phase === p ? 'is-on' : ''}
@@ -231,7 +231,7 @@ function PhasePick({ phase, setPhase, volts, setVolts }) {
           >{p === 1 ? 'Single phase' : 'Three phase'}</button>
         ))}
       </div>
-      <div className="cv-chips">
+      <div className="cvt-chips">
         {VOLT_PRESETS[phase].map((v) => (
           <Chip key={v} tone={volts === v ? 'accent' : 'neutral'} onClick={() => setVolts(v)}>{voltLabel(v)}</Chip>
         ))}
@@ -255,19 +255,19 @@ function AmpsCalc({ prefs, setPrefs }) {
   const I = parseInput(amps); const P = parseInput(kw);
   const fromAmps = Number.isFinite(I);
   return (
-    <Card className="cv-card">
-      <h3 className="cv-h">Amps ↔ kW / kVA</h3>
+    <Card className="cvt-card">
+      <h3 className="cvt-h">Amps ↔ kW / kVA</h3>
       <PhasePick phase={phase} setPhase={setPhase} volts={volts} setVolts={setVolts} />
-      <div className="cv-grid">
+      <div className="cvt-grid">
         <Num label="Voltage" unit="V" value={volts} onChange={setVolts} />
         <Num label="Power factor" value={pf} onChange={setPf} />
         <Num label="Efficiency" unit="%" value={eff} onChange={setEff} hint="100 for non-motor loads" />
       </div>
-      <div className="cv-grid">
+      <div className="cvt-grid">
         <Num label="Current" unit="A" value={amps} onChange={(v) => { setAmps(v); setKw(''); }} />
         <Num label="Output power" unit="kW" value={kw} onChange={(v) => { setKw(v); setAmps(''); }} hint="Type either box" />
       </div>
-      <div className="cv-outs">
+      <div className="cvt-outs">
         {fromAmps ? (
           <>
             <Out label="Apparent power" value={ampsToKva({ phase, volts: V, amps: I })} unit="kVA" />
@@ -292,14 +292,14 @@ function KvaCalc({ prefs }) {
   const [kva, setKva] = useState('100');
   const V = parseInput(volts);
   return (
-    <Card className="cv-card">
-      <h3 className="cv-h">kVA → current</h3>
+    <Card className="cvt-card">
+      <h3 className="cvt-h">kVA → current</h3>
       <PhasePick phase={phase} setPhase={setPhase} volts={volts} setVolts={setVolts} />
-      <div className="cv-grid">
+      <div className="cvt-grid">
         <Num label="Voltage" unit="V" value={volts} onChange={setVolts} />
         <Num label="Rating" unit="kVA" value={kva} onChange={setKva} />
       </div>
-      <div className="cv-outs"><Out label="Full-load current" value={kvaToAmps({ phase, volts: V, kva: parseInput(kva) })} unit="A" /></div>
+      <div className="cvt-outs"><Out label="Full-load current" value={kvaToAmps({ phase, volts: V, kva: parseInput(kva) })} unit="A" /></div>
     </Card>
   );
 }
@@ -314,16 +314,16 @@ function TriangleCalc() {
   const used = order.filter((key) => Number.isFinite(parseInput(f[key]))).slice(-2);
   const res = used.length === 2 ? powerTriangle(Object.fromEntries(used.map((key) => [key, parseInput(f[key])]))) : null;
   return (
-    <Card className="cv-card">
-      <h3 className="cv-h">Power triangle</h3>
-      <p className="cv-note">Fill any two; the two you edited last are used.</p>
-      <div className="cv-grid">
+    <Card className="cvt-card">
+      <h3 className="cvt-h">Power triangle</h3>
+      <p className="cvt-note">Fill any two; the two you edited last are used.</p>
+      <div className="cvt-grid">
         <Num label="Real power" unit="kW" value={f.kw} onChange={set('kw')} />
         <Num label="Apparent power" unit="kVA" value={f.kva} onChange={set('kva')} />
         <Num label="Reactive power" unit="kVAR" value={f.kvar} onChange={set('kvar')} />
         <Num label="Power factor" value={f.pf} onChange={set('pf')} />
       </div>
-      <div className="cv-outs">
+      <div className="cvt-outs">
         {res ? (
           <>
             <Out label="Real power" value={res.kw} unit="kW" />
@@ -331,7 +331,7 @@ function TriangleCalc() {
             <Out label="Reactive power" value={res.kvar} unit="kVAR" />
             <Out label="Power factor" value={res.pf} unit="" digits={3} />
           </>
-        ) : <p className="cv-note">Enter two values that fit together (kW can’t exceed kVA).</p>}
+        ) : <p className="cvt-note">Enter two values that fit together (kW can’t exceed kVA).</p>}
       </div>
     </Card>
   );
@@ -348,10 +348,10 @@ function DropCalc() {
     phase, amps: parseInput(amps), length: parseInput(length), area: parseInput(area), material, volts: parseInput(volts),
   });
   return (
-    <Card className="cv-card">
-      <h3 className="cv-h">Voltage drop</h3>
+    <Card className="cvt-card">
+      <h3 className="cvt-h">Voltage drop</h3>
       <PhasePick phase={phase} setPhase={setPhase} volts={volts} setVolts={setVolts} />
-      <div className="cv-grid">
+      <div className="cvt-grid">
         <Num label="Voltage" unit="V" value={volts} onChange={setVolts} />
         <Num label="Current" unit="A" value={amps} onChange={setAmps} />
         <Num label="Cable length (one way)" unit="m" value={length} onChange={setLength} />
@@ -362,11 +362,11 @@ function DropCalc() {
           {Object.keys(RESISTIVITY).map((m) => <option key={m} value={m}>{m[0].toUpperCase() + m.slice(1)}</option>)}
         </Select>
       </Field>
-      <div className="cv-outs">
+      <div className="cvt-outs">
         <Out label="Voltage drop" value={d.volts} unit="V" digits={2} />
         <Out label="Of supply" value={d.percent} unit="%" digits={2} />
       </div>
-      <p className="cv-note">Resistive only, at about 70 °C — a quick check, not a design calculation.</p>
+      <p className="cvt-note">Resistive only, at about 70 °C — a quick check, not a design calculation.</p>
     </Card>
   );
 }
@@ -376,13 +376,13 @@ function BatteryCalc() {
   const [volts, setVolts] = useState('12');
   const wh = ahToWh(parseInput(ah), parseInput(volts));
   return (
-    <Card className="cv-card">
-      <h3 className="cv-h">Battery Ah ↔ Wh</h3>
-      <div className="cv-grid">
+    <Card className="cvt-card">
+      <h3 className="cvt-h">Battery Ah ↔ Wh</h3>
+      <div className="cvt-grid">
         <Num label="Capacity" unit="Ah" value={ah} onChange={setAh} />
         <Num label="Voltage" unit="V" value={volts} onChange={setVolts} />
       </div>
-      <div className="cv-outs">
+      <div className="cvt-outs">
         <Out label="Energy" value={wh} unit="Wh" />
         <Out label="Energy" value={wh / 1000} unit="kWh" />
         <Out label="From Wh back to Ah" value={whToAh(wh, parseInput(volts))} unit="Ah" />
@@ -394,7 +394,7 @@ function BatteryCalc() {
 function ElectricalPanel({ prefs, setPrefs }) {
   return (
     <>
-      <p className="cv-note cv-lead"><Zap size={13} /> Watts, kW, hp, BTU/h and kWh are under the <b>Power</b> and <b>Energy</b> tabs.</p>
+      <p className="cvt-note cvt-lead"><Zap size={13} /> Watts, kW, hp, BTU/h and kWh are under the <b>Power</b> and <b>Energy</b> tabs.</p>
       <AmpsCalc prefs={prefs} setPrefs={setPrefs} />
       <KvaCalc prefs={prefs} />
       <TriangleCalc />
@@ -418,11 +418,11 @@ function ConverterScreen() {
           <p className="page-sub">Type a number, see it in everything.</p>
         </div>
       </div>
-      <div className="cv-tabs" role="tablist">
+      <div className="cvt-tabs" role="tablist">
         {TABS.map((t) => (
           <button
             key={t.id} role="tab" aria-selected={tab === t.id} type="button"
-            className={`cv-tab${tab === t.id ? ' is-on' : ''}`} onClick={() => setPrefs({ tab: t.id })}
+            className={`cvt-tab${tab === t.id ? ' is-on' : ''}`} onClick={() => setPrefs({ tab: t.id })}
           >{t.label}</button>
         ))}
       </div>

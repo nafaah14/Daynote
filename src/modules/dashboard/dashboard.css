@@ -158,6 +158,16 @@
 .dash-agenda-list > .dash-list-card { border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
 .dash-agenda-list .dash-row { padding: 13px 14px; }
 .dash-agenda-list .dash-row-title { font-size: 15px; font-weight: 500; }
+/* On a phone the time goes under the title, so the title gets the width. */
+@media (max-width: 640px) {
+  .dash-agenda-list .dash-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 2px var(--sp-2); }
+  .dash-agenda-list .dash-row > * { grid-row: 1 / span 2; }
+  .dash-agenda-list .dash-row > .dash-row-title {
+    grid-area: 1 / 2; line-height: 1.35; overflow-wrap: anywhere; white-space: normal;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
+  .dash-agenda-list .dash-row > .dash-row-time { grid-area: 2 / 2; font-family: var(--sans); font-size: 12.5px; }
+}
 
 /* ---- widgets ---- */
 .dash-widgets { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: var(--sp-5); }
