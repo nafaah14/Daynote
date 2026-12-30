@@ -221,7 +221,7 @@ function CheckBalance({ fin, acc, onOpen, onUpload }) {
   );
 }
 
-const how = (r) => (r.virtual || r.t.data.own || r.t.data.ownAuto ? 'between your accounts'
+const how = (r) => (r.t.data.toCard ? 'credit card payment' : r.virtual || r.t.data.own || r.t.data.ownAuto ? 'between your accounts'
   : (r.t.data.sources || []).includes('sms') ? 'from SMS' : 'added by you');
 
 function MissingForm({ fin, acc, c, busy, onAdd, onCancel }) {

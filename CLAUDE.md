@@ -150,6 +150,14 @@ accounts: it never just leaves one, and is never spending or income. Keep track 
   each fix is applied by the app when accepted. Statement rows are never removed, and a balance is
   only set to a figure the owner typed. It gets the rows since the last statements, not all history.
 
+## Finance: credit card payments (`markCardPayments`, `arrivals` in balance.js)
+
+A move that reaches a credit card is a **Credit card payment** (`cardpay`): `data.toCard` on both sides, worked out on load,
+never stored as `cat`, and never spending (still `own`). In the category pickers (Txn, Phone) it means own + the card as `other`.
+A transfer in USD has no MVR until a statement shows it: use `mvrOf` (never `d.mvr ?? 0`) and pass `settings` to `movesOf`; the
+two sides and the statement rows also match on the USD amount. A bank message names a card by number only (`farKey`). Filtering
+Transactions by an account also lists what reached it from your others before its own statement does (`arrivals`, `virtual`).
+
 ## Finance: numbers and ties (`ties.js`, `Txn.jsx`, `SettleActs.jsx`)
 
 Every transaction has a short number (`#7K3QF`, `fin.refs`): worked out from the record's id, never stored; searching

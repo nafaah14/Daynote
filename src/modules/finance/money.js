@@ -1,4 +1,4 @@
-import { merchantKey, resolveCat } from './categories';
+import { merchantKey, resolveCat, CARD_PAY } from './categories';
 
 /**
  * Amounts, rates and the period's figures. Everything is summed in MVR. A charge in another
@@ -82,7 +82,7 @@ export function mvrOf(d, settings) {
 
 export const isOwn = (d) => (d.own ?? d.ownAuto) === true;
 /** The category to show and count under. */
-export const catOf = (d) => (isOwn(d) ? 'own' : resolveCat(d.cat || 'other'));
+export const catOf = (d) => (isOwn(d) ? (d.toCard ? CARD_PAY : 'own') : resolveCat(d.cat || 'other'));
 /** Matched with the same amount the other way (withPairs), and you haven't said to count it. */
 export const isPassed = (d) => !!d.passWith && !d.passOk && !isOwn(d);
 /**
@@ -94,7 +94,7 @@ export const counts = (d) => !isOwn(d) && !d.skip && !isPassed(d) && d.myMvr !==
 export const countedOf = (d, settings) => (d.myMvr != null ? { value: d.myMvr, est: false } : mvrOf(d, settings));
 const OWED_WHY = { get: 'to get back', give: 'to return', gotback: 'paid you back', gaveback: 'paid back' };
 /** Why a transaction isn't counted, in a word or two (null when it is). */
-export const leftOutWhy = (d) => (isOwn(d) ? 'between your accounts' : d.skip ? 'left out' : isPassed(d) ? (d.dir === 'in' ? 'went straight out' : 'came straight back in') : d.myMvr === 0 ? OWED_WHY[d.owed] || (d.dir === 'in' ? 'paid you back' : 'paid for someone') : null);
+export const leftOutWhy = (d) => (isOwn(d) ? (d.toCard ? 'credit card payment' : 'between your accounts') : d.skip ? 'left out' : isPassed(d) ? (d.dir === 'in' ? 'went straight out' : 'came straight back in') : d.myMvr === 0 ? OWED_WHY[d.owed] || (d.dir === 'in' ? 'paid you back' : 'paid for someone') : null);
 
 export const monthOf = (iso) => (iso || '').slice(0, 7);
 export const thisMonth = () => {

@@ -63,7 +63,7 @@ export function unsettled(fin) {
     const key = keyOf(d, ctx);
     out.push({ id: t.id, t, why, debt, from: d.dir === 'out' ? key : null, to: d.dir === 'in' ? key : null, amount: mvrOf(d, fin.settings).value, date: d.date });
   });
-  movesOf(ctx, fin.txns).forEach((m) => {
+  movesOf(ctx, fin.txns, fin.settings).forEach((m) => {
     const d = m.t.data;
     if (listed.has(m.t.id)) return;
     if (m.tied && !d.settled && !listed.has(m.tin.id)) {

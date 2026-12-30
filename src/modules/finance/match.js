@@ -1,6 +1,6 @@
 import { amountKey, autoCategory, words, merchantKey, placeName } from './categories';
-import { rateFor, scopeOf } from './money';
-import { NO_ACCOUNTS, buildAccounts, keyOf, otherOf, isCardPayment, isCardReceipt, isOtherSide, transferRef, tiedPairs, keptApart } from './balance';
+import { mvrOf, rateFor, scopeOf } from './money';
+import { NO_ACCOUNTS, buildAccounts, keyOf, otherOf, isCardPayment, isCardReceipt, isOtherSide, transferRef, tiedPairs, keptApart, farKey } from './balance';
 import { CARD_CENT } from './parse';
 
 /**
@@ -122,9 +122,14 @@ const sameTransfer = (d, r) => {
 };
 /** How far a notification may come from the time on its statement row (minutes). */
 const NOTICE_NEAR = 60;
+/** How far the bank's rate may be from ours, for one in another currency. */
+const NOTICE_RATE = 0.02;
 /** Minutes between a bank notification (BML's app: no number in it) and a statement row that could be its own; null when it can't be. */
-const noticeGap = (d, r) => {
-  if (!d.notice === !r.notice || d.account !== r.account || (d.readDir || d.dir) !== r.dir || d.mvr == null || r.mvr == null || Math.abs(d.mvr - r.mvr) > 0.01) return null;
+const noticeGap = (d, r, settings) => {
+  if (!d.notice === !r.notice || d.account !== r.account || (d.readDir || d.dir) !== r.dir) return null;
+  // One in USD says no MVR: what it comes to at the rate, near enough to what the bank took.
+  const [note, row] = d.notice ? [d, r] : [r, d];
+  if (row.mvr == null || Math.abs(mvrOf(note, settings).value - row.mvr) > (note.fx != null ? row.mvr * NOTICE_RATE : 0.01)) return null;
   if (r.source !== 'statement' && !(d.sources || []).includes('statement')) return null;
   const gap = days(d.statementDate || d.readDate || d.date, r.date);
   const a = minutes(d.time);
@@ -139,12 +144,12 @@ const noticeOf = (r) => (r.notice ? { notice: true, far: r.far } : {});
 const nameless = (d) => !!d.unknown || d.party === d.type;
 
 /** Fold a row into the transaction it matched. */
-function mergeInto(d, r) {
-  if (sameTransfer(d, r) || noticeGap(d, r) != null) {
+function mergeInto(d, r, settings) {
+  if (sameTransfer(d, r) || noticeGap(d, r, settings) != null) {
     const both = { ...d, keys: [...new Set([...(d.keys || []), r.key])], sources: [...new Set([...(d.sources || []), r.source])], bankRef: bankRefOf(r) || d.bankRef || null, ...noticeOf(r) };
-    if (r.source === 'sms') return { ...both, sms: r.raw };
+    if (r.source === 'sms') return { ...both, sms: r.raw, ...(r.fx != null ? { cur: r.cur, fx: r.fx } : {}) };
     return {
-      ...both, ...(nameless(d) ? { party: r.party, unknown: false } : {}), ...(d.dateSet ? {} : { date: r.date, time: r.time ?? d.time }),
+      ...both, mvr: r.mvr, ...(nameless(d) ? { party: r.party, unknown: false } : {}), ...(d.dateSet ? {} : { date: r.date, time: r.time ?? d.time }),
       kind: r.kind, type: r.type, bank: r.bank, balance: r.balance, seq: r.seq ?? 0, ref: r.ref || d.ref, raw: r.raw, statementDate: r.date, book: r.book,
       ...(d.readDir ? { readDir: null, turnedAt: null, turnOk: false } : {}),
     };
@@ -272,7 +277,7 @@ export function ownTransfers(items, settings = {}) {
   items.forEach((t) => {
     const d = t.data;
     if (!own.has(t.id) && d.own == null && (isCardReceipt(d) || (isCardPayment(d) && otherOf(d, ctx)))) own.set(t.id, 'card');
-    if (!own.has(t.id) && d.own == null && d.far && d.other === d.far && ctx.byKey.has(d.far)) own.set(t.id, 'move');
+    if (!own.has(t.id) && d.own == null && d.far && d.other && d.other === farKey(d, ctx)) own.set(t.id, 'move');
   });
   // One transfer number on two of your accounts: proven, whatever the names or days.
   const taken = new Set(tied.keys());
@@ -401,10 +406,10 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
     const free = pool.filter((p) => !(p.data.sources || []).includes(r.source));
     const same = free.find((p) => sameTransfer(p.data, r))
       // A notification and its statement row: the nearest in time.
-      || free.map((p) => ({ p, gap: noticeGap(p.data, r) })).filter((x) => x.gap != null).sort((a, b) => a.gap - b.gap)[0]?.p;
+      || free.map((p) => ({ p, gap: noticeGap(p.data, r, settings) })).filter((x) => x.gap != null).sort((a, b) => a.gap - b.gap)[0]?.p;
     if (same) {
       if (r.source === 'statement' && nameless(same.data)) same.title = placeName(r.party, settings);
-      same.data = mergeInto(same.data, r);
+      same.data = mergeInto(same.data, r, settings);
       same.changed = true;
       merged++;
       notes.push({ row: r, into: same });
@@ -416,7 +421,7 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
       .sort((a, b) => (sameMerchant(b.data, r) - sameMerchant(a.data, r)) || (Math.abs(days(a.data.date, r.date)) - Math.abs(days(b.data.date, r.date))))[0];
     if (mine) {
       if (mine.data.unknown) mine.title = placeName(r.party, settings);
-      mine.data = mergeInto(mine.data, r);
+      mine.data = mergeInto(mine.data, r, settings);
       mine.changed = true;
       merged++;
       notes.push({ row: r, into: mine });
@@ -429,7 +434,7 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
       });
       if (candidates.length) {
         const best = candidates.sort((a, b) => Math.abs(days(a.data.date, r.date)) - Math.abs(days(b.data.date, r.date)))[0];
-        best.data = mergeInto(best.data, r);
+        best.data = mergeInto(best.data, r, settings);
         best.changed = true;
         merged++;
         notes.push({ row: r, into: best });
@@ -448,8 +453,9 @@ export function planImport(existing, rows, { settings = {}, rules = {}, deleted 
   });
   pool.forEach((p) => {
     // The notification names the other account too, and it's one of yours: both sides at once.
-    if (!p.data.far || p.data.other || p.data.own === false || p.data.far === p.data.account || !settings.accounts?.byKey.has(p.data.far)) return;
-    p.data = { ...p.data, other: p.data.far };
+    const far = settings.accounts && farKey(p.data, settings.accounts);
+    if (!far || p.data.other || p.data.own === false || far === p.data.account) return;
+    p.data = { ...p.data, other: far };
     p.changed = true;
   });
   const items = pool.map((p, i) => ({ id: p.id || `new${i}`, data: p.data }));

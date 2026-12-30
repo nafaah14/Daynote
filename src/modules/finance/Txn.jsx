@@ -4,10 +4,10 @@ import {
 } from 'lucide-react';
 import { Sheet, Button, Field, Input, Select, Toggle, OptionRow, Checkbox } from '../../core/ui/components';
 import { Picker } from '../../core/ui/picker';
-import { CAT, pickableFor, autoCategory, displayName, merchantKey, resolveCat } from './categories';
+import { CAT, CARD_PAY, pickableFor, autoCategory, displayName, merchantKey, resolveCat } from './categories';
 import { isOwn, mvrOf, countedOf, counts, fmt, scopeOf, scopeLabel, rateFor, isPassed, leftOutWhy, dayLabel, shortDay } from './money';
 import { setRule, saveSettings, setPassOk, ensureCash, removeTxn, saveTie, saveUntie, saveTurn, writeAnd, saveUnpay, savePay, outOfDebt, addRepayments } from './store';
-import { CASH, OUTSIDE, isWithdrawal, keyOf, otherOf, positions, signed, nowParts } from './balance';
+import { CASH, OUTSIDE, isWithdrawal, keyOf, otherOf, isCardKey, positions, signed, nowParts } from './balance';
 import { Amount, MiniTxn } from './ui';
 import { OWN_WHY } from './review';
 import SplitSheet from './SplitSheet';
@@ -133,6 +133,11 @@ export function TxnSheet({ fin, id: startId, onClose }) {
   const own = edit.own ?? isOwn(d);
   const otherNow = d.other || otherOf(d, ctx) || '';
   const other = edit.other ?? otherNow;
+  // The category shown: a move has its own two, told apart by where it went.
+  const cards = d.dir === 'out' ? ctx.list.filter((a) => a.kind === 'card' && !a.closed && a.key !== keyOf(d, ctx)) : [];
+  const farEnd = edit.other ?? (side ? keyOf(side.t.data, ctx) : otherNow);
+  const paysCard = d.dir === 'out' ? edit.card || isCardKey(ctx, farEnd) : !!d.toCard;
+  const shownCat = own ? (paysCard ? CARD_PAY : 'own') : cat;
   const name = edit.name ?? (d.unknown ? '' : t.title);
   const skip = edit.skip ?? !!d.skip;
   const note = edit.note ?? (d.note || '');
@@ -175,7 +180,8 @@ export function TxnSheet({ fin, id: startId, onClose }) {
     if (ownChanged) {
       // Stops being this move, or goes somewhere else: a tie you made no longer holds.
       rest = release(fin.txns, id).filter((x) => x.id !== id);
-      Object.assign(data, { own: own === !!d.ownAuto && !otherChanged ? null : own, other: (own && other) || null, moveWith: null, settled: false });
+      // One whose bank message names your account would be a move again at once: your no is kept.
+      Object.assign(data, { own: own === !!d.ownAuto && !otherChanged && (own || !d.far) ? null : own, other: (own && other) || null, moveWith: null, settled: false });
       if (toCash) await ensureCash(fin, d.date);
     }
     const title = !renamed ? t.title : names.includes(name) ? name : displayName(name.trim());
@@ -307,19 +313,21 @@ export function TxnSheet({ fin, id: startId, onClose }) {
             <Field label="Date" hint={bankDay && date !== bankDay ? `The bank says ${dayLabel(bankDay)}.` : undefined}>
               <Input type="date" value={date} max={nowParts().date} onChange={(e) => set({ date: e.target.value })} aria-label="Date" />
             </Field>
-            {/* A move between your accounts has no category. */}
-            {!own && (
-              <Field label="Category">
-                <Select value={cat} onChange={(e) => {
+            <Field label="Category" hint={shownCat === CARD_PAY && d.dir === 'out' && !farEnd ? 'Pick the card under Went to.' : undefined}>
+                <Select value={shownCat} onChange={(e) => {
                   const next = e.target.value;
+                  if (next === shownCat) return;
+                  if (next === CARD_PAY) { set({ own: true, card: true, other: cards.length === 1 ? cards[0].key : '' }); return; }
+                  if (next === 'own') { set({ own: true, card: false, ...(isCardKey(ctx, farEnd) ? { other: '' } : {}) }); return; }
                   // Rent usually shares its payee with a bill: only that amount by default.
-                  set({ cat: next, applyTo: next === 'rent' && d.mvr != null ? 'amount' : applyTo === 'amount' && cat === 'rent' ? 'all' : applyTo });
+                  set({ own: false, card: false, cat: next, applyTo: next === 'rent' && d.mvr != null ? 'amount' : applyTo === 'amount' && cat === 'rent' ? 'all' : applyTo });
                 }}>
                   {pickableFor(d.dir).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                   {!pickableFor(d.dir).some((c) => c.id === cat) && <option value={cat}>{CAT[cat]?.label}</option>}
+                  {(cards.length > 0 || shownCat === CARD_PAY) && <option value={CARD_PAY}>{CAT[CARD_PAY].label}</option>}
+                  <option value="own">{CAT.own.label}</option>
                 </Select>
-              </Field>
-            )}
+            </Field>
             <Field label="Note">
               <Input value={note} onChange={(e) => set({ note: e.target.value })} placeholder="Anything to remember" />
             </Field>
@@ -388,7 +396,7 @@ export function TxnSheet({ fin, id: startId, onClose }) {
               </button>
             )}
             {!ties.length && !place && (
-              <p className="fin-help">{!isOwn(d) ? 'Nothing: it stands on its own.' : d.other === OUTSIDE ? 'An account that isn’t here, so there is no other side to show.' : 'Its other side isn’t here yet.'}</p>
+              <p className="fin-help">{!isOwn(d) ? 'Nothing: it stands on its own.' : d.other === OUTSIDE ? 'An account that isn’t here, so there is no other side to show.' : otherOf(d, ctx) ? `Already ${d.dir === 'out' ? 'added to' : 'taken off'} ${namer(fin)(otherOf(d, ctx))}. When its statement shows it, the two are tied.` : 'Its other side isn’t here yet.'}</p>
             )}
             <div className="fin-actions">
               {place ? (
@@ -410,10 +418,10 @@ export function TxnSheet({ fin, id: startId, onClose }) {
             <h3>How it counts</h3>
             <OptionRow title="Between my accounts"
               hint={`Not spending, not money in.${d.ownAuto && d.ownWhy && d.own == null ? ` Marked on its own: ${OWN_WHY[d.ownWhy]?.toLowerCase() || 'your name'}.` : ''}`}
-              control={<Toggle checked={own} onChange={(on) => set({ own: on })} label="Between my accounts" />} />
+              control={<Toggle checked={own} onChange={(on) => set({ own: on, card: false })} label="Between my accounts" />} />
             {own && !side && ctx.list.length > 0 && (
               <Field label={d.dir === 'in' ? 'Came from' : 'Went to'}>
-                <Select value={other} onChange={(e) => set({ other: e.target.value })}>
+                <Select value={other} onChange={(e) => set({ other: e.target.value, card: false })}>
                   <option value="">Not known yet</option>
                   {ctx.list.filter((a) => a.key !== keyOf(d, ctx)).map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
                   {cash && !ctx.byKey.has(CASH) && <option value={CASH}>Cash</option>}

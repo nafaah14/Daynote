@@ -6,7 +6,7 @@ import { planImport, rulesFrom, ownTransfers, keyIndex } from './match';
 import { DEFAULT_RATES, learnedRates, withPairs } from './money';
 import { applySplits } from './split';
 import { applyCategories } from './categories';
-import { buildAccounts } from './balance';
+import { buildAccounts, markCardPayments } from './balance';
 import { refsOf } from './ties';
 import { applyDebts, debtTxns } from './debts';
 
@@ -78,6 +78,7 @@ export function financeFrom(all) {
     const goals = query({ type: GOAL });
     const widgetRec = query({ type: WIDGET }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] || null;
     settings.accounts = buildAccounts(accountRecs, txns, settings);
+    txns = markCardPayments(settings.accounts, txns, settings);
     // Deleted transactions are kept (soft delete): listed to restore, and a statement that has them
     // again offers them back instead of adding them twice.
     const deleted = all.filter((r) => r.type === TXN && r.deletedAt).sort(byWhen);

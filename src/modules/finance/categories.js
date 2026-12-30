@@ -1,3 +1,7 @@
+/** The two that say where money moved, not what it was spent on. */
+export const CARD_PAY = 'cardpay';
+export const MOVES = new Set(['own', CARD_PAY]);
+
 /**
  * No screen code here: the server reads bank messages with this too (their icons are icons.js).
  *
@@ -26,6 +30,8 @@ export const CATEGORIES = [
   { id: 'returns', label: 'Dividends & interest', in: true, words: ['DIVIDEND', 'INTEREST'] },
   { id: 'income', label: 'Other money in', in: true },
   { id: 'own', label: 'Between my accounts' },
+  // A move whose other end is a credit card (toCard, balance.js): never spending, what the card bought already was.
+  { id: CARD_PAY, label: 'Credit card payment' },
   { id: 'other', label: 'Other' },
 ];
 
@@ -35,11 +41,11 @@ export const CATEGORIES = [
  * applyCategories (store.js) on every load: CAT and PICKABLE are live exports, so every screen
  * shows the names you gave, and catOf counts a combined category under the one it went into.
  */
-// Never renamed or combined: the switch and the fallback.
-export const FIXED = new Set(['own', 'other']);
+// Never renamed or combined: the moves and the fallback.
+export const FIXED = new Set([...MOVES, 'other']);
 export let CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
-/** What you can pick for a transaction (Between my accounts is a switch, not a category). */
-export let PICKABLE = CATEGORIES.filter((c) => c.id !== 'own');
+/** What you can pick for a transaction (the moves are offered beside these where they fit). */
+export let PICKABLE = CATEGORIES.filter((c) => !MOVES.has(c.id));
 let MERGE = {};
 /**
  * Groups of categories (`catGroups` [{id, label, cats}]): Where it went shows a group as one row
@@ -64,7 +70,7 @@ export function applyCategories(s = {}) {
     for (let i = 0; i < 10 && merge[to]; i++) to = merge[to];
     if (to !== from && CAT[to]) MERGE[from] = to;
   });
-  PICKABLE = all.filter((c) => c.id !== 'own' && !MERGE[c.id]);
+  PICKABLE = all.filter((c) => !MOVES.has(c.id) && !MERGE[c.id]);
   const seen = new Set();
   GROUPS = (s.catGroups || []).map((g) => ({
     id: g.id,

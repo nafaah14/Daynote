@@ -140,16 +140,57 @@ export function otherOf(d, ctx) {
   return isCardPayment(d) ? paidCard(d, ctx) : null;
 }
 
+/** The account of yours a bank's message names at the other end: by its key, or a credit card by its number. */
+export function farKey(d, ctx) {
+  if (!d.far) return null;
+  if (ctx.byKey.has(d.far)) return d.far;
+  const last4 = (d.far.match(/··(\d{4})$/) || [])[1];
+  return ctx.list.find((a) => a.kind === 'card' && last4 && a.last4 === last4)?.key || null;
+}
+
+export const isCardKey = (ctx, key) => ctx.byKey.get(key)?.kind === 'card';
+
+/**
+ * Marks both sides of money paid to a credit card (`toCard`): shown as Credit card payment
+ * (catOf), still never spending. Worked out on every load, like myMvr.
+ */
+export function markCardPayments(ctx, txns, settings) {
+  const paid = new Set();
+  movesOf(ctx, txns, settings).forEach((m) => { if (isCardKey(ctx, m.to)) paid.add(m.t.id).add((m.tin || m.t).id); });
+  return txns.map((t) => (!!t.data.toCard === paid.has(t.id) ? t : { ...t, data: { ...t.data, toCard: paid.has(t.id) } }));
+}
+
+/**
+ * What reached (or left) an account that has no row of its own for it yet: the known side of the
+ * move, seen from here. `virtual`; its id is the real transaction's, so opening it opens that.
+ */
+export function arrivals(ctx, txns, settings, key) {
+  return movesOf(ctx, txns, settings).filter((m) => !m.both).flatMap((m) => {
+    const out = m.t.data.dir === 'out';
+    const from = keyOf(m.t.data, ctx);
+    if ((out ? m.to : m.from) !== key || from === key) return [];
+    return [{ ...m.t, virtual: true, data: { ...m.t.data, dir: out ? 'in' : 'out', account: key, other: from } }];
+  });
+}
+
 /**
  * The number a transfer between banks carries on both statements (Favara), or null. One bank
  * prints it with a space in it.
  */
 export const transferRef = (d) => `${d.raw || ''} ${d.sms || ''}`.match(/MADVIPS\s?\d{14}\s?[0-9a-f]{6,}/i)?.[0].replace(/\s/g, '').toLowerCase() || null;
 
+/** The foreign amount of a row: what the card billed (USD), or what the bank's message said. */
+const foreign = (d) => (d.billed != null ? { cur: 'USD', n: d.billed } : d.fx != null ? { cur: d.cur, n: d.fx } : null);
+/** The same money: in MVR, or in the currency both name (USD 100 sent to a card has no MVR until a statement shows it). */
+const sameMoney = (a, b) => {
+  if (a.mvr != null && b.mvr != null && Math.abs(cents(a.mvr) - cents(b.mvr)) <= (a.billed != null || b.billed != null ? 8 : 0)) return true;
+  const [x, y] = [foreign(a), foreign(b)];
+  return !!x && !!y && x.cur === y.cur && cents(x.n) === cents(y.n);
+};
+
 /** Could these two be the two sides of one move? Two different transfer numbers can't be. */
-export const isOtherSide = (a, b) => a.dir !== b.dir && a.mvr != null && b.mvr != null
+export const isOtherSide = (a, b) => a.dir !== b.dir && sameMoney(a, b)
   && !(transferRef(a) && transferRef(b) && transferRef(a) !== transferRef(b))
-  && Math.abs(cents(a.mvr) - cents(b.mvr)) <= (a.billed != null || b.billed != null ? 8 : 0)
   // A card's statement can post a payment days after the bank took it.
   && Math.abs(daysBetween(a.date, b.date)) <= (a.billed != null || b.billed != null ? PENDING_DAYS : MOVE_DAYS);
 
@@ -169,9 +210,9 @@ export const keptApart = (a, b) => (a.data.apart || []).includes(b.id) || (b.dat
 /**
  * Money moved between your accounts, newest first: { t, from, to, amount, date, both }. The two
  * sides are one move when both were seen; else the other end is the account you picked, or null
- * when it isn't known.
+ * when it isn't known. `amount` is in MVR, worked out at the rate when no statement has said it yet.
  */
-export function movesOf(ctx, txns) {
+export function movesOf(ctx, txns, settings) {
   const own = txns.filter((t) => isOwn(t.data));
   const ins = own.filter((t) => t.data.dir === 'in');
   const tied = tiedPairs(own);
@@ -206,11 +247,11 @@ export function movesOf(ctx, txns) {
       if (i) used.add(i.id);
       moves.push({
         t: o, tin: i || null, from: keyOf(o.data, ctx), to: i ? keyOf(i.data, ctx) : otherOf(o.data, ctx),
-        amount: o.data.mvr ?? 0, date: o.data.date, both: !!i, tied: tied.has(o.id),
+        amount: mvrOf(o.data, settings).value, date: o.data.date, both: !!i, tied: tied.has(o.id),
       });
     });
   ins.filter((t) => !used.has(t.id)).forEach((i) => {
-    moves.push({ t: i, tin: i, from: otherOf(i.data, ctx), to: keyOf(i.data, ctx), amount: i.data.mvr ?? 0, date: i.data.date, both: false });
+    moves.push({ t: i, tin: i, from: otherOf(i.data, ctx), to: keyOf(i.data, ctx), amount: mvrOf(i.data, settings).value, date: i.data.date, both: false });
   });
   return moves.sort((a, b) => b.date.localeCompare(a.date));
 }
@@ -227,11 +268,11 @@ export function movements(ctx, txns, settings) {
     });
   });
   // The other end of a move that only one account shows.
-  movesOf(ctx, txns).filter((m) => !m.both).forEach((m) => {
+  movesOf(ctx, txns, settings).filter((m) => !m.both).forEach((m) => {
     const out = m.t.data.dir === 'out';
     const k = out ? m.to : m.from;
     if (!k || k === (out ? m.from : m.to)) return;
-    const value = amountIn({}, m.amount, ctx.byKey.get(k).currency);
+    const value = amountIn(m.t.data, m.amount, ctx.byKey.get(k).currency);
     by.get(k).push({ t: m.t, delta: out ? value : -value, date: m.date, time: m.t.data.time || null, statement: false, virtual: true });
   });
   return by;

@@ -38,7 +38,7 @@ import './finance.css';
  * v1.33 (5): the other side of your own transfer is found even without your name on it.
  * v1.39 (6): matched by the transfer's own number first; another person's money is never taken.
  */
-const CALC = 6;
+const CALC = 7;
 const OPENED = new Date().toISOString();
 
 const TABS = [

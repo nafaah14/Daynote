@@ -62,7 +62,7 @@ export function tiesOf(fin) {
   const by = new Map();
   const add = (id, tie) => by.set(id, [...(by.get(id) || []), tie]);
   const byId = new Map(fin.txns.map((t) => [t.id, t]));
-  movesOf(fin.settings.accounts, fin.txns).filter((m) => m.both).forEach(({ t, tin, tied }) => {
+  movesOf(fin.settings.accounts, fin.txns, fin.settings).filter((m) => m.both).forEach(({ t, tin, tied }) => {
     const how = tied ? 'you' : transferRef(t.data) && transferRef(t.data) === transferRef(tin.data) ? 'number' : 'match';
     add(t.id, { kind: 'move', t: tin, by: how });
     add(tin.id, { kind: 'move', t, by: how });

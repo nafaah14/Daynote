@@ -7,8 +7,8 @@ import {
 } from '../../core/phoneSms';
 import { readSms } from './parse';
 import { plan as planFor, applyPlan, setRule, ensureCash } from './store';
-import { CAT, pickableFor, merchantKey } from './categories';
-import { movesOf, keyOf, CASH, OUTSIDE } from './balance';
+import { CAT, CARD_PAY, pickableFor, merchantKey } from './categories';
+import { movesOf, keyOf, isCardKey, CASH, OUTSIDE } from './balance';
 import { CatBadge } from './ui';
 import { dayLabel, fmt, shortDay, isOwn } from './money';
 
@@ -210,7 +210,7 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
   const catOf = (c) => cats[c.id]?.cat ?? autoOf(dataOf(c));
   const ctx = fin.settings.accounts;
   const moves = newItems.some((c) => catOf(c) === 'own')
-    ? movesOf(ctx, [...fin.txns, ...[...after].map(([id, data]) => ({ id, data }))]) : [];
+    ? movesOf(ctx, [...fin.txns, ...[...after].map(([id, data]) => ({ id, data }))], fin.settings) : [];
   /** The account at the other end: yours, the message's, or the one its other side is on. */
   const otherOf = (c) => {
     const known = cats[c.id]?.other ?? dataOf(c).other;
@@ -329,6 +329,12 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
                 const on = !left.has(c.id);
                 const cat = catOf(c);
                 const own = cat === 'own';
+                // Paying a credit card is a move whose other end is one.
+                const cards = c.data.dir === 'out' ? ctx.list.filter((a) => a.kind === 'card' && !a.closed && a.key !== keyOf(c.data, ctx)) : [];
+                const pays = own && (cats[c.id]?.card || isCardKey(ctx, c.data.dir === 'out' ? otherOf(c) : keyOf(c.data, ctx)));
+                const shownCat = pays ? CARD_PAY : cat;
+                const setCat = (v) => choose(v === CARD_PAY ? { cat: 'own', card: true, other: cards.length === 1 ? cards[0].key : '' }
+                  : v === 'own' ? { cat: 'own', card: false, ...(pays ? { other: '' } : {}) } : { cat: v, card: false });
                 const changed = !own && !!pick(c);
                 const choose = (patch) => setCats((x) => ({ ...x, [c.id]: { cat, always: !c.data.unknown, ...x[c.id], ...patch } }));
                 return (
@@ -336,7 +342,7 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
                     <label className="fin-phone-item-main">
                       <input type="checkbox" checked={on} aria-label={`Add ${c.title}`}
                         onChange={() => setLeft((x) => { const n = new Set(x); if (on) n.add(c.id); else n.delete(c.id); return n; })} />
-                      <CatBadge id={cat} size="sm" />
+                      <CatBadge id={shownCat} size="sm" />
                       <span className="fin-review-name">{c.title}<small>{shortDay(c.data.date)}{c.data.time ? ` ${c.data.time}` : ''} · {c.data.account}</small></span>
                       <span className={`fin-amt ${c.data.dir === 'in' ? 'is-in' : 'is-out'}`}>
                         {c.data.dir === 'in' ? '+' : '−'}{c.data.mvr != null ? fmt(c.data.mvr) : `${c.data.cur} ${fmt(c.data.fx)}`}
@@ -344,15 +350,16 @@ export function PhoneReview({ fin, messages: live, reload, onClose, onCheck }) {
                     </label>
                     {on && (
                       <div className="fin-phone-item-cat">
-                        <Select value={cat} aria-label={`Category for ${c.title}`}
-                          onChange={(e) => choose({ cat: e.target.value })}>
+                        <Select value={shownCat} aria-label={`Category for ${c.title}`}
+                          onChange={(e) => setCat(e.target.value)}>
                           <option value="own">{CAT.own.label}</option>
+                          {(cards.length > 0 || pays) && <option value={CARD_PAY}>{CAT[CARD_PAY].label}</option>}
                           {pickableFor(c.data.dir).map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
                         </Select>
                         {own && (
                           <Select value={otherOf(c)} placeholder={c.data.dir === 'out' ? 'To which account?' : 'From which account?'}
                             aria-label={`${c.data.dir === 'out' ? 'To' : 'From'} which account: ${c.title}`}
-                            onChange={(e) => choose({ cat: 'own', other: e.target.value })}>
+                            onChange={(e) => choose({ cat: 'own', card: false, other: e.target.value })}>
                             {ctx.list.filter((a) => !a.closed && a.key !== keyOf(c.data, ctx)).map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
                             {!ctx.byKey.has(CASH) && c.data.dir === 'out' && <option value={CASH}>{CASH}</option>}
                             <option value={OUTSIDE}>My account that isn’t here</option>

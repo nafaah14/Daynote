@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react';
 import { Search, ReceiptText, X, RotateCcw, Pencil, Users, Eye, EyeOff, Link2, SlidersHorizontal } from 'lucide-react';
 import { Card, EmptyState, Button, Input, Select } from '../../core/ui/components';
 import { Section, Cards, ItemCard } from '../../core/ui/kit';
-import { CAT, PICKABLE, GROUPS, groupOf, words, merchantKey } from './categories';
+import { CAT, MOVES, CARD_PAY, PICKABLE, GROUPS, groupOf, words, merchantKey } from './categories';
 import {
   catOf, isOwn, mvrOf, countedOf, inPeriod, isYear, fmt, counts, leftOutWhy,
 } from './money';
 import { restore } from './store';
-import { nowParts } from './balance';
+import { nowParts, keyOf, arrivals, isCardKey } from './balance';
+import { namer } from './SettleActs';
 import { CatBadge, Amount } from './ui';
 import { dayLabel, shortDay } from './money';
 import { PlaceSheet } from './Edit';
@@ -33,7 +34,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     setCountedOnly(!countedOnly);
   };
   // Asking for what isn't counted shows it whatever the switch says.
-  const hiding = countedOnly && !['skip', 'owed', CAT.own.id].includes(filters.cat);
+  const hiding = countedOnly && !['skip', 'owed', ...MOVES].includes(filters.cat);
   const { q = '', cat = '', account = '', day = '', place = '', flow = '' } = filters;
   // The view is in the URL, and the last one picked is kept on this device as the default.
   const view = [filters.view, localStorage.getItem(VIEW_KEY)].find((v) => VIEWS.some((x) => x.id === v)) || 'date';
@@ -47,7 +48,13 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
 
   // Ones waiting for you to settle something (settle.js), marked in the list.
   const waiting = useMemo(() => new Set(unsettled(fin).flatMap((m) => [m.id, m.tin?.id])), [fin]);
-  const accounts = useMemo(() => [...new Set(fin.txns.map((t) => t.data.account).filter(Boolean))].sort(), [fin]);
+  const ctx = fin.settings.accounts;
+  const accountName = namer(fin);
+  const accounts = useMemo(() => {
+    const keys = new Set(ctx.list.filter((a) => !a.closed).map((a) => a.key));
+    fin.txns.forEach((t) => { const k = keyOf(t.data, ctx) || t.data.account; if (k) keys.add(k); });
+    return [...keys].map((k) => [k, ctx.byKey.get(k)?.name || k]).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [fin, ctx]);
   // The places in the period (or the day), by name; LTD / Limited and joined places are one.
   const places = useMemo(() => {
     const by = new Map();
@@ -64,7 +71,10 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
     const one = byRef(fin, q);
     if (one) return [one];
     const want = words(q).trim();
-    return fin.txns.filter((t) => {
+    // One account's list has what reached it from your others too, before its own statement shows it.
+    const extra = account ? arrivals(ctx, fin.txns, fin.settings, account) : [];
+    const all = extra.length ? [...extra, ...fin.txns].sort((a, b) => `${b.data.date}${b.data.time || ''}`.localeCompare(`${a.data.date}${a.data.time || ''}`)) : fin.txns;
+    return all.filter((t) => {
       const d = t.data;
       if (day ? d.date !== day : !inPeriod(d.date, month)) return false;
       // 'skip' = Not counted: between your accounts, cancelled out, or left out by you.
@@ -72,13 +82,13 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       // Nothing of it counts: own transfers, left out, paid back in full. A part that counts stays.
       if (hiding && !counts(d)) return false;
       // Expense or Income: money moved between your accounts is neither, unless you asked for it.
-      if (flow && (d.dir !== flow || (isOwn(d) && cat !== 'skip' && cat !== CAT.own.id))) return false;
-      if (account && d.account !== account) return false;
+      if (flow && (d.dir !== flow || (isOwn(d) && cat !== 'skip' && !MOVES.has(cat)))) return false;
+      if (account && d.account !== account && keyOf(d, ctx) !== account) return false;
       if (place && merchantKey(t.title) !== place) return false;
       if (want && !words(`${t.title} ${d.party} ${d.note} ${d.account} ${d.cur}`).includes(` ${want}`)) return false;
       return true;
     });
-  }, [fin, month, q, cat, account, day, place, flow, hiding]);
+  }, [fin, ctx, month, q, cat, account, day, place, flow, hiding]);
 
   // By date (a section per day, newest first), by amount (one list, largest first), or a
   // section per category / place, the biggest spend first.
@@ -89,14 +99,14 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       const items = [...rows].sort((a, b) => val(b) - val(a));
       return items.length ? [{ key: 'all', label: null, items, out: 0, in: 0 }] : [];
     }
-    const keyOf = {
+    const groupKey = {
       date: (t) => t.data.date,
       category: (t) => catOf(t.data),
       place: (t) => merchantKey(t.title) || t.title,
     }[view];
     const by = new Map();
     rows.forEach((t) => {
-      const k = keyOf(t);
+      const k = groupKey(t);
       const g = by.get(k) || { key: k, items: [], out: 0, in: 0 };
       g.items.push(t);
       if (counted(t)) g[t.data.dir === 'in' ? 'in' : 'out'] += countedOf(t.data, fin.settings).value;
@@ -115,23 +125,27 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
   const active = [
     flow && { id: 'flow', label: FLOWS.find((f) => f.id === flow).label },
     cat && { id: 'cat', label: cat === 'owed' ? 'To get back or return' : cat === 'skip' ? 'Not counted' : GROUPS.find((g) => g.id === cat)?.label || CAT[cat]?.label || 'Category' },
-    account && { id: 'account', label: account },
+    account && { id: 'account', label: accountName(account) },
     place && { id: 'place', label: places.find(([k]) => k === place)?.[1] || place },
     day && { id: 'day', label: dayLabel(day) },
   ].filter(Boolean);
   const filterOn = cat || account || day || q || place || flow;
 
   // Totals of what is listed (so they follow the filters). Only counted money, as on Summary —
-  // except under Not counted, which is all uncounted money by definition.
+  // except under Not counted and the moves, which are all uncounted money by definition. A credit
+  // card's own list says what was paid to it beside what it spent.
+  const card = !!account && isCardKey(ctx, account);
+  const moved = cat === 'owed' || MOVES.has(cat);
   const totals = useMemo(() => {
-    const all = cat === 'skip' || cat === 'owed';
+    const all = cat === 'skip' || moved;
     const s = { out: 0, in: 0 };
     rows.forEach((t) => {
+      if (card && t.data.toCard && t.data.dir === 'in') { s.in += mvrOf(t.data, fin.settings).value; return; }
       if (!all && !counts(t.data)) return;
       s[t.data.dir === 'in' ? 'in' : 'out'] += (all ? mvrOf : countedOf)(t.data, fin.settings).value;
     });
     return s;
-  }, [rows, cat, fin.settings]);
+  }, [rows, cat, moved, card, fin.settings]);
 
   return (
     <>
@@ -150,14 +164,14 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
         <Select value={cat} onChange={(e) => setFilters({ cat: e.target.value })} aria-label="Category">
           <option value="">All categories</option>
           {GROUPS.filter((g) => g.cats.length).map((g) => <option key={g.id} value={g.id}>{`${g.label} (group)`}</option>)}
-          {[...PICKABLE, CAT.own].map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          {[...PICKABLE, CAT[CARD_PAY], CAT.own].map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           <option value="owed">To get back or return</option>
           <option value="skip">Not counted</option>
         </Select>
         {accounts.length > 1 && (
           <Select value={account} onChange={(e) => setFilters({ account: e.target.value })} aria-label="Account">
             <option value="">All accounts</option>
-            {accounts.map((a) => <option key={a} value={a}>{a}</option>)}
+            {accounts.map(([k, name]) => <option key={k} value={k}>{name}</option>)}
           </Select>
         )}
         {places.length > 1 && (
@@ -216,8 +230,8 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       <div className={q ? 'fin-results is-searching' : 'fin-results'}>
       {rows.length > 0 && (
         <div className="fin-totals" aria-label="Totals of the transactions listed">
-          <div><span>{cat === 'skip' ? 'Out, not counted' : cat === 'owed' ? 'Went out' : 'Spent'}</span><strong>MVR {fmt(totals.out)}</strong></div>
-          <div className="is-in"><span>{cat === 'skip' ? 'In, not counted' : cat === 'owed' ? 'Came in' : 'Received'}</span><strong>MVR {fmt(totals.in)}</strong></div>
+          <div><span>{cat === 'skip' ? 'Out, not counted' : moved ? 'Went out' : 'Spent'}</span><strong>MVR {fmt(totals.out)}</strong></div>
+          <div className="is-in"><span>{cat === 'skip' ? 'In, not counted' : moved ? 'Came in' : card ? 'Paid in' : 'Received'}</span><strong>MVR {fmt(totals.in)}</strong></div>
           <div className="is-n"><span>{hiding ? 'Counted only' : 'Transactions'}</span><strong>{rows.length}</strong></div>
         </div>
       )}
@@ -231,7 +245,7 @@ export default function Transactions({ fin, month, filters, setFilters, onAdd })
       ) : groups.map((g) => {
         const cards = (
           <Cards>
-            {g.items.map((t) => <TxnCard key={t.id} t={t} fin={fin} waiting={waiting.has(t.id)} showDate={view !== 'date'} onOpen={() => setOpen(t.id)} />)}
+            {g.items.map((t) => <TxnCard key={t.virtual ? `${t.id}v` : t.id} t={t} fin={fin} waiting={waiting.has(t.id)} showDate={view !== 'date'} onOpen={() => setOpen(t.id)} />)}
           </Cards>
         );
         if (!g.label) return <div key={g.key} className="fin-flat">{cards}</div>;
@@ -305,7 +319,7 @@ function TxnCard({ t, fin, waiting, onOpen, showDate }) {
   const meta = [
     showDate ? shortDay(d.date) : null,
     CAT[catOf(d)]?.label,
-    d.account,
+    d.account && namer(fin)(d.account),
     showDate ? null : d.time,
     d.fx ? `${d.cur} ${fmt(d.fx)}` : null,
   ].filter(Boolean).join(' · ');
@@ -316,6 +330,7 @@ function TxnCard({ t, fin, waiting, onOpen, showDate }) {
       meta={(
         <>
           <span>{meta} · <span className="fin-no">#{fin.refs.get(t.id)}</span></span>
+          {t.virtual && <span className="fin-tag">not on its statement yet</span>}
           {waiting && <span className="fin-tag is-warn">needs you</span>}
           {d.readDir && <span className="fin-tag">direction changed</span>}
           {(d.sources || []).length > 1 && <span className="fin-tag">SMS + statement</span>}

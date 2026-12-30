@@ -327,7 +327,7 @@ export async function answerName(fin, party, yes) {
   if (yes) await refresh(fin, { settings: { ...fin.settings, ...patch } });
 }
 
-export const moves = (fin) => movesOf(fin.settings.accounts, fin.txns);
+export const moves = (fin) => movesOf(fin.settings.accounts, fin.txns, fin.settings);
 
 /* ------------------------------- owed, and monthly payments ------------------------------- */
 

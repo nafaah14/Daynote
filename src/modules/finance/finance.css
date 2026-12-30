@@ -148,7 +148,7 @@ html:has(.fin-page) { scrollbar-gutter: stable; }
 }
 .fin-cat-badge.is-sm { width: 26px; height: 26px; }
 .fin-cat-badge.cat-income { color: var(--in); background: var(--in-soft); }
-.fin-cat-badge.cat-own, .fin-cat-badge.cat-other { color: var(--muted); background: var(--paper); }
+.fin-cat-badge.cat-own, .fin-cat-badge.cat-cardpay, .fin-cat-badge.cat-other { color: var(--muted); background: var(--paper); }
 
 /* Ranked lists */
 .fin-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
